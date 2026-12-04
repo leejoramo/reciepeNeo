@@ -1,16 +1,297 @@
 /* recipeNeo application stylesheet loaded after Blades CSS (Light DOM, WCAG AA, mobile-first) */
-  :root {
+  :root,
+  [data-theme='light'] {
     --rs-accent: #9a3412;
-    --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 14%, transparent);
+    --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 16%, transparent);
     --rs-border: color-mix(in srgb, currentColor 18%, transparent);
     --rs-surface-muted: color-mix(in srgb, currentColor 5%, transparent);
-    /* WCAG 2.1 AA (>7:1) accessible primary link & button palette for Blades CSS */
-    --pico-primary: light-dark(#0b5384, #6ec1f2);
-    --pico-primary-hover: light-dark(#083d63, #93d5fa);
-    --pico-primary-background: light-dark(#0b5384, #1e6fa3);
-    --pico-primary-hover-background: light-dark(#083d63, #2984bf);
-    --pico-primary-border: light-dark(#0b5384, #1e6fa3);
+    /* WCAG 2.1 AA (>7:1) accessible primary link & button palette (Light) */
+    --pico-primary: #0b5384;
+    --pico-primary-hover: #083d63;
+    --pico-primary-background: #0b5384;
+    --pico-primary-hover-background: #083d63;
+    --pico-primary-border: #0b5384;
     --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
+  }
+
+  [data-theme='dark'] {
+    --rs-accent: #fb923c;
+    --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 18%, transparent);
+    --rs-border: color-mix(in srgb, currentColor 22%, transparent);
+    --rs-surface-muted: color-mix(in srgb, currentColor 7%, transparent);
+    /* WCAG 2.1 AA (>6:1) accessible primary link & button palette (Dark) */
+    --pico-primary: #7cc8f8;
+    --pico-primary-hover: #a5dbff;
+    --pico-primary-background: #145c8a;
+    --pico-primary-hover-background: #1b6ca0;
+    --pico-primary-border: #145c8a;
+    --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
+  }
+
+  /* "Neo" Mid-Century Modern Color Scheme (Cream, Warm Walnut, Deep Teal, Atomic Orange, Tan) */
+  [data-theme='neo'] {
+    color-scheme: light;
+    --color-atomic-orange: #e8723a;
+    --color-turquoise: #40b6ad;
+    --color-mustard-yellow: #d4a84b;
+    --color-warm-walnut: #5c4033;
+    --color-cream: #f5ecd2;
+    --color-slate-grey: #8b8b8b;
+    --color-tan: #c8b49a;
+    --color-atomic-pink: #e8596e;
+    --color-lime-green: #8dc63f;
+    --color-canary-yellow: #f5d442;
+    --color-teal: #367588;
+
+    --pico-background-color: #f5ecd2;
+    --pico-card-background-color: #faf6ea;
+    --pico-card-sectioning-background-color: #efe4c6;
+    --pico-card-border-color: #c8b49a;
+    --pico-color: #3d2a20;
+    --pico-h1-color: #4a3123;
+    --pico-h2-color: #4a3123;
+    --pico-h3-color: #4a3123;
+    --pico-h4-color: #4a3123;
+    --pico-h5-color: #4a3123;
+    --pico-h6-color: #4a3123;
+    --pico-muted-color: #5c4033;
+    --pico-muted-border-color: #c8b49a;
+
+    /* WCAG 2.1 AA (>6.4:1 on Cream, >7.4:1 white on Deep Teal buttons) */
+    --pico-primary: #1f5b6b;
+    --pico-primary-hover: #154350;
+    --pico-primary-background: #1f5b6b;
+    --pico-primary-hover-background: #154350;
+    --pico-primary-border: #1f5b6b;
+    --pico-primary-inverse: #ffffff;
+    --pico-primary-underline: color-mix(in srgb, #1f5b6b 50%, transparent);
+
+    --pico-form-element-background-color: #fffdf7;
+    --pico-form-element-active-background-color: #fffdf7;
+    --pico-form-element-border-color: #b89f80;
+    --pico-form-element-active-border-color: #1f5b6b;
+    --pico-form-element-color: #3d2a20;
+    --pico-form-element-placeholder-color: #6b5344;
+
+    --rs-accent: #b84a17;
+    --rs-accent-soft: color-mix(in srgb, #e8723a 22%, transparent);
+    --rs-border: #c8b49a;
+    --rs-surface-muted: #efe4c6;
+  }
+
+  [data-theme='neo'] .site-header {
+    background: #efe4c6;
+    border-bottom: 2px solid #5c4033;
+  }
+
+  [data-theme='neo'] .status-draft {
+    border-color: #9a7118;
+    background: color-mix(in srgb, #d4a84b 24%, transparent);
+  }
+
+  [data-theme='neo'] .status-published {
+    border-color: #1f6b64;
+    background: color-mix(in srgb, #40b6ad 22%, transparent);
+  }
+
+  [data-theme='neo'] .status-archived {
+    border-color: #6b5e54;
+    background: color-mix(in srgb, #8b8b8b 20%, transparent);
+  }
+
+  [data-theme='neo'] .image-gallery-badge.is-cover {
+    background: #1f5b6b;
+  }
+
+  [data-theme='neo'] .image-gallery-badge.is-new {
+    background: #3f6a16;
+  }
+
+  [data-theme='neo'] .image-gallery-badge.is-deleted {
+    background: #a62639;
+  }
+
+  [data-theme='neo'] .image-gallery-icon-btn.is-danger {
+    color: #a62639;
+    border-color: color-mix(in srgb, #a62639 45%, transparent);
+  }
+
+  /* "Neo2" High-Energy Atomic Mid-Century Modern Color Scheme */
+  [data-theme='neo2'] {
+    color-scheme: light;
+    --color-atomic-orange: #e8723a;
+    --color-turquoise: #40b6ad;
+    --color-mustard-yellow: #d4a84b;
+    --color-warm-walnut: #5c4033;
+    --color-cream: #f5ecd2;
+    --color-slate-grey: #8b8b8b;
+    --color-tan: #c8b49a;
+    --color-atomic-pink: #e8596e;
+    --color-lime-green: #8dc63f;
+    --color-canary-yellow: #f5d442;
+    --color-teal: #367588;
+
+    --pico-background-color: #f5ecd2;
+    --pico-card-background-color: #fffdf5;
+    --pico-card-sectioning-background-color: #f2e4bd;
+    --pico-card-border-color: #40b6ad;
+    --pico-color: #3a261c;
+    --pico-h1-color: #5c4033;
+    --pico-h2-color: #367588;
+    --pico-h3-color: #5c4033;
+    --pico-h4-color: #5c4033;
+    --pico-h5-color: #5c4033;
+    --pico-h6-color: #5c4033;
+    --pico-muted-color: #6d584b;
+    --pico-muted-border-color: #c8b49a;
+
+    --pico-primary: #367588;
+    --pico-primary-hover: #e8723a;
+    --pico-primary-background: #e8723a;
+    --pico-primary-hover-background: #d65a22;
+    --pico-primary-border: #e8723a;
+    --pico-primary-inverse: #ffffff;
+    --pico-primary-underline: color-mix(in srgb, #40b6ad 65%, transparent);
+
+    --pico-form-element-background-color: #fffef9;
+    --pico-form-element-active-background-color: #fffef9;
+    --pico-form-element-border-color: #c8b49a;
+    --pico-form-element-active-border-color: #40b6ad;
+    --pico-form-element-color: #3a261c;
+    --pico-form-element-placeholder-color: #8b8b8b;
+
+    --rs-accent: #e8723a;
+    --rs-accent-soft: #f5d442;
+    --rs-border: #c8b49a;
+    --rs-surface-muted: #f2e4bd;
+  }
+
+  [data-theme='neo2'] .site-header {
+    background: #5c4033;
+    color: #f5ecd2;
+    border-bottom: 4px solid #e8723a;
+  }
+
+  [data-theme='neo2'] .site-header .brand-link {
+    color: #f5d442;
+    letter-spacing: 0.02em;
+  }
+
+  [data-theme='neo2'] .site-header a:not(.brand-link) {
+    color: #f5ecd2;
+  }
+
+  [data-theme='neo2'] .site-header a:hover {
+    color: #40b6ad;
+  }
+
+  [data-theme='neo2'] .site-header button.outline {
+    color: #f5ecd2;
+    border-color: #40b6ad;
+  }
+
+  [data-theme='neo2'] .site-header button.outline:hover {
+    background: #40b6ad;
+    color: #3a261c;
+  }
+
+  [data-theme='neo2'] .recipe-card,
+  [data-theme='neo2'] .photo-card {
+    border: 1px solid #c8b49a;
+    border-top: 4px solid #40b6ad;
+  }
+
+  [data-theme='neo2'] .chip {
+    background: color-mix(in srgb, #40b6ad 18%, #fffdf5);
+    border-color: #40b6ad;
+    color: #3a261c;
+  }
+
+  [data-theme='neo2'] .chip-accent {
+    background: #f5d442;
+    border-color: #d4a84b;
+    color: #3a261c;
+  }
+
+  [data-theme='neo2'] .scaled-measurement.is-scaled,
+  [data-theme='neo2'] .tiptap-surface .ProseMirror em[data-scalable='true'] {
+    background: #f5d442;
+    color: #3a261c;
+  }
+
+  [data-theme='neo2'] .status-draft {
+    border-color: #d4a84b;
+    background: color-mix(in srgb, #f5d442 40%, transparent);
+    color: #3a261c;
+  }
+
+  [data-theme='neo2'] .status-published {
+    border-color: #8dc63f;
+    background: color-mix(in srgb, #8dc63f 28%, transparent);
+    color: #2f4a12;
+  }
+
+  [data-theme='neo2'] .status-archived {
+    border-color: #8b8b8b;
+    background: color-mix(in srgb, #8b8b8b 22%, transparent);
+  }
+
+  [data-theme='neo2'] .tiptap-toolbar {
+    background: #f2e4bd;
+    border-bottom-color: #d4a84b;
+  }
+
+  [data-theme='neo2'] .tiptap-toolbar button.tiptap-btn[aria-pressed='true'] {
+    background: #e8723a;
+    border-color: #e8723a;
+    color: #ffffff;
+  }
+
+  [data-theme='neo2'] .image-gallery-badge.is-cover {
+    background: #40b6ad;
+    color: #1f332e;
+  }
+
+  [data-theme='neo2'] .image-gallery-badge.is-new {
+    background: #8dc63f;
+    color: #1f3310;
+  }
+
+  [data-theme='neo2'] .image-gallery-badge.is-deleted {
+    background: #e8596e;
+    color: #ffffff;
+  }
+
+  [data-theme='neo2'] .image-gallery-icon-btn.is-danger {
+    color: #e8596e;
+    border-color: #e8596e;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      --rs-accent: #fb923c;
+      --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 18%, transparent);
+      --rs-border: color-mix(in srgb, currentColor 22%, transparent);
+      --rs-surface-muted: color-mix(in srgb, currentColor 7%, transparent);
+      --pico-primary: #7cc8f8;
+      --pico-primary-hover: #a5dbff;
+      --pico-primary-background: #145c8a;
+      --pico-primary-hover-background: #1b6ca0;
+      --pico-primary-border: #145c8a;
+      --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
+    }
+  }
+
+  dialog[open] {
+    animation: none;
+    opacity: 1;
+  }
+
+  .theme-toggle-btn {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.85rem;
+    min-width: 4.6rem;
+    text-align: center;
   }
 
   .skip-link {
@@ -104,24 +385,41 @@
     display: flex;
     flex-direction: column;
     margin: 0;
+    padding: 0.9rem 1rem;
     overflow: hidden;
   }
 
-  .recipe-card-img {
+  .recipe-card h3 {
+    margin-bottom: 0.25rem;
+    font-size: 1.05rem;
+  }
+
+  .recipe-card p {
+    margin-bottom: 0.4rem;
+    font-size: 0.9rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  article.recipe-card img.recipe-card-img {
     width: 100%;
-    height: 180px;
+    height: 120px;
+    max-height: 120px;
     object-fit: cover;
+    object-position: center;
     display: block;
     border-radius: 0.35rem;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.6rem;
   }
 
   .recipe-card-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.35rem;
     margin-top: auto;
-    padding-top: 0.75rem;
+    padding-top: 0.45rem;
   }
 
   /* Semantic Pills / Tag Chips */
@@ -731,10 +1029,44 @@
   }
 
   @media print {
+    :root {
+      color-scheme: light;
+    }
+
+    body {
+      background: #fff;
+      color: #000;
+      font-size: 11pt;
+    }
+
     .site-header,
     .site-footer,
     .no-print,
-    .scaling-bar {
+    .scaling-bar,
+    .flash-banner,
+    dialog {
       display: none !important;
+    }
+
+    .recipe-layout {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr;
+      gap: 1.5rem;
+    }
+
+    .scaled-measurement.is-scaled {
+      background: transparent;
+      padding: 0;
+      border-bottom: 1pt solid #000;
+    }
+
+    .photo-card-grid {
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.75rem;
+    }
+
+    .photo-card,
+    section {
+      break-inside: avoid;
     }
   }

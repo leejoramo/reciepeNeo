@@ -81,10 +81,78 @@ function injectCsrfIntoForms(root: ParentNode): void {
   }
 }
 
+const THEME_STORAGE_KEY = 'rs_theme'
+type ThemePreference = 'neo2' | 'neo' | 'system' | 'light' | 'dark'
+const THEME_CYCLE: ThemePreference[] = ['neo2', 'neo', 'system', 'light', 'dark']
+const THEME_LABELS: Record<ThemePreference, string> = {
+  neo: 'Neo',
+  neo2: 'Neo2',
+  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+}
+
 /**
- * Initializes global CSRF form injection and mobile navigation `<dialog>` handlers.
+ * Reads the persisted color theme preference (`neo`, `neo2`, `system`, `light`, or `dark`).
+ * Defaults to `'neo'` for new visitors.
+ *
+ * @returns Normalized ThemePreference
+ */
+export function getSavedTheme(): ThemePreference {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (raw === 'neo' || raw === 'neo2' || raw === 'light' || raw === 'dark' || raw === 'system') {
+      return raw
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+  return 'neo2'
+}
+
+/**
+ * Applies the selected theme to `<html>` (`data-theme` + `color-scheme`) and syncs toggle buttons.
+ *
+ * @param theme - Theme preference to apply
+ */
+export function applyTheme(theme: ThemePreference): void {
+  const root = document.documentElement
+  if (theme === 'neo' || theme === 'neo2' || theme === 'light') {
+    root.setAttribute('data-theme', theme)
+    root.style.colorScheme = 'light'
+  } else if (theme === 'dark') {
+    root.setAttribute('data-theme', 'dark')
+    root.style.colorScheme = 'dark'
+  } else {
+    root.removeAttribute('data-theme')
+    root.style.colorScheme = ''
+  }
+
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  const label = THEME_LABELS[theme]
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-action="cycle-theme"]')
+  for (const btn of buttons) {
+    btn.setAttribute('aria-label', `Color theme: ${label}`)
+    btn.title = `Theme: ${label} (click to switch)`
+    const span = btn.querySelector('.theme-toggle-label')
+    if (span) {
+      span.textContent = label
+    } else {
+      btn.textContent = label
+    }
+  }
+}
+
+/**
+ * Initializes global CSRF form injection, theme switcher, and mobile navigation `<dialog>` handlers.
  */
 function initCore(): void {
+  applyTheme(getSavedTheme())
   injectCsrfIntoForms(document)
 
   const observer = new MutationObserver((mutations) => {
@@ -113,11 +181,16 @@ function initCore(): void {
       mobileDialog.showModal()
     } else if (action === 'close-mobile-nav' && mobileDialog) {
       mobileDialog.close()
+    } else if (action === 'cycle-theme') {
+      const current = getSavedTheme()
+      const next = THEME_CYCLE[(THEME_CYCLE.indexOf(current) + 1) % THEME_CYCLE.length]
+      applyTheme(next)
     }
   })
 }
 
 if (typeof document !== 'undefined') {
+  applyTheme(getSavedTheme())
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initCore)
   } else {

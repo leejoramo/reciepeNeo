@@ -52,12 +52,14 @@ function renderResults(
 
   filteredItems.slice(0, 15).forEach((item, idx) => {
     const li = document.createElement('li')
-    li.id = `cmd-option-${idx}`
-    li.setAttribute('role', 'option')
-    li.setAttribute('aria-selected', String(idx === activeIndex))
+    li.setAttribute('role', 'none')
     li.className = idx === activeIndex ? 'cmd-palette-item is-active' : 'cmd-palette-item'
 
     const link = document.createElement('a')
+    link.id = `cmd-option-${idx}`
+    link.setAttribute('role', 'option')
+    link.setAttribute('aria-selected', String(idx === activeIndex))
+    link.tabIndex = -1
     link.href = item.url
 
     const strong = document.createElement('strong')

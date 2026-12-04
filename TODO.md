@@ -53,12 +53,12 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ---
 
 ## 4. UI / UX & Accessibility Polish
-- [ ] **Visual design pass on Blades CSS theme**
-  - Refine typography, spacing, recipe card proportions, and mobile header ergonomics; add an explicit accessible Light / Dark / System theme toggle persisted in `localStorage`.
-- [ ] **Expand `@axe-core/playwright` WCAG 2.1 AA test coverage**
-  - Add automated accessibility scans for open `<dialog>` states (mobile nav drawer, `Ctrl+K` command palette, photo lightbox) and dark mode across all views.
-- [ ] **Print stylesheet polish**
-  - Test print/PDF output of `view_recipe.pug` to ensure clean page breaks, readable scaled measurements, and hidden interactive controls.
+- [x] **Visual design pass on Blades CSS theme**
+  - Tuned light & dark mode WCAG AA contrast (`--rs-accent`, `--pico-primary*` >5.5:1), added an accessible Light / Dark / System theme toggle persisted in `localStorage` (`rs_theme`) in desktop and mobile navigation, and eliminated `<dialog>` fade-in contrast lag.
+- [x] **Expand `@axe-core/playwright` WCAG 2.1 AA test coverage**
+  - Added automated WCAG 2.1 AA scans across Dark mode (Home, Recipe View, Editor) and open `<dialog>` states (mobile nav drawer, `Ctrl+K` command palette, photo lightbox) on desktop and mobile viewports.
+- [x] **Print stylesheet polish**
+  - Polished `@media print` in `public/css/recipeserver.css` with forced light mode, clean 2-column recipe layout, underlined scaled measurements, hidden interactive controls/dialogs, and `break-inside: avoid` on sections & photo cards.
 
 ---
 

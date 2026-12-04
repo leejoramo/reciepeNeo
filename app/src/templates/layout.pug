@@ -1,5 +1,5 @@
 doctype html
-html(lang="en")
+html(lang="en", data-theme="neo2")
   head
     meta(charset="utf-8")
     meta(name="viewport", content="width=device-width, initial-scale=1")
@@ -7,6 +7,7 @@ html(lang="en")
     meta(name="app-base-path", content=basePath || '')
     meta(name="csrf-token", content=csrfToken || '')
     title= title ? `${title} · ${appName}` : appName
+    script(src=url(`/static/js/theme-init.js?v=${assetVersion}`), nonce=nonce)
     link(rel="stylesheet", href=url('/static/vendor/css/blades.min.css'))
     link(rel="stylesheet", href=url(`/static/css/recipeserver.css?v=${assetVersion}`))
     block head_extra
@@ -33,6 +34,14 @@ html(lang="en")
             if hasPermission && hasPermission('admin:users')
               li
                 a(href=url('/admin/users')) Users
+            li
+              button.outline.theme-toggle-btn(
+                type="button",
+                data-action="cycle-theme",
+                title="Switch color theme (Neo2 / Neo / System / Light / Dark)",
+                aria-label="Color theme: Neo2"
+              )
+                span.theme-toggle-label Neo2
             li
               button.outline(type="button", data-action="open-search", title="Open command search (Ctrl+K)")
                 | Search
@@ -71,6 +80,13 @@ html(lang="en")
             if hasPermission && hasPermission('admin:users')
               li
                 a(href=url('/admin/users')) Users
+            li
+              button.outline.theme-toggle-btn(
+                type="button",
+                data-action="cycle-theme",
+                aria-label="Color theme: Neo2"
+              )
+                span.theme-toggle-label Neo2
             li
               button.outline(type="button", data-action="open-search") Search (Ctrl+K)
             if user && user.id > 0

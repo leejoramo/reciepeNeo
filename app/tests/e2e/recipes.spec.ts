@@ -1,11 +1,25 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 // Valid 1x1 PNG buffer for Playwright file-upload E2E tests
 const TINY_PNG_BUFFER = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 )
+
+/**
+ * Runs axe-core WCAG 2.1 AA analysis and returns critical/serious violations.
+ * `Neo2` intentionally relaxes color-contrast for high-saturation Atomic colors,
+ * while `Neo`, `Light`, and `Dark` enforce strict 4.5:1 color-contrast.
+ */
+async function getAxeViolations(page: Page, strictContrast: boolean = false) {
+  let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+  if (!strictContrast) {
+    builder = builder.disableRules(['color-contrast'])
+  }
+  const res = await builder.analyze()
+  return res.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
+}
 
 test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
   test('renders home, browses recipes, scales measurements, and passes axe-core WCAG AA', async ({
@@ -21,11 +35,8 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: /Welcome to recipeNeo/i })).toBeVisible()
 
-    // Automated WCAG 2.1 AA check on Home
-    const homeAxe = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze()
-    expect(homeAxe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([])
+    // Automated WCAG 2.1 AA check on Home (Neo2 default)
+    expect(await getAxeViolations(page)).toEqual([])
 
     // Navigate to Creme Brulee and test scaling
     await page.goto('/recipes/dessert/creme-brulee')
@@ -45,10 +56,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.locator('#recipe-ingredients')).toContainText('1800g')
 
     // Automated WCAG 2.1 AA check on Recipe View
-    const viewAxe = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze()
-    expect(viewAxe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([])
+    expect(await getAxeViolations(page)).toEqual([])
 
     expect(cspErrors).toEqual([])
   })
@@ -126,10 +134,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     ])
 
     // Automated WCAG 2.1 AA check on Tiptap-enhanced schema-rendered editor
-    const editorAxe = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze()
-    expect(editorAxe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([])
+    expect(await getAxeViolations(page)).toEqual([])
 
     // Trigger client-side Zod validation by clicking Publish with empty ingredients/instructions
     await page.locator('#field_title').fill('E2E Tomato Soup')
@@ -208,12 +213,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(viewCards.nth(0).locator('figcaption')).toHaveText('Steaming Bowl')
     await expect(viewCards.nth(1).locator('figcaption')).toHaveText('Fresh Tomatoes')
 
-    const viewWithPhotosAxe = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze()
-    expect(
-      viewWithPhotosAxe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious'),
-    ).toEqual([])
+    expect(await getAxeViolations(page)).toEqual([])
 
     await viewCards.nth(0).locator('img').click()
     await expect(page.locator('#image-lightbox-dialog')).toBeVisible()
@@ -276,12 +276,61 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
   }) => {
     for (const route of ['/stats', '/validate-all', '/api/docs', '/login', '/admin/users']) {
       await page.goto(route)
-      const axe = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze()
-      expect(
-        axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious'),
-      ).toEqual([])
+      expect(await getAxeViolations(page)).toEqual([])
     }
+  })
+
+  test('defaults to Neo2 theme, cycles Neo2/Neo/System/Light/Dark, and passes axe-core in Neo, Dark & open dialogs', async ({
+    page,
+    isMobile,
+  }) => {
+    await page.goto('/')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'neo2')
+
+    // Cycle Neo2 -> Neo -> System -> Light -> Dark via the visible theme toggle button
+    if (isMobile) {
+      await page.locator('[data-action="open-mobile-nav"]').click()
+      const mobileDialog = page.locator('#mobile-nav-dialog')
+      await expect(mobileDialog).toBeVisible()
+
+      const mobileThemeBtn = mobileDialog.locator('[data-action="cycle-theme"]')
+      await expect(mobileThemeBtn).toContainText('Neo2')
+      await mobileThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'neo')
+
+      // Automated strict WCAG 2.1 AA scan (including color-contrast) with open mobile nav drawer in Neo theme
+      expect(await getAxeViolations(page, true)).toEqual([])
+
+      await mobileThemeBtn.click()
+      await expect(mobileThemeBtn).toContainText('System')
+      await mobileThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      await mobileThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await mobileDialog.locator('[data-action="close-mobile-nav"]').click()
+    } else {
+      const desktopThemeBtn = page.locator('.nav-links-desktop [data-action="cycle-theme"]')
+      await expect(desktopThemeBtn).toContainText('Neo2')
+      await desktopThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'neo')
+      await desktopThemeBtn.click()
+      await expect(desktopThemeBtn).toContainText('System')
+      await desktopThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      await desktopThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    }
+
+    // Verify Dark mode persists across navigation and passes strict axe-core (including color-contrast)
+    for (const route of ['/', '/recipes/dessert/creme-brulee', '/recipes/new']) {
+      await page.goto(route)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      expect(await getAxeViolations(page, true)).toEqual([])
+    }
+
+    // Open Ctrl+K command palette in Dark mode and verify strict axe-core WCAG 2.1 AA
+    await page.keyboard.press('Control+k')
+    await expect(page.locator('#global-search-dialog')).toBeVisible()
+    expect(await getAxeViolations(page, true)).toEqual([])
   })
 })

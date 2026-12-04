@@ -5,6 +5,7 @@ mixin recipeCard(item)
         img.recipe-card-img(
           src=url(`/recipes/${item.id}/image`),
           alt=`Photo of ${item.title}`,
+          height="120",
           loading="lazy"
         )
     h3
