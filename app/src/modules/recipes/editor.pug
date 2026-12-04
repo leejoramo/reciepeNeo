@@ -1,0 +1,66 @@
+extends /templates/layout
+include /templates/components/workflow
+
+block content
+  header
+    h1= mode === 'edit' ? `Edit: ${stored.recipe.title}` : 'Create New Recipe'
+    .tag-chips-container
+      +workflowBadge(workflow.currentState)
+      if stored
+        small= `Path: ${stored.id}`
+
+  if errors && errors.length > 0
+    .alert-error(role="alert")
+      strong Please fix the following:
+      ul
+        each err in errors
+          li= err
+
+  script#editor-config(type="application/json")!= JSON.stringify({ mode, excludePath: stored ? stored.id : '', existingTags: existingTags || [] })
+  script#form-schema-data(type="application/json")!= JSON.stringify(clientSchemaPayload)
+
+  .tab-list(role="tablist", aria-label="Editor views")
+    button#tab-edit(type="button", role="tab", aria-selected="true", aria-controls="panel-edit", data-tab="edit") Edit
+    button#tab-preview.outline(type="button", role="tab", aria-selected="false", aria-controls="panel-preview", data-tab="preview") Live Preview
+
+  section#panel-edit(role="tabpanel", aria-labelledby="tab-edit")
+    form#recipe-editor-form(
+      action=(mode === 'edit' ? url(`/recipes/${stored.id}/edit`) : url('/recipes/new')),
+      method="POST",
+      enctype="multipart/form-data",
+      data-schema-form="true"
+    )
+      .grid
+        div!= fields['title']
+        div!= fields['servings']
+        div!= fields['defaultScales']
+
+      div!= fields['category']
+      div!= fields['tags']
+      div!= fields['description']
+      div!= fields['ingredients']
+      div!= fields['instructions']
+      div!= fields['images']
+
+      +workflowActions(workflow.allowedActions, mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'))
+
+    if mode === 'edit'
+      hr
+      form#delete-recipe-form(action=url(`/recipes/${stored.id}/delete`), method="POST")
+        button.outline(type="submit", data-action="confirm-delete-recipe") Delete This Recipe
+
+  section#panel-preview(role="tabpanel", aria-labelledby="tab-preview", hidden)
+    article
+      h2#preview-title Preview
+      #preview-description
+      .recipe-layout
+        div
+          h3 Ingredients
+          #preview-ingredients
+        div
+          h3 Instructions
+          #preview-instructions
+
+block scripts
+  script(type="module", src=url(`/static/js/client-validation.js?v=${assetVersion}`), nonce=nonce)
+  script(type="module", src=url(`/static/js/recipe-editor.js?v=${assetVersion}`), nonce=nonce)

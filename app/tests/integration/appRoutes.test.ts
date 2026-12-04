@@ -17,6 +17,7 @@ beforeAll(() => {
     path.join(tmpDir, 'dessert', 'creme-brulee', 'creme-brulee.md'),
     `---
 tags: dessert, vegetarian
+scale: 8.0, 2.0, 1.0
 servings: 6 portions
 ---
 
@@ -68,6 +69,21 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
     const root = await app.handle(new Request('http://localhost/'))
     expect(root.status).toBe(302)
     expect(root.headers.get('location')).toBe('/recipeNeo/')
+
+    // Default scale redirect when no ?scale= is provided, and explicit ?scale=1 stays at 1x
+    const defaultRedirect = await app.handle(
+      new Request('http://localhost/recipeNeo/recipes/dessert/creme-brulee'),
+    )
+    expect(defaultRedirect.status).toBe(302)
+    expect(defaultRedirect.headers.get('location')).toBe('/recipeNeo/recipes/dessert/creme-brulee?scale=8')
+
+    const explicitOne = await app.handle(
+      new Request('http://localhost/recipeNeo/recipes/dessert/creme-brulee?scale=1'),
+    )
+    expect(explicitOne.status).toBe(200)
+    const explicitOneHtml = await explicitOne.text()
+    expect(explicitOneHtml).toContain('600g')
+    expect(explicitOneHtml).toContain('href="/recipeNeo/recipes/dessert/creme-brulee?scale=1"')
   })
 
   it('renders Home, Recipes, Recipe View with scaling, Stats, Audit, and API Docs with CSP headers', async () => {

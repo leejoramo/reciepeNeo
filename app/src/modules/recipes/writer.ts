@@ -31,14 +31,16 @@ export function serializeRecipeFromForm(
   input: Pick<
     RecipeFormInput,
     'title' | 'description' | 'tags' | 'servings' | 'ingredients' | 'instructions'
-  > & { defaultScales?: string },
+  > & { defaultScales?: string; status?: string },
 ): string {
   const tagsList = input.tags
     .split(',')
     .map((t) => t.trim())
     .filter(Boolean)
 
-  const frontmatterData: Record<string, unknown> = {}
+  const frontmatterData: Record<string, unknown> = {
+    status: (input.status || 'Draft').trim().toLowerCase(),
+  }
   if (tagsList.length > 0) {
     frontmatterData.tags = tagsList
   }
@@ -100,6 +102,7 @@ export function serializeRecipe(recipe: Recipe): string {
 
   return serializeRecipeFromForm({
     title: recipe.title,
+    status: recipe.status,
     description: recipe.description,
     tags: recipe.tags.join(', '),
     servings: formatYieldsText(recipe.yields),

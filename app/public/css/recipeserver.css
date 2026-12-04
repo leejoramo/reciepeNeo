@@ -170,6 +170,14 @@
     margin-block: 1rem;
   }
 
+  .scaling-custom-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+  }
+
+  .scaling-bar a[role='button'],
   .scaling-bar button,
   .scaling-bar input {
     width: auto;
@@ -331,10 +339,60 @@
   }
 
   .alert-error {
-    border-left: 4px solid #dc2626;
+    border-left: 4px solid #b91c1c;
     padding: 0.75rem 1rem;
-    background: color-mix(in srgb, #dc2626 10%, transparent);
+    background: color-mix(in srgb, #b91c1c 10%, transparent);
     margin-bottom: 1rem;
+  }
+
+  .field-wrapper {
+    margin-bottom: 1rem;
+  }
+
+  .required-mark {
+    color: light-dark(#b91c1c, #f87171);
+    font-weight: 700;
+  }
+
+  .field-help {
+    display: block;
+    margin-top: 0.25rem;
+  }
+
+  .field-error {
+    display: block;
+    margin-top: 0.25rem;
+    color: light-dark(#b91c1c, #fca5a5);
+    font-weight: 600;
+  }
+
+  .workflow-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    margin-top: 1.25rem;
+  }
+
+  .workflow-actions button,
+  .workflow-actions a[role='button'] {
+    width: auto;
+    margin-bottom: 0;
+  }
+
+  .status-draft {
+    border-color: light-dark(#92400e, #fbbf24);
+    background: color-mix(in srgb, #d97706 14%, transparent);
+  }
+
+  .status-published {
+    border-color: light-dark(#166534, #4ade80);
+    background: color-mix(in srgb, #16a34a 14%, transparent);
+  }
+
+  .status-archived {
+    border-color: light-dark(#475569, #94a3b8);
+    background: color-mix(in srgb, #64748b 16%, transparent);
   }
 
   .site-footer {

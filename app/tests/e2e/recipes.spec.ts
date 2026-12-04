@@ -51,41 +51,81 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page).toHaveURL(/\/recipes\/dessert\/creme-brulee/)
   })
 
-  test('creates, previews, edits, and deletes a recipe via Web UI with CSRF', async ({ page, isMobile }) => {
-    // Run full CRUD mutation flow on desktop project to avoid parallel/repeat collisions
+  test('validates in-browser, runs Draft -> Publish -> Archive -> Restore workflow, and passes axe-core on editor', async ({
+    page,
+    isMobile,
+  }) => {
+    // Run full CRUD & workflow mutation flow on desktop project to avoid parallel/repeat collisions
     test.skip(isMobile, 'CRUD mutation flow verified on desktop viewport')
 
-    await page.goto('/recipes/new')
-    await page.locator('#recipe-title').fill('E2E Tomato Soup')
-    await page.locator('#recipe-new-category').fill('soups')
-    await page.locator('#recipe-servings').fill('4 bowls')
+    const cspErrors: string[] = []
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && msg.text().toLowerCase().includes('content security policy')) {
+        cspErrors.push(msg.text())
+      }
+    })
 
-    // Add tag via tag-chip widget
+    await page.goto('/recipes/new')
+
+    // Automated WCAG 2.1 AA check on schema-rendered editor
+    const editorAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
+    expect(editorAxe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([])
+
+    // Trigger client-side Zod validation by clicking Publish with empty ingredients/instructions
+    await page.locator('#field_title').fill('E2E Tomato Soup')
+    await page.locator('#field_category_new').fill('soups')
+    await page.locator('#field_ingredients').fill('')
+    await page.locator('#field_instructions').fill('')
+    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect(page).toHaveURL(/\/recipes\/new/)
+    await expect(page.locator('#field_ingredients_error')).toBeVisible()
+
+    // Save Draft succeeds without ingredients/instructions
+    await page.getByRole('button', { name: 'Save Draft' }).click()
+    await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
+    await expect(page.locator('[data-workflow-state="Draft"]')).toBeVisible()
+
+    // Edit draft: add tags, ingredients, instructions, preview, and Publish
+    await page.goto('/recipes/soups/e2e-tomato-soup/edit')
+    await page.locator('#field_servings').fill('4 bowls')
+
     const tagInput = page.locator('#tag-chip-input')
     await tagInput.fill('comfort')
     await tagInput.press('Enter')
     await expect(page.locator('#tag-chips-list')).toContainText('#comfort')
 
-    await page.locator('#recipe-description').fill('Warm roasted tomato soup.')
-    await page.locator('#recipe-ingredients').fill('- *4* ripe tomatoes\n- *2 cups* vegetable broth')
-    await page.locator('#recipe-instructions').fill('1. Roast tomatoes.\n2. Blend with broth.')
+    await page.locator('#field_description').fill('Warm roasted tomato soup.')
+    await page.locator('#field_ingredients').fill('- *4* ripe tomatoes\n- *2 cups* vegetable broth')
+    await page.locator('#field_instructions').fill('1. Roast tomatoes.\n2. Blend with broth.')
 
-    // Verify Live Preview tab works
     await page.locator('#tab-preview').click()
     await expect(page.locator('#preview-title')).toHaveText('E2E Tomato Soup')
     await expect(page.locator('#preview-ingredients')).toContainText('4')
     await page.locator('#tab-edit').click()
 
-    // Submit form (CSRF auto-injected by core.ts)
-    await page.getByRole('button', { name: 'Create Recipe' }).click()
+    await page.getByRole('button', { name: 'Publish' }).click()
     await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
-    await expect(page.getByRole('heading', { name: 'E2E Tomato Soup' })).toBeVisible()
+    await expect(page.locator('[data-workflow-state="Published"]')).toBeVisible()
+
+    // Archive -> verify fields become readonly -> Restore to Draft
+    await page.goto('/recipes/soups/e2e-tomato-soup/edit')
+    await page.getByRole('button', { name: 'Archive' }).click()
+    await expect(page.locator('[data-workflow-state="Archived"]')).toBeVisible()
+
+    await page.goto('/recipes/soups/e2e-tomato-soup/edit')
+    await expect(page.locator('#field_title')).toHaveAttribute('readonly')
+    await page.getByRole('button', { name: 'Restore to Draft' }).click()
+    await expect(page.locator('[data-workflow-state="Draft"]')).toBeVisible()
 
     // Delete recipe cleanly
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')
     page.on('dialog', (dialog) => dialog.accept())
     await page.getByRole('button', { name: 'Delete This Recipe' }).click()
     await expect(page).toHaveURL(/\/recipes$/)
+
+    expect(cspErrors).toEqual([])
   })
 
   test('renders Stats, Validate-All, and API Docs cleanly with zero critical axe violations', async ({

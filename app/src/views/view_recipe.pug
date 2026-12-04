@@ -1,4 +1,5 @@
 extends /templates/layout
+include /templates/components/workflow
 
 block content
   article
@@ -14,6 +15,7 @@ block content
       h1= recipe.title
 
       .tag-chips-container
+        +workflowBadge(recipe.status)
         a.chip.chip-accent(href=url(`/recipes?category=${encodeURIComponent(stored.category)}`))= stored.category
         if servingsDisplay
           span.chip= `Yields: ${servingsDisplay}`
@@ -23,15 +25,15 @@ block content
       .scaling-bar.no-print(role="group", aria-label="Recipe scaling controls")
         strong= defaultScales && defaultScales.length > 0 ? 'Default Scales:' : 'Scale:'
         each mult in scaleButtons || [0.5, 1, 1.5, 2, 3]
-          button(
-            type="button",
+          a(
+            role="button",
+            href=url(`/recipes/${stored.id}?scale=${mult}`),
             class=(scale === mult ? '' : 'outline'),
-            data-action="set-scale",
-            data-scale=mult
+            aria-current=(scale === mult ? 'true' : false)
           )= `${mult}×`
-        label.sr-only(for="custom-scale-input") Custom scale multiplier
-        input#custom-scale-input(type="number", step="0.25", min="0.25", max="50", value=scale, aria-label="Custom scale")
-        button.outline(type="button", data-action="apply-custom-scale") Apply
+        form.scaling-custom-form(action=url(`/recipes/${stored.id}`), method="GET")
+          label.sr-only(for="custom-scale-input") Custom scale multiplier
+          input#custom-scale-input(type="number", name="scale", step="0.25", min="0.25", max="50", value=scale, data-current-scale=scale, aria-label="Custom scale")
 
       .tag-chips-container.no-print
         a.chip(href=url(`/recipes/${stored.id}/edit`)) Edit Recipe
@@ -78,4 +80,4 @@ block content
       small= `Last updated: ${formatMountainDateTime(stored.updatedAt)}`
 
 block scripts
-  script(type="module", src=url('/static/js/recipe-view.js'), nonce=nonce)
+  script(type="module", src=url(`/static/js/recipe-view.js?v=${assetVersion}`), nonce=nonce)

@@ -15,23 +15,38 @@ function initRecipeView(): void {
   const lightboxImg = document.getElementById('lightbox-img') as HTMLImageElement | null
   const lightboxCaption = document.getElementById('lightbox-caption')
 
+  if (customInput) {
+    let scaleTimer: ReturnType<typeof setTimeout> | null = null
+    const applyIfChanged = () => {
+      const val = Number(customInput.value)
+      const current = Number(customInput.dataset.currentScale)
+      if (Number.isFinite(val) && val > 0 && val <= 50 && val !== current) {
+        navigateWithScale(val)
+      }
+    }
+
+    customInput.addEventListener('change', () => {
+      if (scaleTimer) {
+        clearTimeout(scaleTimer)
+      }
+      applyIfChanged()
+    })
+
+    customInput.addEventListener('input', () => {
+      if (scaleTimer) {
+        clearTimeout(scaleTimer)
+      }
+      scaleTimer = setTimeout(applyIfChanged, 500)
+    })
+  }
+
   document.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-action]')
     if (!target) {
       return
     }
     const action = target.dataset.action
-    if (action === 'set-scale') {
-      const val = Number(target.dataset.scale)
-      if (Number.isFinite(val) && val > 0) {
-        navigateWithScale(val)
-      }
-    } else if (action === 'apply-custom-scale' && customInput) {
-      const val = Number(customInput.value)
-      if (Number.isFinite(val) && val > 0) {
-        navigateWithScale(val)
-      }
-    } else if (action === 'print-recipe') {
+    if (action === 'print-recipe') {
       window.print()
     } else if (action === 'open-lightbox' && lightbox && lightboxImg) {
       lightboxImg.src = target.dataset.fullSrc || ''

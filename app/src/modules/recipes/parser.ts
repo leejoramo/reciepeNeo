@@ -223,6 +223,25 @@ export function parseDefaultScales(rawScales: unknown): number[] {
   return result
 }
 
+const CANONICAL_STATUS_MAP: Record<string, string> = {
+  draft: 'Draft',
+  published: 'Published',
+  archived: 'Archived',
+}
+
+/**
+ * Normalizes a frontmatter `status` value. Missing or unrecognized statuses default safely to `'Draft'`.
+ *
+ * @param rawStatus - Raw frontmatter `status` field
+ * @returns Canonical workflow state (`Draft` | `Published` | `Archived`)
+ */
+export function parseRecipeStatus(rawStatus: unknown): string {
+  if (typeof rawStatus !== 'string' || !rawStatus.trim()) {
+    return 'Draft'
+  }
+  return CANONICAL_STATUS_MAP[rawStatus.trim().toLowerCase()] ?? 'Draft'
+}
+
 /**
  * Parses a complete RecipeMD Markdown document (YAML frontmatter + sections) into a `Recipe`.
  *
@@ -233,6 +252,7 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
   const { data, content } = parseFrontmatter(rawContent)
 
   let title = typeof data.title === 'string' ? data.title.trim() : ''
+  const status = parseRecipeStatus(data.status)
   const tags = parseTags(data.tags)
   const yields = parseYields(data.servings ?? data.yields ?? data.yield)
   const defaultScales = parseDefaultScales(data.scale ?? data.scales ?? data.default_scales)
@@ -279,6 +299,7 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
 
   return {
     title: title || 'Untitled Recipe',
+    status,
     description,
     tags,
     yields,

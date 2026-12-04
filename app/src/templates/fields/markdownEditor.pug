@@ -1,0 +1,13 @@
+extends wrap_field
+
+block widget
+  textarea.markdown-input(
+    id=id,
+    name=name,
+    rows=rows || 8,
+    placeholder=placeholder,
+    required=required,
+    readonly=readonly,
+    aria-invalid=(errorText ? 'true' : undefined),
+    aria-describedby=describedBy
+  )= value !== undefined && value !== null ? String(value) : ''

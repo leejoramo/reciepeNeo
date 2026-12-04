@@ -21,6 +21,7 @@ export interface IngredientGroup {
 
 export interface Recipe {
   title: string
+  status: string
   description: string
   tags: string[]
   yields: Amount[]
@@ -35,6 +36,7 @@ export interface RecipeSummary {
   category: string
   slug: string
   title: string
+  status: string
   description: string
   tags: string[]
   servingsText: string

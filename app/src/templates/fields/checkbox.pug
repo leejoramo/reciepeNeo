@@ -1,0 +1,14 @@
+extends wrap_field
+
+block widget
+  label(for=id)
+    input(
+      type="checkbox",
+      id=id,
+      name=name,
+      value="true",
+      checked=Boolean(value),
+      disabled=readonly,
+      aria-describedby=describedBy
+    )
+    = ` ${label}`

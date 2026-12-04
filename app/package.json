@@ -9,6 +9,7 @@
   },
   "scripts": {
     "rs_tools": "bun src/scripts/rs_tools.ts",
+    "gen:schema": "bun src/scripts/schema/generate-content-schema.ts",
     "build:client": "bun src/scripts/build/build-client.ts",
     "build": "bun run build:client",
     "dev": "bun src/scripts/dev/watch-dev.ts",

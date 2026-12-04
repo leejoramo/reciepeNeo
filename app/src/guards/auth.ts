@@ -60,7 +60,7 @@ const DEV_PASSTHROUGH_USER: AuthUser = {
   email: 'dev@localhost',
   displayName: 'Local Developer',
   groups: ['administrators'],
-  roles: ['admin'],
+  roles: ['Super User', 'Publisher', 'Editor', 'Writer', 'Reader', 'admin'],
   permissions: new Set<Permission>(ALL_PERMISSIONS),
 }
 

@@ -12,6 +12,8 @@ mixin recipeCard(item)
     if item.description
       p= item.description.length > 140 ? `${item.description.slice(0, 140)}…` : item.description
     .recipe-card-meta
+      if item.status && item.status !== 'Published'
+        span.chip(class=`status-${item.status.toLowerCase()}`)= item.status
       a.chip.chip-accent(href=url(`/recipes?category=${encodeURIComponent(item.category)}`))= item.category
       if item.servingsText
         span.chip= item.servingsText

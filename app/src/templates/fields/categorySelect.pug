@@ -1,0 +1,32 @@
+extends wrap_field
+
+block widget
+  .grid
+    div
+      label(for=id)
+        = label
+        if required
+          span.required-mark(aria-hidden="true")  *
+      select(
+        id=id,
+        name=name,
+        disabled=readonly,
+        aria-invalid=(errorText ? 'true' : undefined),
+        aria-describedby=describedBy
+      )
+        option(value="") -- Choose category --
+        each opt in options || []
+          option(value=opt, selected=(String(value || '') === String(opt)))= opt
+      if readonly
+        input(type="hidden", name=name, value=(value !== undefined && value !== null ? String(value) : ''))
+    if !readonly
+      div
+        label(for=`${id}_new`) Or New Category
+        input(
+          type="text",
+          id=`${id}_new`,
+          name="newCategory",
+          value=newCategoryValue || '',
+          placeholder="e.g. soups",
+          aria-describedby=describedBy
+        )

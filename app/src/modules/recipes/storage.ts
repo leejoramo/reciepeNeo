@@ -154,6 +154,7 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
           category,
           slug,
           title: parsed.title,
+          status: parsed.status,
           description: parsed.description,
           tags: parsed.tags,
           servingsText: formatYieldsText(parsed.yields),

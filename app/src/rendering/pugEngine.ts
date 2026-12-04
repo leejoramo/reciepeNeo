@@ -14,6 +14,7 @@ import { formatMountainDate, formatMountainDateTime, formatMountainTime } from '
 
 const SRC_DIR = path.resolve(import.meta.dir, '..')
 const VIEWS_DIR = path.join(SRC_DIR, 'views')
+const ASSET_VERSION = String(Date.now())
 
 const compiledCache = new Map<string, pug.compileTemplate>()
 
@@ -55,6 +56,7 @@ export function renderPug(templatePath: string, locals: Record<string, unknown> 
   const mergedLocals: Record<string, unknown> = {
     appName: 'recipeNeo',
     basePath,
+    assetVersion: ASSET_VERSION,
     url: (targetPath: string) => buildAppUrl(targetPath, basePath),
     formatMountainDate,
     formatMountainDateTime,

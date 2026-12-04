@@ -32,17 +32,19 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 
 ---
 
-## 3. Authentication & User/Group/Role/Permissions System
-- [ ] **Implement `AuthProvider` backed by `bun:sqlite`**
-  - Plug a concrete provider into `src/guards/auth.ts` using the `users`, `groups`, `roles`, `permissions`, and join tables already created by `001_core_and_rbac.sql`.
-- [ ] **Add `sessions` SQLite migration (`002_sessions.sql`)**
-  - Store hashed HTTP-only session tokens, expiration timestamps, and last-seen metadata; bind CSRF token derivation to the authenticated session token.
+## 3. Authentication & Plone-Lite Scoped RBAC System
+> Full design specification: [`docs/permissions_architecture.md`](docs/permissions_architecture.md)
+
+- [ ] **Add `002_scoped_rbac_and_sessions.sql` migration (`bun:sqlite`)**
+  - Add `role_grants (principal_type, principal_id, role_id, scope_path)` for Plone-style URL prefix inheritance (`'/'`, `'/recipes'`, `'/blog'`), seed the 5-role ladder (`Reader`, `Writer`, `Editor`, `Publisher`, `Super User`) mapped to generic powers (`content:*`, `admin:*`, `api:docs`), and add `sessions` for HTTP-only session tokens.
+- [ ] **Implement path-scoped `AuthProvider` & dynamic `Owner` resolution in `src/guards/auth.ts`**
+  - Resolve effective roles and powers for the current URL path (stripping `APP_PREFIX`) from direct user grants + group grants + dynamic `Owner` (`author` frontmatter / `created_by`), and bind CSRF token derivation to the authenticated session token.
 - [ ] **Build `/login`, `/logout`, and initial admin bootstrap CLI (`rs_tools create-user`)**
   - Use `Bun.password.hash()` / `Bun.password.verify()` (Argon2id), rate-limit failed logins, and redirect unauthenticated browser requests on all pages to `/login` once `AUTH_ENABLED=true`.
-- [ ] **Build Admin RBAC Management UI (`/admin/users`, `/admin/groups`, `/admin/roles`)**
-  - Allow admins to create/deactivate users, assign groups and roles, and inspect effective permissions.
+- [ ] **Build Admin RBAC Management UI (`/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/grants`)**
+  - Allow `Super User` admins to manage users, groups, roles, and `scope_path` route grants.
 - [ ] **Add E2E & integration tests with `AUTH_ENABLED=true`**
-  - Verify `401`/`302` on unauthenticated page/API access, `403` for insufficient permissions (e.g. `viewer` attempting `recipes:write`), and full login/logout flow.
+  - Verify `401`/`302` on unauthenticated page/API access, `scope_path` prefix inheritance (e.g. `Editor` on `/recipes` cannot edit `/blog`), dynamic `Owner` on `Draft`s, and full login/logout flow.
 
 ---
 

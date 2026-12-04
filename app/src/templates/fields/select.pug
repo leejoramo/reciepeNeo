@@ -1,0 +1,16 @@
+extends wrap_field
+
+block widget
+  select(
+    id=id,
+    name=name,
+    required=required,
+    disabled=readonly,
+    aria-invalid=(errorText ? 'true' : undefined),
+    aria-describedby=describedBy
+  )
+    option(value="") -- Select --
+    each opt in options || []
+      option(value=opt, selected=(String(value || '') === String(opt)))= opt
+  if readonly
+    input(type="hidden", name=name, value=(value !== undefined && value !== null ? String(value) : ''))

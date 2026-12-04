@@ -1,0 +1,130 @@
+{
+  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "id": "recipes",
+  "name": "Recipes",
+  "description": "RecipeMD culinary documents with measurement scaling and co-located photos.",
+  "metadata": {
+    "backend": "markdown",
+    "workflowFile": "workflow.md",
+    "defaultStatus": "Draft"
+  },
+  "fields": {
+    "title": {
+      "label": "Title",
+      "type": "string",
+      "widget": "text",
+      "storage": "title",
+      "placeholder": "e.g. Creme Brulee",
+      "validation": {
+        "maxLength": 200
+      },
+      "requiredIf": {
+        "Draft": ["*"],
+        "Published": ["*"]
+      },
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "category": {
+      "label": "Category",
+      "type": "string",
+      "widget": "category-select",
+      "storage": "category",
+      "requiredIf": {
+        "Draft": ["*"],
+        "Published": ["*"]
+      },
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "servings": {
+      "label": "Servings / Yield",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "servings",
+      "placeholder": "e.g. 6 portions",
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "defaultScales": {
+      "label": "Default Scales",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "scale",
+      "placeholder": "e.g. 8.0, 2.0, 1.0",
+      "helpText": "Comma-separated scale multipliers (first value becomes the default).",
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "tags": {
+      "label": "Tags",
+      "type": "string[]",
+      "widget": "tag-chips",
+      "storage": "frontmatter",
+      "frontmatterKey": "tags",
+      "placeholder": "Type a tag and press Enter or comma...",
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "description": {
+      "label": "Description",
+      "type": "string",
+      "widget": "textarea",
+      "storage": "section",
+      "sectionHeading": "Description",
+      "rows": 3,
+      "placeholder": "Short summary of the dish...",
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "ingredients": {
+      "label": "Ingredients",
+      "type": "string",
+      "widget": "markdown",
+      "storage": "section",
+      "sectionHeading": "Ingredients",
+      "rows": 8,
+      "helpText": "Markdown bullet list — wrap scalable measurements in *asterisks* (e.g. - *600g* heavy cream).",
+      "requiredIf": {
+        "Published": ["*"]
+      },
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "instructions": {
+      "label": "Instructions",
+      "type": "string",
+      "widget": "markdown",
+      "storage": "section",
+      "sectionHeading": "Instructions",
+      "rows": 10,
+      "helpText": "Step-by-step Markdown instructions.",
+      "requiredIf": {
+        "Published": ["*"]
+      },
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "images": {
+      "label": "Upload Photos",
+      "type": "file",
+      "widget": "image-dropzone",
+      "storage": "attachment",
+      "helpText": "Optional — automatically resized and optimized via Bun.Image.",
+      "visibleIf": {
+        "Draft": ["*"],
+        "Published": ["*"]
+      }
+    }
+  }
+}

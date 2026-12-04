@@ -8,7 +8,7 @@ html(lang="en")
     meta(name="csrf-token", content=csrfToken || '')
     title= title ? `${title} · ${appName}` : appName
     link(rel="stylesheet", href=url('/static/vendor/css/blades.min.css'))
-    link(rel="stylesheet", href=url('/static/css/recipeserver.css'))
+    link(rel="stylesheet", href=url(`/static/css/recipeserver.css?v=${assetVersion}`))
     block head_extra
 
   body
@@ -94,6 +94,6 @@ html(lang="en")
         |
         a(href=url('/api/docs')) REST API
 
-    script(type="module", src=url('/static/js/core.js'), nonce=nonce)
-    script(type="module", src=url('/static/js/global-search.js'), nonce=nonce)
+    script(type="module", src=url(`/static/js/core.js?v=${assetVersion}`), nonce=nonce)
+    script(type="module", src=url(`/static/js/global-search.js?v=${assetVersion}`), nonce=nonce)
     block scripts

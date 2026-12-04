@@ -1,0 +1,18 @@
+mixin workflowBadge(state)
+  - const normalized = String(state || 'Draft')
+  - const slug = normalized.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  span.chip(class=`status-badge status-${slug}`, data-workflow-state=normalized)= normalized
+
+mixin workflowActions(allowedActions, cancelUrl)
+  .workflow-actions(role="group", aria-label="Workflow actions")
+    each act in allowedActions || []
+      - const cls = act.buttonVariant === 'primary' ? '' : act.buttonVariant === 'secondary' ? 'secondary' : 'outline'
+      button(
+        type="submit",
+        name="_action",
+        value=act.id,
+        class=cls,
+        data-target-state=act.nextState
+      )= act.action
+    if cancelUrl
+      a.outline(role="button", href=cancelUrl) Cancel

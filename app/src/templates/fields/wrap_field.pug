@@ -1,0 +1,20 @@
+- const describedByParts = []
+- if (helpText) describedByParts.push(`${id}_help`)
+- describedByParts.push(`${id}_error`)
+- const describedBy = describedByParts.join(' ')
+
+.field-wrapper(id=`${id}_wrapper`, data-field-name=name)
+  if !hideLabel
+    label(for=id)
+      = label
+      if required
+        span.required-mark(aria-hidden="true")  *
+  block widget
+  if helpText
+    small.field-help(id=`${id}_help`)= helpText
+  small.field-error(
+    id=`${id}_error`,
+    role="alert",
+    aria-live="polite",
+    hidden=!errorText
+  )= errorText || ''

@@ -1,0 +1,24 @@
+extends wrap_field
+
+block widget
+  input(
+    type=inputType || 'text',
+    id=id,
+    name=name,
+    value=(value !== undefined && value !== null ? String(value) : ''),
+    placeholder=placeholder,
+    required=required,
+    readonly=readonly,
+    aria-invalid=(errorText ? 'true' : undefined),
+    aria-describedby=describedBy,
+    pattern=(validation && validation.pattern ? validation.pattern : undefined),
+    min=(validation && validation.min !== undefined ? validation.min : undefined),
+    max=(validation && validation.max !== undefined ? validation.max : undefined),
+    list=(datalist && datalist.length > 0 ? `${id}_datalist` : undefined)
+  )
+  if datalist && datalist.length > 0
+    datalist(id=`${id}_datalist`)
+      each opt in datalist
+        option(value=opt)
+  if statusSlotId
+    small(id=statusSlotId, role="status", aria-live="polite")

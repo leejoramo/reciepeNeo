@@ -25,7 +25,7 @@ function initRecipeEditor(): void {
   // 1. Tag-chip widget
   const chipList = document.getElementById('tag-chips-list')
   const chipInput = document.getElementById('tag-chip-input') as HTMLInputElement | null
-  const hiddenTags = document.getElementById('recipe-tags-hidden') as HTMLInputElement | null
+  const hiddenTags = document.getElementById('field_tags') as HTMLInputElement | null
 
   const tags: string[] = (hiddenTags?.value || '')
     .split(',')
@@ -89,9 +89,9 @@ function initRecipeEditor(): void {
   syncTags()
 
   // 2. Debounced path collision checker
-  const titleInput = document.getElementById('recipe-title') as HTMLInputElement | null
-  const catSelect = document.getElementById('recipe-category') as HTMLSelectElement | null
-  const newCatInput = document.getElementById('recipe-new-category') as HTMLInputElement | null
+  const titleInput = document.getElementById('field_title') as HTMLInputElement | null
+  const catSelect = document.getElementById('field_category') as HTMLSelectElement | null
+  const newCatInput = document.getElementById('field_category_new') as HTMLInputElement | null
   const pathStatus = document.getElementById('path-check-status')
 
   let checkTimer: ReturnType<typeof setTimeout> | null = null
@@ -142,9 +142,9 @@ function initRecipeEditor(): void {
     }
 
     if (isPreview) {
-      const desc = (document.getElementById('recipe-description') as HTMLTextAreaElement | null)?.value || ''
-      const ing = (document.getElementById('recipe-ingredients') as HTMLTextAreaElement | null)?.value || ''
-      const inst = (document.getElementById('recipe-instructions') as HTMLTextAreaElement | null)?.value || ''
+      const desc = (document.getElementById('field_description') as HTMLTextAreaElement | null)?.value || ''
+      const ing = (document.getElementById('field_ingredients') as HTMLTextAreaElement | null)?.value || ''
+      const inst = (document.getElementById('field_instructions') as HTMLTextAreaElement | null)?.value || ''
       const title = titleInput?.value.trim() || 'Untitled Recipe'
       const rawMd = `# ${title}\n\n## Description\n\n${desc}\n\n## Ingredients\n\n${ing}\n\n## Instructions\n\n${inst}`
 
@@ -178,7 +178,7 @@ function initRecipeEditor(): void {
 
   // 4. Drag-and-drop image uploader with thumbnail previews
   const dropzone = document.getElementById('image-dropzone')
-  const fileInput = document.getElementById('recipe-images') as HTMLInputElement | null
+  const fileInput = document.getElementById('field_images') as HTMLInputElement | null
   const previewThumbs = document.getElementById('image-preview-thumbs')
 
   const renderThumbs = (files: FileList | null) => {

@@ -1,0 +1,20 @@
+extends wrap_field
+
+block widget
+  fieldset(aria-describedby=describedBy)
+    legend
+      = label
+      if required
+        span.required-mark(aria-hidden="true")  *
+    each opt, idx in options || []
+      label(for=`${id}_${idx}`)
+        input(
+          type="radio",
+          id=`${id}_${idx}`,
+          name=name,
+          value=opt,
+          checked=(String(value || '') === String(opt)),
+          disabled=readonly,
+          required=(required && idx === 0)
+        )
+        = ` ${opt}`

@@ -1,13 +1,13 @@
 /**
- * @file Web UI recipe creation, editing, moving/renaming, image upload, and deletion routes.
+ * @file Schema-driven Web UI recipe creation, editing, workflow transitions, and deletion routes.
+ * Powered by `src/modules/recipes/schema.json`, `workflow.md`, `htmlBuilder`, and `schema-builder`.
  */
 
 import { Elysia, redirect } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
 import { processAndSaveImage } from '@/content/imageService'
-import { requirePermission } from '@/guards/auth'
-import { recipeFormSchema } from '@/modules/recipes/schemas'
+import { type AuthUser, requirePermission } from '@/guards/auth'
 import {
   deleteRecipe,
   getStoredRecipe,
@@ -16,17 +16,21 @@ import {
   moveAndSaveRecipe,
   recipeExists,
   saveRecipe,
+  type StoredRecipe,
 } from '@/modules/recipes/storage'
 import { formatYieldsText, serializeRecipeFromForm } from '@/modules/recipes/writer'
+import { renderSchemaFields } from '@/schemaEngine/htmlBuilder'
+import { getContentType } from '@/schemaEngine/registry'
+import {
+  getAllowedActions,
+  normalizeWorkflowState,
+  resolveWorkflowAction,
+} from '@/schemaEngine/workflowEngine'
+import { validateSubmission } from '@/shared/schema-builder'
 import { slugify } from '@/utils/pathSafety'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
 
-/**
- * Extracts all unique existing tags across the collection for editor autocomplete.
- *
- * @returns Sorted array of lowercase tag strings
- */
 function getAllExistingTags(): string[] {
   const tags = new Set<string>()
   for (const r of listRecipeSummaries()) {
@@ -37,14 +41,6 @@ function getAllExistingTags(): string[] {
   return Array.from(tags).sort()
 }
 
-/**
- * Processes optional uploaded image File(s) from a multipart form body.
- *
- * @param rawImages - Single File, array of Files, or undefined
- * @param category - Target category
- * @param slug - Target recipe slug
- * @returns Saved image filenames
- */
 async function saveUploadedImages(
   rawImages: unknown,
   category: string,
@@ -77,31 +73,107 @@ async function saveUploadedImages(
 }
 
 /**
- * Elysia router for creating, editing, and deleting recipes via HTML forms.
+ * Renders the schema-driven recipe editor view (`src/modules/recipes/editor.pug`).
+ */
+function renderRecipeEditorView(
+  renderPug: RenderFn,
+  options: {
+    mode: 'create' | 'edit'
+    stored?: StoredRecipe
+    currentState: string
+    userRoles: string[]
+    values: Record<string, unknown>
+    newCategoryValue?: string
+    fieldErrors?: Record<string, string>
+    errors?: string[]
+  },
+): string {
+  const contentType = getContentType('recipes')
+  const existingTags = getAllExistingTags()
+  const categories = listCategories()
+  const context = {
+    currentState: options.currentState,
+    userRoles: options.userRoles,
+    data: options.values,
+  }
+
+  const fields = renderSchemaFields(contentType.definition, {
+    context,
+    values: options.values,
+    fieldErrors: options.fieldErrors,
+    dynamicOptions: {
+      category: categories,
+      tags: existingTags,
+    },
+    extraLocals: {
+      title: { statusSlotId: 'path-check-status' },
+      category: { newCategoryValue: options.newCategoryValue || '' },
+    },
+  })
+
+  const allowedActions = getAllowedActions(
+    contentType.workflow,
+    options.currentState,
+    options.userRoles,
+  )
+
+  return renderPug(contentType.editorTemplatePath, {
+    title:
+      options.mode === 'edit' && options.stored
+        ? `Edit: ${options.stored.recipe.title}`
+        : 'New Recipe',
+    mode: options.mode,
+    stored: options.stored,
+    existingTags,
+    fields,
+    workflow: {
+      name: contentType.workflow.name,
+      currentState: options.currentState,
+      allowedActions,
+    },
+    clientSchemaPayload: {
+      definition: contentType.definition,
+      currentState: options.currentState,
+      userRoles: options.userRoles,
+    },
+    errors: options.errors || [],
+  })
+}
+
+function getEffectiveRoles(user: AuthUser | null | undefined): string[] {
+  const base = user?.roles ? [...user.roles] : []
+  if (!base.includes('Owner')) {
+    base.push('Owner')
+  }
+  return base
+}
+
+/**
+ * Elysia router for schema-driven recipe creation, editing, workflow transitions, and deletion.
  */
 export const webEditorRoutes = new Elysia()
   .get(
     '/recipes/new',
     (ctx) => {
+      const contentType = getContentType('recipes')
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-      return renderPug('recipe_editor.pug', {
-        title: 'New Recipe',
+
+      return renderRecipeEditorView(renderPug, {
         mode: 'create',
-        categories: listCategories(),
-        existingTags: getAllExistingTags(),
-        formValues: {
+        currentState: contentType.workflow.initialState,
+        userRoles: getEffectiveRoles(user),
+        values: {
           title: '',
           category: '',
-          newCategory: '',
-          description: '',
-          tags: '',
           servings: '',
           defaultScales: '',
+          tags: '',
+          description: '',
           ingredients: '- *1 cup* ',
           instructions: '1. ',
         },
-        errors: [],
       })
     },
     { beforeHandle: requirePermission('recipes:write') },
@@ -109,55 +181,81 @@ export const webEditorRoutes = new Elysia()
   .post(
     '/recipes/new',
     async (ctx) => {
+      const contentType = getContentType('recipes')
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      const userRoles = getEffectiveRoles(user)
+      const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       const body = (ctx.body ?? {}) as Record<string, unknown>
-      const chosenCategory =
-        typeof body.newCategory === 'string' && body.newCategory.trim()
-          ? body.newCategory.trim()
-          : String(body.category ?? '').trim()
 
-      const parsed = recipeFormSchema.safeParse({
+      const currentState = contentType.workflow.initialState
+      const actionId = typeof body._action === 'string' ? body._action : undefined
+      const transition = resolveWorkflowAction(contentType.workflow, currentState, actionId, userRoles)
+      if (!transition) {
+        ctx.set.status = 403
+        return 'Forbidden: unauthorized workflow action'
+      }
+
+      const newCategory = String(body.newCategory ?? '').trim()
+      const chosenCategory = newCategory || String(body.category ?? '').trim()
+
+      const values: Record<string, unknown> = {
         title: String(body.title ?? ''),
         category: chosenCategory,
-        newCategory: String(body.newCategory ?? ''),
-        description: String(body.description ?? ''),
-        tags: String(body.tags ?? ''),
         servings: String(body.servings ?? ''),
         defaultScales: String(body.defaultScales ?? ''),
+        tags: String(body.tags ?? ''),
+        description: String(body.description ?? ''),
         ingredients: String(body.ingredients ?? ''),
         instructions: String(body.instructions ?? ''),
+      }
+
+      const validation = validateSubmission(contentType.definition, values, {
+        currentState: transition.nextState,
+        userRoles,
+        data: values,
       })
 
-      if (!parsed.success) {
-        const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      if (!validation.success) {
         ctx.set.status = 400
         ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-        return renderPug('recipe_editor.pug', {
-          title: 'New Recipe',
+        return renderRecipeEditorView(renderPug, {
           mode: 'create',
-          categories: listCategories(),
-          existingTags: getAllExistingTags(),
-          formValues: body,
-          errors: parsed.error.issues.map((i) => i.message),
+          currentState,
+          userRoles,
+          values,
+          newCategoryValue: newCategory,
+          fieldErrors: validation.fieldErrors,
+          errors: validation.errors,
         })
       }
 
-      const categorySlug = slugify(parsed.data.category)
-      const recipeSlug = slugify(parsed.data.title)
+      const categorySlug = slugify(String(values.category))
+      const recipeSlug = slugify(String(values.title))
       if (recipeExists(`${categorySlug}/${recipeSlug}`)) {
-        const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
         ctx.set.status = 409
         ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-        return renderPug('recipe_editor.pug', {
-          title: 'New Recipe',
+        return renderRecipeEditorView(renderPug, {
           mode: 'create',
-          categories: listCategories(),
-          existingTags: getAllExistingTags(),
-          formValues: parsed.data,
+          currentState,
+          userRoles,
+          values,
+          newCategoryValue: newCategory,
+          fieldErrors: { title: `A recipe already exists at "${categorySlug}/${recipeSlug}".` },
           errors: [`A recipe already exists at "${categorySlug}/${recipeSlug}".`],
         })
       }
 
-      const rawMd = serializeRecipeFromForm(parsed.data)
+      const rawMd = serializeRecipeFromForm({
+        title: String(values.title),
+        status: transition.nextState,
+        description: String(values.description),
+        tags: String(values.tags),
+        servings: String(values.servings),
+        defaultScales: String(values.defaultScales),
+        ingredients: String(values.ingredients),
+        instructions: String(values.instructions),
+      })
+
       const saved = await saveRecipe(categorySlug, recipeSlug, rawMd, { isNew: true })
       await saveUploadedImages(body.images, saved.category, saved.slug)
 
@@ -168,6 +266,8 @@ export const webEditorRoutes = new Elysia()
   .get(
     '/recipes/:category/:slug/edit',
     (ctx) => {
+      const contentType = getContentType('recipes')
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
       const category = decodeURIComponent(ctx.params.category)
       const slug = decodeURIComponent(ctx.params.slug)
       const stored = getStoredRecipe(`${category}/${slug}`)
@@ -183,25 +283,24 @@ export const webEditorRoutes = new Elysia()
         })
       }
 
+      const currentState = normalizeWorkflowState(contentType.workflow, stored.recipe.status)
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-      return renderPug('recipe_editor.pug', {
-        title: `Edit: ${stored.recipe.title}`,
+
+      return renderRecipeEditorView(renderPug, {
         mode: 'edit',
         stored,
-        categories: listCategories(),
-        existingTags: getAllExistingTags(),
-        formValues: {
+        currentState,
+        userRoles: getEffectiveRoles(user),
+        values: {
           title: stored.recipe.title,
           category: stored.category,
-          newCategory: '',
-          description: stored.recipe.description,
-          tags: stored.recipe.tags.join(', '),
           servings: formatYieldsText(stored.recipe.yields),
           defaultScales: stored.recipe.defaultScales.join(', '),
+          tags: stored.recipe.tags.join(', '),
+          description: stored.recipe.description,
           ingredients: stored.recipe.rawIngredientsMarkdown,
           instructions: stored.recipe.instructions,
         },
-        errors: [],
       })
     },
     { beforeHandle: requirePermission('recipes:write') },
@@ -209,6 +308,9 @@ export const webEditorRoutes = new Elysia()
   .post(
     '/recipes/:category/:slug/edit',
     async (ctx) => {
+      const contentType = getContentType('recipes')
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      const userRoles = getEffectiveRoles(user)
       const category = decodeURIComponent(ctx.params.category)
       const slug = decodeURIComponent(ctx.params.slug)
       const oldId = `${category}/${slug}`
@@ -225,57 +327,97 @@ export const webEditorRoutes = new Elysia()
         })
       }
 
+      const currentState = normalizeWorkflowState(contentType.workflow, stored.recipe.status)
       const body = (ctx.body ?? {}) as Record<string, unknown>
-      const chosenCategory =
-        typeof body.newCategory === 'string' && body.newCategory.trim()
-          ? body.newCategory.trim()
-          : String(body.category ?? stored.category).trim()
+      const actionId = typeof body._action === 'string' ? body._action : undefined
+      const transition = resolveWorkflowAction(contentType.workflow, currentState, actionId, userRoles)
+      if (!transition) {
+        ctx.set.status = 403
+        return 'Forbidden: unauthorized workflow action'
+      }
 
-      const parsed = recipeFormSchema.safeParse({
-        title: String(body.title ?? ''),
-        category: chosenCategory,
-        newCategory: String(body.newCategory ?? ''),
-        description: String(body.description ?? ''),
-        tags: String(body.tags ?? ''),
-        servings: String(body.servings ?? ''),
-        defaultScales: String(body.defaultScales ?? ''),
-        ingredients: String(body.ingredients ?? ''),
-        instructions: String(body.instructions ?? ''),
+      // If transitioning out of Archived (where fields were readonly), preserve stored values
+      const isReadonlyState = currentState.toLowerCase() === 'archived'
+      const newCategory = isReadonlyState ? '' : String(body.newCategory ?? '').trim()
+      const chosenCategory = isReadonlyState
+        ? stored.category
+        : newCategory || String(body.category ?? stored.category).trim()
+
+      const values: Record<string, unknown> = isReadonlyState
+        ? {
+            title: stored.recipe.title,
+            category: stored.category,
+            servings: formatYieldsText(stored.recipe.yields),
+            defaultScales: stored.recipe.defaultScales.join(', '),
+            tags: stored.recipe.tags.join(', '),
+            description: stored.recipe.description,
+            ingredients: stored.recipe.rawIngredientsMarkdown,
+            instructions: stored.recipe.instructions,
+          }
+        : {
+            title: String(body.title ?? ''),
+            category: chosenCategory,
+            servings: String(body.servings ?? ''),
+            defaultScales: String(body.defaultScales ?? ''),
+            tags: String(body.tags ?? ''),
+            description: String(body.description ?? ''),
+            ingredients: String(body.ingredients ?? ''),
+            instructions: String(body.instructions ?? ''),
+          }
+
+      const validation = validateSubmission(contentType.definition, values, {
+        currentState: transition.nextState,
+        userRoles,
+        data: values,
       })
 
-      if (!parsed.success) {
+      if (!validation.success) {
         ctx.set.status = 400
         ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-        return renderPug('recipe_editor.pug', {
-          title: `Edit: ${stored.recipe.title}`,
+        return renderRecipeEditorView(renderPug, {
           mode: 'edit',
           stored,
-          categories: listCategories(),
-          existingTags: getAllExistingTags(),
-          formValues: body,
-          errors: parsed.error.issues.map((i) => i.message),
+          currentState,
+          userRoles,
+          values,
+          newCategoryValue: newCategory,
+          fieldErrors: validation.fieldErrors,
+          errors: validation.errors,
         })
       }
 
-      const newCategorySlug = slugify(parsed.data.category)
-      const newRecipeSlug = slugify(parsed.data.title)
-      const rawMd = serializeRecipeFromForm(parsed.data)
+      const newCategorySlug = slugify(String(values.category))
+      const newRecipeSlug = slugify(String(values.title))
+      const rawMd = serializeRecipeFromForm({
+        title: String(values.title),
+        status: transition.nextState,
+        description: String(values.description),
+        tags: String(values.tags),
+        servings: String(values.servings),
+        defaultScales: String(values.defaultScales),
+        ingredients: String(values.ingredients),
+        instructions: String(values.instructions),
+      })
 
       try {
         const updated = await moveAndSaveRecipe(oldId, newCategorySlug, newRecipeSlug, rawMd)
-        await saveUploadedImages(body.images, updated.category, updated.slug)
+        if (!isReadonlyState) {
+          await saveUploadedImages(body.images, updated.category, updated.slug)
+        }
         return redirect(buildAppUrl(`/recipes/${updated.id}`))
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to save recipe'
         ctx.set.status = 409
         ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-        return renderPug('recipe_editor.pug', {
-          title: `Edit: ${stored.recipe.title}`,
+        return renderRecipeEditorView(renderPug, {
           mode: 'edit',
           stored,
-          categories: listCategories(),
-          existingTags: getAllExistingTags(),
-          formValues: parsed.data,
-          errors: [err instanceof Error ? err.message : 'Failed to save recipe'],
+          currentState,
+          userRoles,
+          values,
+          newCategoryValue: newCategory,
+          fieldErrors: { title: msg },
+          errors: [msg],
         })
       }
     },

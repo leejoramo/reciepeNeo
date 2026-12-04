@@ -1,0 +1,12 @@
+extends wrap_field
+
+block widget
+  input(
+    type="file",
+    id=id,
+    name=name,
+    accept=(widgetConfig && widgetConfig.accept ? widgetConfig.accept : undefined),
+    multiple=(widgetConfig && widgetConfig.multiple ? true : undefined),
+    disabled=readonly,
+    aria-describedby=describedBy
+  )
