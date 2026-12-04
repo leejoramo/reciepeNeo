@@ -71,7 +71,7 @@ describe('Schema Engine, workflow.md & Unified Zod Builder', () => {
       currentState: 'Archived',
       userRoles: ['Publisher'],
     })
-    expect(archImg.visible).toBe(false)
+    expect(archImg).toEqual({ visible: true, readonly: true, required: false })
   })
 
   it('validates Draft permissively and Published strictly via shared jitless Zod builder', () => {
@@ -109,6 +109,8 @@ describe('Schema Engine, workflow.md & Unified Zod Builder', () => {
 
     expect(fields.title).toContain('id="field_title"')
     expect(fields.title).toContain('value="Test Soup"')
+    expect(fields.ingredients).toContain('data-tiptap-editor="true"')
+    expect(fields.ingredients).toContain('data-preset="ingredients"')
     expect(fields.ingredients).toContain('aria-invalid="true"')
     expect(fields.ingredients).toContain('Ingredients is required')
   })

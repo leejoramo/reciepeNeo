@@ -1,0 +1,24 @@
+extends wrap_field
+
+block widget
+  .tiptap-shell(
+    data-tiptap-editor="true",
+    data-field-id=id,
+    data-field-name=name,
+    data-readonly=(readonly ? 'true' : 'false'),
+    data-preset=(widgetConfig && widgetConfig.preset ? String(widgetConfig.preset) : 'standard'),
+    data-tiptap-config=JSON.stringify(widgetConfig || {})
+  )
+    if !readonly
+      .tiptap-toolbar(role="toolbar", aria-label=`${label} formatting`)
+    .tiptap-surface
+    textarea.tiptap-source(
+      id=id,
+      name=name,
+      rows=rows || 8,
+      placeholder=placeholder,
+      required=required,
+      readonly=readonly,
+      aria-invalid=(errorText ? 'true' : undefined),
+      aria-describedby=describedBy
+    )= value !== undefined && value !== null ? String(value) : ''

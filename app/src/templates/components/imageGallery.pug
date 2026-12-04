@@ -1,0 +1,31 @@
+//- Reusable semantic photo card gallery component (`<figure>` + `<figcaption>` + lightbox `<dialog>`).
+//- Usage:
+//-   include /templates/components/imageGallery
+//-   +imageGallery(images, { heading: 'Photos', ariaLabel: 'Recipe photos' })
+
+mixin imageGallery(images, options)
+  - const opts = options || {}
+  - const list = Array.isArray(images) ? images : []
+  if list.length > 0
+    section.content-image-gallery(aria-label=(opts.ariaLabel || 'Photos'))
+      if opts.heading
+        h2= opts.heading
+      .photo-card-grid
+        each img, idx in list
+          figure.photo-card
+            img(
+              src=img.url,
+              alt=(img.title || img.filename),
+              loading=(idx === 0 ? 'eager' : 'lazy'),
+              data-action="open-lightbox",
+              data-full-src=img.url,
+              data-caption=(img.title || img.filename)
+            )
+            figcaption= img.title || img.filename
+
+    dialog#image-lightbox-dialog(aria-labelledby="lightbox-caption")
+      article
+        header
+          button(type="button", aria-label="Close preview", rel="prev", data-action="close-lightbox")
+          strong#lightbox-caption Photo Preview
+        img#lightbox-img(src="", alt="")

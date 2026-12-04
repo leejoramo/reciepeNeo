@@ -7,7 +7,6 @@ process.env.TZ = process.env.TZ || 'America/Denver'
 
 import path from 'node:path'
 import { html } from '@elysiajs/html'
-import { staticPlugin } from '@elysiajs/static'
 import { Elysia, redirect } from 'elysia'
 import { getConfig } from '@/config'
 import { cleanupGitState } from '@/content/gitOperations'
@@ -27,6 +26,7 @@ import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
 import { webMainRoutes } from '@/routes/web/main'
 import { webRecipeRoutes } from '@/routes/web/recipes'
+import { resolveSafeContentPath } from '@/utils/pathSafety'
 
 const log = createLogger(relativePath(import.meta.url))
 const PUBLIC_DIR = path.resolve(import.meta.dir, '..', 'public')
@@ -43,12 +43,32 @@ export function createApp() {
 
   const prefixedApp = new Elysia({ prefix: config.prefix })
     .use(html())
-    .use(
-      staticPlugin({
-        assets: PUBLIC_DIR,
-        prefix: '/static',
-      }),
-    )
+    // Serve public/ assets dynamically via Bun.file() so APP_PREFIX and dev hot-rebuilds always work
+    .get('/static/*', async ({ params, set }) => {
+      const wildcard = (params as { '*': string })['*'] || ''
+      let decoded = wildcard
+      try {
+        decoded = decodeURIComponent(wildcard)
+      } catch {
+        set.status = 400
+        return 'Bad Request'
+      }
+      let absPath: string
+      try {
+        absPath = resolveSafeContentPath(PUBLIC_DIR, decoded)
+      } catch {
+        set.status = 403
+        return 'Forbidden'
+      }
+      const file = Bun.file(absPath)
+      if (!(await file.exists())) {
+        set.status = 404
+        return 'Not Found'
+      }
+      set.headers['Cache-Control'] =
+        config.appEnv === 'development' ? 'no-store' : 'public, max-age=3600'
+      return file
+    })
     .use(authPlugin)
     .use(csrfGuard)
     .use(pugPlugin)

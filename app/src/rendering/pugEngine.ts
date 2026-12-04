@@ -57,7 +57,7 @@ export function renderPug(templatePath: string, locals: Record<string, unknown> 
   const mergedLocals: Record<string, unknown> = {
     appName: 'recipeNeo',
     basePath,
-    assetVersion: ASSET_VERSION,
+    assetVersion: config.appEnv === 'development' ? String(Date.now()) : ASSET_VERSION,
     url: (targetPath: string) => buildAppUrl(targetPath, basePath),
     formatMountainDate,
     formatMountainDateTime,

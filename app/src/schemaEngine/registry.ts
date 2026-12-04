@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { getConfig } from '@/config'
 import { createLogger, relativePath } from '@/logger'
 import { contentTypeDefinitionSchema } from './definitionSchema'
 import type { ContentTypeDefinition, WorkflowDefinition } from './types'
@@ -39,9 +40,12 @@ export function clearContentTypeCache(): void {
  * @returns LoadedContentType bundle
  */
 export function getContentType(id: string): LoadedContentType {
-  const cached = cache.get(id)
-  if (cached) {
-    return cached
+  const isDev = getConfig().appEnv === 'development'
+  if (!isDev) {
+    const cached = cache.get(id)
+    if (cached) {
+      return cached
+    }
   }
 
   const moduleDir = path.join(MODULES_DIR, id)
@@ -70,7 +74,9 @@ export function getContentType(id: string): LoadedContentType {
     editorTemplatePath,
   }
 
-  cache.set(id, loaded)
+  if (!isDev) {
+    cache.set(id, loaded)
+  }
   log.DEBUG(`Loaded content type "${id}" (${Object.keys(definition.fields).length} fields, ${workflow.states.length} states)`)
   return loaded
 }

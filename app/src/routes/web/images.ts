@@ -5,6 +5,7 @@
 import { Elysia, redirect } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
+import { reconcileContentImages } from '@/content/imageGallery'
 import {
   deleteContentImage,
   getContentImagePath,
@@ -14,8 +15,6 @@ import {
 import { requirePermission } from '@/guards/auth'
 import { getStoredRecipe, invalidateRecipeCache } from '@/modules/recipes/storage'
 import { redirectWithFlash } from '@/utils/flash'
-
-type RenderFn = (view: string, data?: Record<string, unknown>) => string
 
 /**
  * Elysia router for serving and managing recipe images.
@@ -27,7 +26,13 @@ export const webImageRoutes = new Elysia()
       const config = getConfig()
       const category = decodeURIComponent(params.category)
       const slug = decodeURIComponent(params.slug)
-      const images = listContentImages(config.recipesDir, category, slug)
+      const diskImages = listContentImages(config.recipesDir, category, slug)
+      const stored = getStoredRecipe(`${category}/${slug}`)
+      const { images } = reconcileContentImages(
+        stored?.recipe.images || [],
+        diskImages,
+        (f) => f,
+      )
       if (images.length === 0) {
         set.status = 404
         return 'Image not found'
@@ -49,7 +54,13 @@ export const webImageRoutes = new Elysia()
       const category = decodeURIComponent(params.category)
       const slug = decodeURIComponent(params.slug)
       const idx = Number(params.index)
-      const images = listContentImages(config.recipesDir, category, slug)
+      const diskImages = listContentImages(config.recipesDir, category, slug)
+      const stored = getStoredRecipe(`${category}/${slug}`)
+      const { images } = reconcileContentImages(
+        stored?.recipe.images || [],
+        diskImages,
+        (f) => f,
+      )
       if (!Number.isInteger(idx) || idx < 0 || idx >= images.length) {
         set.status = 404
         return 'Image not found'
@@ -66,30 +77,10 @@ export const webImageRoutes = new Elysia()
   )
   .get(
     '/recipes/:category/:slug/images',
-    (ctx) => {
-      const config = getConfig()
-      const category = decodeURIComponent(ctx.params.category)
-      const slug = decodeURIComponent(ctx.params.slug)
-      const stored = getStoredRecipe(`${category}/${slug}`)
-      const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
-
-      if (!stored) {
-        ctx.set.status = 404
-        ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-        return renderPug('error.pug', {
-          title: 'Recipe Not Found',
-          statusCode: 404,
-          message: `Recipe "${category}/${slug}" not found.`,
-        })
-      }
-
-      const images = listContentImages(config.recipesDir, stored.category, stored.slug)
-      ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
-      return renderPug('manage_images.pug', {
-        title: `Images: ${stored.recipe.title}`,
-        stored,
-        images,
-      })
+    ({ params }) => {
+      const category = encodeURIComponent(decodeURIComponent(params.category))
+      const slug = encodeURIComponent(decodeURIComponent(params.slug))
+      return redirect(buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`))
     },
     { beforeHandle: requirePermission('recipes:write') },
   )
@@ -120,13 +111,13 @@ export const webImageRoutes = new Elysia()
           `Upload ${count} image(s) for recipe: ${category}/${slug}`,
         )
         return redirectWithFlash(
-          buildAppUrl(`/recipes/${category}/${slug}/images`),
+          buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`),
           `Uploaded ${count} photo${count === 1 ? '' : 's'}.`,
           'success',
         )
       }
 
-      return redirect(buildAppUrl(`/recipes/${category}/${slug}/images`))
+      return redirect(buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`))
     },
     { beforeHandle: requirePermission('recipes:write') },
   )
@@ -169,12 +160,12 @@ export const webImageRoutes = new Elysia()
       }
       if (deleted) {
         return redirectWithFlash(
-          buildAppUrl(`/recipes/${category}/${slug}/images`),
+          buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`),
           `Deleted photo "${filename}".`,
           'info',
         )
       }
-      return redirect(buildAppUrl(`/recipes/${category}/${slug}/images`))
+      return redirect(buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`))
     },
     { beforeHandle: requirePermission('recipes:write') },
   )

@@ -76,11 +76,14 @@
     "description": {
       "label": "Description",
       "type": "string",
-      "widget": "textarea",
+      "widget": "tiptap",
       "storage": "section",
       "sectionHeading": "Description",
       "rows": 3,
       "placeholder": "Short summary of the dish...",
+      "widgetConfig": {
+        "preset": "standard"
+      },
       "readonlyIf": {
         "Archived": ["*"]
       }
@@ -88,11 +91,15 @@
     "ingredients": {
       "label": "Ingredients",
       "type": "string",
-      "widget": "markdown",
+      "widget": "tiptap",
       "storage": "section",
       "sectionHeading": "Ingredients",
       "rows": 8,
-      "helpText": "Markdown bullet list — wrap scalable measurements in *asterisks* (e.g. - *600g* heavy cream).",
+      "helpText": "Highlight measurements with the Scalable Amount button so they scale automatically.",
+      "widgetConfig": {
+        "preset": "ingredients",
+        "italicLabel": "Scalable Amount"
+      },
       "requiredIf": {
         "Published": ["*"]
       },
@@ -103,11 +110,16 @@
     "instructions": {
       "label": "Instructions",
       "type": "string",
-      "widget": "markdown",
+      "widget": "tiptap",
       "storage": "section",
       "sectionHeading": "Instructions",
       "rows": 10,
-      "helpText": "Step-by-step Markdown instructions.",
+      "helpText": "Step-by-step instructions (supports lists, headings, bold, italics, scalable amounts, and code blocks).",
+      "widgetConfig": {
+        "preset": "rich",
+        "enableScalableAmount": true,
+        "enableCodeFence": true
+      },
       "requiredIf": {
         "Published": ["*"]
       },
@@ -116,14 +128,18 @@
       }
     },
     "images": {
-      "label": "Upload Photos",
+      "label": "Photos",
       "type": "file",
-      "widget": "image-dropzone",
+      "widget": "image-gallery",
       "storage": "attachment",
-      "helpText": "Optional — automatically resized and optimized via Bun.Image.",
-      "visibleIf": {
-        "Draft": ["*"],
-        "Published": ["*"]
+      "helpText": "Add, reorder (drag or arrows), edit titles/alt text, or delete photos. Photo #1 is the cover image.",
+      "widgetConfig": {
+        "enableReorder": true,
+        "enableCaptions": true,
+        "coverBadge": true
+      },
+      "readonlyIf": {
+        "Archived": ["*"]
       }
     }
   }

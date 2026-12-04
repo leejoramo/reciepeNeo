@@ -4,6 +4,7 @@
 
 import { Elysia, redirect } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
+import { reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
 import { requirePermission } from '@/guards/auth'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
@@ -163,7 +164,12 @@ export const webRecipeRoutes = new Elysia()
         defaultScales.length > 0
           ? Array.from(new Set([...defaultScales, 1]))
           : [0.5, 1, 1.5, 2, 3]
-      const images = listContentImages(config.recipesDir, stored.category, stored.slug)
+      const diskImages = listContentImages(config.recipesDir, stored.category, stored.slug)
+      const { images } = reconcileContentImages(
+        stored.recipe.images,
+        diskImages,
+        (filename) => buildAppUrl(`/recipes/${stored.id}/images/${encodeURIComponent(filename)}`),
+      )
 
       const scaledYields = stored.recipe.yields.map((y) => ({
         factor: Number((y.factor * scale).toFixed(2)),

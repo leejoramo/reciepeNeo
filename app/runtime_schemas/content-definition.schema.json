@@ -80,7 +80,9 @@
               "tag-chips",
               "category-select",
               "markdown",
-              "image-dropzone"
+              "tiptap",
+              "image-dropzone",
+              "image-gallery"
             ]
           },
           "storage": {

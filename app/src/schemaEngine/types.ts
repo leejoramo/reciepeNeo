@@ -24,7 +24,9 @@ export type WidgetType =
   | 'tag-chips'
   | 'category-select'
   | 'markdown'
+  | 'tiptap'
   | 'image-dropzone'
+  | 'image-gallery'
 
 /**
  * State/role conditional map, e.g. `{ "Published": ["*"], "Draft": ["Publisher", "Super User"] }`.

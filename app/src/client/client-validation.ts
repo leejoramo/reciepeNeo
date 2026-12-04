@@ -116,8 +116,15 @@ function initClientValidation(): void {
       event.preventDefault()
       const firstInvalidKey = Object.keys(res.fieldErrors)[0]
       if (firstInvalidKey) {
-        const firstEl = form.querySelector<HTMLElement>(`#field_${firstInvalidKey}`)
-        firstEl?.focus()
+        const tiptapSurface = form.querySelector<HTMLElement>(
+          `[data-field-id="field_${firstInvalidKey}"] .ProseMirror`,
+        )
+        if (tiptapSurface) {
+          tiptapSurface.focus()
+        } else {
+          const firstEl = form.querySelector<HTMLElement>(`#field_${firstInvalidKey}`)
+          firstEl?.focus()
+        }
       }
     }
   })

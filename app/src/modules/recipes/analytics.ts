@@ -3,7 +3,10 @@
  */
 
 import fs from 'node:fs'
-import { validateRecipeMarkdown } from './parser'
+import { getConfig } from '@/config'
+import { reconcileContentImages } from '@/content/imageGallery'
+import { listContentImages } from '@/content/imageService'
+import { parseRecipeMarkdown, validateRecipeMarkdown } from './parser'
 import { getRecipeFilePath, listRecipeSummaries } from './storage'
 import type { RecipeCollectionStats, RecipeValidationResult } from './types'
 
@@ -63,18 +66,35 @@ export function computeCollectionStats(recipesDir?: string): RecipeCollectionSta
  * @returns Array of per-recipe validation results
  */
 export function validateAllRecipes(recipesDir?: string): RecipeValidationResult[] {
-  const summaries = listRecipeSummaries(recipesDir, true)
+  const rootDir = recipesDir || getConfig().recipesDir
+  const summaries = listRecipeSummaries(rootDir, true)
   const results: RecipeValidationResult[] = []
 
   for (const item of summaries) {
     try {
-      const filePath = getRecipeFilePath(item.id, recipesDir)
+      const filePath = getRecipeFilePath(item.id, rootDir)
       const raw = fs.readFileSync(filePath, 'utf-8')
       const res = validateRecipeMarkdown(raw)
+      const parsed = parseRecipeMarkdown(raw)
+      const diskImages = listContentImages(rootDir, item.category, item.slug)
+      const reconciled = reconcileContentImages(parsed.images, diskImages, (f) => f)
+
+      const errors = [...res.errors]
+      const warnings = [...res.warnings]
+
+      for (const missing of reconciled.missingFromDisk) {
+        errors.push(`## Images references missing file: "${missing.filename}"`)
+      }
+      for (const unlisted of reconciled.unlistedOnDisk) {
+        warnings.push(`Image file "${unlisted.filename}" on disk is not listed in ## Images`)
+      }
+
       results.push({
-        ...res,
+        valid: errors.length === 0,
         id: item.id,
         title: res.title || item.title,
+        errors,
+        warnings,
       })
     } catch (err) {
       results.push({

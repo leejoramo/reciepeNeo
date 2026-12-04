@@ -75,7 +75,17 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
     await page.goto('/recipes/new')
 
-    // Automated WCAG 2.1 AA check on schema-rendered editor
+    // Verify 3 independent Tiptap WYSIWYG instances mounted (description, ingredients, instructions)
+    const descEditor = page.locator('[data-field-id="field_description"] .ProseMirror')
+    const ingEditor = page.locator('[data-field-id="field_ingredients"] .ProseMirror')
+    const instEditor = page.locator('[data-field-id="field_instructions"] .ProseMirror')
+    await expect(descEditor).toBeVisible()
+    await expect(ingEditor).toBeVisible()
+    await expect(instEditor).toBeVisible()
+    await expect(page.locator('#field_ingredients')).toBeHidden()
+    await expect(page.locator('#field_instructions')).toBeHidden()
+
+    // Automated WCAG 2.1 AA check on Tiptap-enhanced schema-rendered editor
     const editorAxe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze()
@@ -84,8 +94,6 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     // Trigger client-side Zod validation by clicking Publish with empty ingredients/instructions
     await page.locator('#field_title').fill('E2E Tomato Soup')
     await page.locator('#field_category_new').fill('soups')
-    await page.locator('#field_ingredients').fill('')
-    await page.locator('#field_instructions').fill('')
     await page.getByRole('button', { name: 'Publish' }).click()
     await expect(page).toHaveURL(/\/recipes\/new/)
     await expect(page.locator('#field_ingredients_error')).toBeVisible()
@@ -96,7 +104,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.locator('[data-workflow-state="Draft"]')).toBeVisible()
     await expect(page.locator('.flash-banner')).toContainText('Created "E2E Tomato Soup" (Draft).')
 
-    // Edit draft: add tags, ingredients, instructions, preview, and Publish
+    // Edit draft using Tiptap WYSIWYG instances (including Scalable Amount button) and Publish
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')
     await page.locator('#field_servings').fill('4 bowls')
 
@@ -105,9 +113,30 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await tagInput.press('Enter')
     await expect(page.locator('#tag-chips-list')).toContainText('#comfort')
 
-    await page.locator('#field_description').fill('Warm roasted tomato soup.')
-    await page.locator('#field_ingredients').fill('- *4* ripe tomatoes\n- *2 cups* vegetable broth')
-    await page.locator('#field_instructions').fill('1. Roast tomatoes.\n2. Blend with broth.')
+    await descEditor.click()
+    await page.keyboard.type('Warm roasted tomato soup.')
+
+    // Use ingredients toolbar: Bullet List + Scalable Amount (*4*) + text
+    const ingShell = page.locator('[data-field-id="field_ingredients"]')
+    await ingEditor.click()
+    await ingShell.getByRole('button', { name: '• List' }).click()
+    await ingShell.getByRole('button', { name: 'Scalable Amount' }).click()
+    await page.keyboard.type('4')
+    await ingShell.getByRole('button', { name: 'Scalable Amount' }).click()
+    await page.keyboard.type(' ripe tomatoes')
+
+    // Use instructions keyboard shortcut Mod+Shift+M (*1 cup*) + Italic button (_gently_)
+    const instShell = page.locator('[data-field-id="field_instructions"]')
+    await instEditor.click()
+    await page.keyboard.type('Add ')
+    await page.keyboard.press('Control+Shift+M')
+    await page.keyboard.type('1 cup')
+    await page.keyboard.press('Control+Shift+M')
+    await page.keyboard.type(' broth and stir ')
+    await instShell.getByRole('button', { name: 'Italic' }).click()
+    await page.keyboard.type('gently')
+    await instShell.getByRole('button', { name: 'Italic' }).click()
+    await page.keyboard.type('.')
 
     await page.locator('#tab-preview').click()
     await expect(page.locator('#preview-title')).toHaveText('E2E Tomato Soup')
@@ -118,13 +147,24 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
     await expect(page.locator('[data-workflow-state="Published"]')).toBeVisible()
 
-    // Archive -> verify fields become readonly -> Restore to Draft
+    // Verify *4* and *1 cup* serialized with asterisks so 2x scaling produces 8 ripe tomatoes and 2 cup broth,
+    // while _gently_ stays italicized and unscaled!
+    await page.getByRole('button', { name: '2×' }).click()
+    await expect(page.locator('#recipe-ingredients')).toContainText('8 ripe tomatoes')
+    await expect(page.locator('#recipe-instructions')).toContainText('2 cup')
+    await expect(page.locator('#recipe-instructions em', { hasText: 'gently' })).toBeVisible()
+
+    // Archive -> verify Tiptap becomes read-only (contenteditable="false") -> Restore to Draft
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')
     await page.getByRole('button', { name: 'Archive' }).click()
     await expect(page.locator('[data-workflow-state="Archived"]')).toBeVisible()
 
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')
     await expect(page.locator('#field_title')).toHaveAttribute('readonly')
+    await expect(page.locator('[data-field-id="field_ingredients"] .ProseMirror')).toHaveAttribute(
+      'contenteditable',
+      'false',
+    )
     await page.getByRole('button', { name: 'Restore to Draft' }).click()
     await expect(page.locator('[data-workflow-state="Draft"]')).toBeVisible()
 

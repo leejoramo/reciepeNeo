@@ -6,7 +6,8 @@
 import { Elysia } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
-import { processAndSaveImage } from '@/content/imageService'
+import { applyImageGalleryFormUpdate, reconcileContentImages } from '@/content/imageGallery'
+import { listContentImages } from '@/content/imageService'
 import { type AuthUser, getEffectiveRolesForItem, requirePermission } from '@/guards/auth'
 import {
   deleteRecipe,
@@ -42,37 +43,6 @@ function getAllExistingTags(): string[] {
   return Array.from(tags).sort()
 }
 
-async function saveUploadedImages(
-  rawImages: unknown,
-  category: string,
-  slug: string,
-): Promise<string[]> {
-  if (!rawImages) {
-    return []
-  }
-  const config = getConfig()
-  const files = Array.isArray(rawImages) ? rawImages : [rawImages]
-  const saved: string[] = []
-
-  for (const item of files) {
-    if (!(item instanceof File) || item.size === 0 || !item.name) {
-      continue
-    }
-    const buf = new Uint8Array(await item.arrayBuffer())
-    const filename = await processAndSaveImage(config.recipesDir, category, slug, item.name, buf)
-    saved.push(filename)
-  }
-
-  if (saved.length > 0) {
-    await gitCommitPaths(
-      [`${category}/${slug}`],
-      `Add ${saved.length} image(s) for recipe: ${category}/${slug}`,
-    )
-  }
-
-  return saved
-}
-
 /**
  * Renders the schema-driven recipe editor view (`src/modules/recipes/editor.pug`).
  */
@@ -98,6 +68,18 @@ function renderRecipeEditorView(
     data: options.values,
   }
 
+  const reconciledImages =
+    options.mode === 'edit' && options.stored
+      ? reconcileContentImages(
+          options.stored.recipe.images,
+          listContentImages(getConfig().recipesDir, options.stored.category, options.stored.slug),
+          (filename) =>
+            buildAppUrl(
+              `/recipes/${options.stored!.id}/images/${encodeURIComponent(filename)}`,
+            ),
+        ).images
+      : []
+
   const fields = renderSchemaFields(contentType.definition, {
     context,
     values: options.values,
@@ -109,6 +91,7 @@ function renderRecipeEditorView(
     extraLocals: {
       title: { statusSlotId: 'path-check-status' },
       category: { newCategoryValue: options.newCategoryValue || '' },
+      images: { existingImages: reconciledImages },
     },
   })
 
@@ -166,8 +149,8 @@ export const webEditorRoutes = new Elysia()
           defaultScales: '',
           tags: '',
           description: '',
-          ingredients: '- *1 cup* ',
-          instructions: '1. ',
+          ingredients: '',
+          instructions: '',
         },
       })
     },
@@ -240,6 +223,16 @@ export const webEditorRoutes = new Elysia()
         })
       }
 
+      const config = getConfig()
+      const finalImages = await applyImageGalleryFormUpdate({
+        baseDir: config.recipesDir,
+        category: categorySlug,
+        slug: recipeSlug,
+        existingParsed: [],
+        rawManifest: body.images_manifest,
+        rawFiles: body.images,
+      })
+
       const rawMd = serializeRecipeFromForm({
         title: String(values.title),
         status: transition.nextState,
@@ -250,10 +243,16 @@ export const webEditorRoutes = new Elysia()
         defaultScales: String(values.defaultScales),
         ingredients: String(values.ingredients),
         instructions: String(values.instructions),
+        images: finalImages,
       })
 
       const saved = await saveRecipe(categorySlug, recipeSlug, rawMd, { isNew: true })
-      await saveUploadedImages(body.images, saved.category, saved.slug)
+      if (finalImages.length > 0) {
+        await gitCommitPaths(
+          [`${saved.category}/${saved.slug}`],
+          `Sync ${finalImages.length} image(s) for recipe: ${saved.id}`,
+        )
+      }
 
       return redirectWithFlash(
         buildAppUrl(`/recipes/${saved.id}`),
@@ -387,24 +386,54 @@ export const webEditorRoutes = new Elysia()
         })
       }
 
+      const config = getConfig()
       const newCategorySlug = slugify(String(values.category))
       const newRecipeSlug = slugify(String(values.title))
-      const rawMd = serializeRecipeFromForm({
-        title: String(values.title),
-        status: transition.nextState,
-        author: stored.recipe.author || user?.username || '',
-        description: String(values.description),
-        tags: String(values.tags),
-        servings: String(values.servings),
-        defaultScales: String(values.defaultScales),
-        ingredients: String(values.ingredients),
-        instructions: String(values.instructions),
-      })
 
       try {
-        const updated = await moveAndSaveRecipe(oldId, newCategorySlug, newRecipeSlug, rawMd)
+        // First move/save bundle if category or title changed so disk images reside at target path
+        const initialMd = serializeRecipeFromForm({
+          title: String(values.title),
+          status: transition.nextState,
+          author: stored.recipe.author || user?.username || '',
+          description: String(values.description),
+          tags: String(values.tags),
+          servings: String(values.servings),
+          defaultScales: String(values.defaultScales),
+          ingredients: String(values.ingredients),
+          instructions: String(values.instructions),
+          images: stored.recipe.images,
+        })
+        let updated = await moveAndSaveRecipe(oldId, newCategorySlug, newRecipeSlug, initialMd)
+
         if (!isReadonlyState) {
-          await saveUploadedImages(body.images, updated.category, updated.slug)
+          const finalImages = await applyImageGalleryFormUpdate({
+            baseDir: config.recipesDir,
+            category: updated.category,
+            slug: updated.slug,
+            existingParsed: stored.recipe.images,
+            rawManifest: body.images_manifest,
+            rawFiles: body.images,
+          })
+          const syncedMd = serializeRecipeFromForm({
+            title: String(values.title),
+            status: transition.nextState,
+            author: stored.recipe.author || user?.username || '',
+            description: String(values.description),
+            tags: String(values.tags),
+            servings: String(values.servings),
+            defaultScales: String(values.defaultScales),
+            ingredients: String(values.ingredients),
+            instructions: String(values.instructions),
+            images: finalImages,
+          })
+          if (syncedMd !== initialMd) {
+            updated = await saveRecipe(updated.category, updated.slug, syncedMd, { isNew: false })
+          }
+          await gitCommitPaths(
+            [`${updated.category}/${updated.slug}`],
+            `Update recipe and photos: ${updated.id}`,
+          )
         }
         return redirectWithFlash(
           buildAppUrl(`/recipes/${updated.id}`),

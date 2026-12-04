@@ -1,0 +1,46 @@
+extends wrap_field
+
+block widget
+  - const cfg = widgetConfig || {}
+  - const initialImages = Array.isArray(existingImages) ? existingImages : (Array.isArray(value) ? value : [])
+  - const acceptTypes = cfg.accept ? String(cfg.accept) : 'image/png,image/jpeg,image/webp,image/gif'
+  - const enableReorder = cfg.enableReorder !== false
+  - const enableCaptions = cfg.enableCaptions !== false
+  - const coverBadge = cfg.coverBadge !== false
+  .image-gallery-editor(
+    data-image-gallery-editor="true",
+    data-field-name=name,
+    data-readonly=(readonly ? 'true' : 'false'),
+    data-enable-reorder=(enableReorder ? 'true' : 'false'),
+    data-enable-captions=(enableCaptions ? 'true' : 'false'),
+    data-cover-badge=(coverBadge ? 'true' : 'false')
+  )
+    script.image-gallery-initial(type="application/json")!= JSON.stringify(initialImages)
+    input.image-gallery-manifest(type="hidden", name=`${name}_manifest`, value="")
+
+    if !readonly
+      .dropzone(data-gallery-dropzone="true")
+        p Drag & drop photos here, or select files below
+        input.image-gallery-file-input(
+          type="file",
+          id=id,
+          name=name,
+          accept=acceptTypes,
+          multiple,
+          aria-describedby=describedBy
+        )
+
+    .image-gallery-cards(
+      role="group",
+      aria-label=`${label} cards`,
+      aria-live="polite"
+    )
+      if initialImages.length === 0
+        p.image-gallery-empty No photos attached yet.
+
+    dialog.image-gallery-lightbox(aria-label="Image preview")
+      article
+        header
+          button(type="button", aria-label="Close preview", rel="prev", data-gallery-action="close-lightbox")
+          strong.image-gallery-lightbox-caption Image Preview
+        img.image-gallery-lightbox-img(src="", alt="")

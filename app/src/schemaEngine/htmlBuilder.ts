@@ -27,7 +27,9 @@ const WIDGET_TEMPLATE_MAP: Record<WidgetType, string> = {
   'tag-chips': 'tagChips.pug',
   'category-select': 'categorySelect.pug',
   'markdown': 'markdownEditor.pug',
-  'image-dropzone': 'imageDropzone.pug',
+  'tiptap': 'tiptapEditor.pug',
+  'image-dropzone': 'imageGallery.pug',
+  'image-gallery': 'imageGallery.pug',
 }
 
 /**

@@ -2,6 +2,8 @@
  * @file Core TypeScript domain models for RecipeMD documents and index metadata.
  */
 
+import type { ImageEntry } from '@/content/imageGallery'
+
 export interface Amount {
   factor: number
   unit?: string | null
@@ -30,6 +32,7 @@ export interface Recipe {
   ingredients: IngredientGroup[]
   instructions: string
   rawIngredientsMarkdown: string
+  images: ImageEntry[]
 }
 
 export interface RecipeSummary {

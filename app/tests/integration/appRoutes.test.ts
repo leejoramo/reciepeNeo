@@ -95,6 +95,16 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
     const explicitOneHtml = await explicitOne.text()
     expect(explicitOneHtml).toContain('600g')
     expect(explicitOneHtml).toContain('href="/recipeNeo/recipes/dessert/creme-brulee?scale=1"')
+
+    // Static assets under APP_PREFIX (including cache-busting query strings) must always return 200
+    for (const asset of [
+      '/recipeNeo/static/js/tiptap-editor.js?v=123',
+      '/recipeNeo/static/css/recipeserver.css?v=123',
+      '/recipeNeo/static/vendor/css/blades.min.css',
+    ]) {
+      const assetRes = await app.handle(new Request(`http://localhost${asset}`))
+      expect(assetRes.status).toBe(200)
+    }
   })
 
   it('renders Home, Recipes, Recipe View with scaling, Stats, Audit, and API Docs with CSP headers', async () => {

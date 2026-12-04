@@ -176,48 +176,7 @@ function initRecipeEditor(): void {
   tabEdit?.addEventListener('click', () => void switchTab('edit'))
   tabPreview?.addEventListener('click', () => void switchTab('preview'))
 
-  // 4. Drag-and-drop image uploader with thumbnail previews
-  const dropzone = document.getElementById('image-dropzone')
-  const fileInput = document.getElementById('field_images') as HTMLInputElement | null
-  const previewThumbs = document.getElementById('image-preview-thumbs')
-
-  const renderThumbs = (files: FileList | null) => {
-    if (!previewThumbs) {
-      return
-    }
-    previewThumbs.innerHTML = ''
-    if (!files) {
-      return
-    }
-    for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) {
-        continue
-      }
-      const img = document.createElement('img')
-      img.alt = file.name
-      img.src = URL.createObjectURL(file)
-      previewThumbs.appendChild(img)
-    }
-  }
-
-  fileInput?.addEventListener('change', () => renderThumbs(fileInput.files))
-  if (dropzone && fileInput) {
-    dropzone.addEventListener('dragover', (e) => {
-      e.preventDefault()
-      dropzone.classList.add('is-dragover')
-    })
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-dragover'))
-    dropzone.addEventListener('drop', (e) => {
-      e.preventDefault()
-      dropzone.classList.remove('is-dragover')
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        fileInput.files = e.dataTransfer.files
-        renderThumbs(fileInput.files)
-      }
-    })
-  }
-
-  // 5. Confirm delete recipe
+  // 4. Confirm delete recipe
   const deleteForm = document.getElementById('delete-recipe-form')
   deleteForm?.addEventListener('submit', (e) => {
     if (!window.confirm('Are you sure you want to permanently delete this recipe and its photos?')) {

@@ -62,5 +62,7 @@ block content
           #preview-instructions
 
 block scripts
+  script(type="module", src=url(`/static/js/tiptap-editor.js?v=${assetVersion}`), nonce=nonce)
+  script(type="module", src=url(`/static/js/image-gallery-editor.js?v=${assetVersion}`), nonce=nonce)
   script(type="module", src=url(`/static/js/client-validation.js?v=${assetVersion}`), nonce=nonce)
   script(type="module", src=url(`/static/js/recipe-editor.js?v=${assetVersion}`), nonce=nonce)

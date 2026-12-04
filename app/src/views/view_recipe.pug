@@ -1,5 +1,6 @@
 extends /templates/layout
 include /templates/components/workflow
+include /templates/components/imageGallery
 
 block content
   article
@@ -57,30 +58,9 @@ block content
 
       .tag-chips-container.no-print
         a.chip(href=url(`/recipes/${stored.id}/edit`)) Edit Recipe
-        a.chip(href=url(`/recipes/${stored.id}/images`))= `Manage Images (${images.length})`
         a.chip(href=url(`/recipes/${stored.id}.md`)) Raw Markdown
         a.chip(href=url(`/recipes/${stored.id}.json`)) JSON
         button.chip(type="button", data-action="print-recipe") Print
-
-    if images.length > 0
-      section(aria-label="Recipe photos")
-        .gallery-grid
-          each img, idx in images
-            img(
-              src=url(`/recipes/${stored.id}/images/${encodeURIComponent(img.filename)}`),
-              alt=`${recipe.title} photo ${idx + 1}`,
-              loading=(idx === 0 ? 'eager' : 'lazy'),
-              data-action="open-lightbox",
-              data-full-src=url(`/recipes/${stored.id}/images/${encodeURIComponent(img.filename)}`),
-              data-caption=`${recipe.title} — ${img.filename}`
-            )
-
-      dialog#image-lightbox-dialog(aria-labelledby="lightbox-caption")
-        article
-          header
-            button(type="button", aria-label="Close preview", rel="prev", data-action="close-lightbox")
-            strong#lightbox-caption Photo Preview
-          img#lightbox-img(src="", alt="")
 
     if descriptionHtml
       section
@@ -94,7 +74,9 @@ block content
 
       section(aria-labelledby="instructions-heading")
         h2#instructions-heading Instructions
-        div!= instructionsHtml
+        #recipe-instructions!= instructionsHtml
+
+    +imageGallery(images, { heading: 'Photos', ariaLabel: 'Recipe photos' })
 
     footer.no-print
       small= `Last updated: ${formatMountainDateTime(stored.updatedAt)}`

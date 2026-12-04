@@ -4,6 +4,7 @@
  */
 
 import { parseFrontmatter } from '@/content/frontmatter'
+import { parseImagesMarkdownSection } from '@/content/imageGallery'
 import type { Amount, Ingredient, IngredientGroup, Recipe, RecipeValidationResult } from './types'
 
 /**
@@ -298,6 +299,9 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
     []
   const instructions = instructionsLines.join('\n').trim()
 
+  const imagesMarkdown = (sections.get('images') ?? []).join('\n').trim()
+  const images = parseImagesMarkdownSection(imagesMarkdown)
+
   return {
     title: title || 'Untitled Recipe',
     status,
@@ -309,6 +313,7 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
     ingredients,
     instructions,
     rawIngredientsMarkdown,
+    images,
   }
 }
 

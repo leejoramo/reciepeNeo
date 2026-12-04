@@ -3,6 +3,7 @@
  */
 
 import { stringifyFrontmatter } from '@/content/frontmatter'
+import { type ImageEntry, serializeImagesMarkdownSection } from '@/content/imageGallery'
 import type { RecipeFormInput } from './schemas'
 import type { Amount, Recipe } from './types'
 
@@ -31,7 +32,7 @@ export function serializeRecipeFromForm(
   input: Pick<
     RecipeFormInput,
     'title' | 'description' | 'tags' | 'servings' | 'ingredients' | 'instructions'
-  > & { defaultScales?: string; status?: string; author?: string },
+  > & { defaultScales?: string; status?: string; author?: string; images?: ImageEntry[] },
 ): string {
   const tagsList = input.tags
     .split(',')
@@ -68,6 +69,11 @@ export function serializeRecipeFromForm(
 
   sections.push(`## Ingredients\n\n${input.ingredients.trim()}`)
   sections.push(`## Instructions\n\n${input.instructions.trim()}`)
+
+  const imagesMd = serializeImagesMarkdownSection(input.images || [])
+  if (imagesMd) {
+    sections.push(`## Images\n\n${imagesMd}`)
+  }
 
   return `${stringifyFrontmatter(frontmatterData, sections.join('\n\n'))}\n`
 }
@@ -113,5 +119,6 @@ export function serializeRecipe(recipe: Recipe): string {
     defaultScales: recipe.defaultScales.length > 0 ? recipe.defaultScales.join(', ') : '',
     ingredients: ingredientsMd,
     instructions: recipe.instructions,
+    images: recipe.images,
   })
 }
