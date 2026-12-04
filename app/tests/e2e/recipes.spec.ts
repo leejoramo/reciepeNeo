@@ -1,6 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
+// Valid 1x1 PNG buffer for Playwright file-upload E2E tests
+const TINY_PNG_BUFFER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
   test('renders home, browses recipes, scales measurements, and passes axe-core WCAG AA', async ({
     page,
@@ -85,6 +91,40 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.locator('#field_ingredients')).toBeHidden()
     await expect(page.locator('#field_instructions')).toBeHidden()
 
+    // Verify consistent canonical toolbar button order across all three editors
+    const getToolbarLabels = async (fieldId: string) =>
+      page
+        .locator(`[data-field-id="${fieldId}"] .tiptap-toolbar button.tiptap-btn`)
+        .evaluateAll((btns) => btns.map((b) => b.getAttribute('aria-label')))
+
+    expect(await getToolbarLabels('field_description')).toEqual([
+      'Bold',
+      'Italic',
+      '• List',
+      '1. List',
+      'Undo',
+      'Redo',
+    ])
+    expect(await getToolbarLabels('field_ingredients')).toEqual([
+      'Group',
+      'Bold',
+      'Scalable Amount',
+      '• List',
+      'Undo',
+      'Redo',
+    ])
+    expect(await getToolbarLabels('field_instructions')).toEqual([
+      'H3',
+      'Bold',
+      'Italic',
+      'Scalable Amount',
+      '• List',
+      '1. List',
+      'Code',
+      'Undo',
+      'Redo',
+    ])
+
     // Automated WCAG 2.1 AA check on Tiptap-enhanced schema-rendered editor
     const editorAxe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -143,9 +183,51 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.locator('#preview-ingredients')).toContainText('4')
     await page.locator('#tab-edit').click()
 
+    // Upload 2 photos, edit titles, reorder #2 -> #1 (Cover), and Publish
+    const fileInput = page.locator('#field_images')
+    await fileInput.setInputFiles([
+      { name: 'prep-bowl.png', mimeType: 'image/png', buffer: TINY_PNG_BUFFER },
+      { name: 'finished-soup.png', mimeType: 'image/png', buffer: TINY_PNG_BUFFER },
+    ])
+    const galleryCards = page.locator('.image-gallery-card')
+    await expect(galleryCards).toHaveCount(2)
+    await expect(galleryCards.nth(0).locator('.image-gallery-badge.is-cover')).toHaveText('Cover')
+
+    await galleryCards.nth(0).locator('.image-gallery-title-input').fill('Fresh Tomatoes')
+    await galleryCards.nth(1).locator('.image-gallery-title-input').fill('Steaming Bowl')
+    await galleryCards.nth(1).getByRole('button', { name: /Move Steaming Bowl earlier/i }).click()
+    await expect(galleryCards.nth(0).locator('.image-gallery-title-input')).toHaveValue('Steaming Bowl')
+
     await page.getByRole('button', { name: 'Publish' }).click()
     await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
     await expect(page.locator('[data-workflow-state="Published"]')).toBeVisible()
+
+    // Verify photo cards render in new order with captions, pass axe-core, and open lightbox
+    const viewCards = page.locator('.photo-card')
+    await expect(viewCards).toHaveCount(2)
+    await expect(viewCards.nth(0).locator('figcaption')).toHaveText('Steaming Bowl')
+    await expect(viewCards.nth(1).locator('figcaption')).toHaveText('Fresh Tomatoes')
+
+    const viewWithPhotosAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
+    expect(
+      viewWithPhotosAxe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious'),
+    ).toEqual([])
+
+    await viewCards.nth(0).locator('img').click()
+    await expect(page.locator('#image-lightbox-dialog')).toBeVisible()
+    await expect(page.locator('#lightbox-caption')).toHaveText('Steaming Bowl')
+    await page.locator('[data-action="close-lightbox"]').click()
+    await expect(page.locator('#image-lightbox-dialog')).toBeHidden()
+
+    // Verify raw Markdown has synchronized ## Images section in the reordered sequence
+    const mdRes = await page.request.get('/recipes/soups/e2e-tomato-soup.md')
+    expect(mdRes.status()).toBe(200)
+    const mdText = await mdRes.text()
+    expect(mdText).toContain(
+      '## Images\n\n1. ![Steaming Bowl](finished-soup.png)\n2. ![Fresh Tomatoes](prep-bowl.png)',
+    )
 
     // Verify *4* and *1 cup* serialized with asterisks so 2x scaling produces 8 ripe tomatoes and 2 cup broth,
     // while _gently_ stays italicized and unscaled!
@@ -153,6 +235,18 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.locator('#recipe-ingredients')).toContainText('8 ripe tomatoes')
     await expect(page.locator('#recipe-instructions')).toContainText('2 cup')
     await expect(page.locator('#recipe-instructions em', { hasText: 'gently' })).toBeVisible()
+
+    // Return to edit, mark photo #2 for deletion, save, and verify only 1 photo remains
+    await page.goto('/recipes/soups/e2e-tomato-soup/edit')
+    await expect(galleryCards).toHaveCount(2)
+    await galleryCards.nth(1).getByRole('button', { name: /Delete Fresh Tomatoes/i }).click()
+    await expect(galleryCards.nth(1).locator('.image-gallery-badge.is-deleted')).toHaveText(
+      'Will Delete',
+    )
+    await page.getByRole('button', { name: 'Save Changes' }).click()
+    await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
+    await expect(page.locator('.photo-card')).toHaveCount(1)
+    await expect(page.locator('.photo-card figcaption')).toHaveText('Steaming Bowl')
 
     // Archive -> verify Tiptap becomes read-only (contenteditable="false") -> Restore to Draft
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')

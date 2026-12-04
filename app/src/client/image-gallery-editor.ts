@@ -242,7 +242,19 @@ function mountImageGalleryEditor(root: HTMLElement): void {
         titleInput.disabled = isReadonly || isDeleted
         titleInput.addEventListener('input', () => {
           item.title = titleInput.value
-          img.alt = titleInput.value || item.filename
+          const labelText = item.title || item.filename
+          img.alt = labelText
+          const up = card.querySelector<HTMLButtonElement>('[data-gallery-move="up"]')
+          const down = card.querySelector<HTMLButtonElement>('[data-gallery-move="down"]')
+          const del = card.querySelector<HTMLButtonElement>('[data-gallery-delete="true"]')
+          up?.setAttribute('aria-label', `Move ${labelText} earlier`)
+          down?.setAttribute('aria-label', `Move ${labelText} later`)
+          if (del) {
+            del.setAttribute(
+              'aria-label',
+              isDeleted ? `Undo delete ${labelText}` : `Delete ${labelText}`,
+            )
+          }
           syncFormState()
         })
 
@@ -267,6 +279,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           const upBtn = document.createElement('button')
           upBtn.type = 'button'
           upBtn.className = 'image-gallery-icon-btn'
+          upBtn.dataset.galleryMove = 'up'
           upBtn.title = 'Move earlier'
           upBtn.setAttribute('aria-label', `Move ${item.title || item.filename} earlier`)
           upBtn.textContent = '↑'
@@ -276,6 +289,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           const downBtn = document.createElement('button')
           downBtn.type = 'button'
           downBtn.className = 'image-gallery-icon-btn'
+          downBtn.dataset.galleryMove = 'down'
           downBtn.title = 'Move later'
           downBtn.setAttribute('aria-label', `Move ${item.title || item.filename} later`)
           downBtn.textContent = '↓'
@@ -289,6 +303,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
         const delBtn = document.createElement('button')
         delBtn.type = 'button'
         delBtn.className = isDeleted ? 'image-gallery-icon-btn' : 'image-gallery-icon-btn is-danger'
+        delBtn.dataset.galleryDelete = 'true'
         delBtn.textContent = isDeleted ? 'Undo' : 'Delete'
         delBtn.setAttribute(
           'aria-label',

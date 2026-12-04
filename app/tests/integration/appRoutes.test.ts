@@ -99,12 +99,28 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
     // Static assets under APP_PREFIX (including cache-busting query strings) must always return 200
     for (const asset of [
       '/recipeNeo/static/js/tiptap-editor.js?v=123',
+      '/recipeNeo/static/js/image-gallery-editor.js?v=123',
       '/recipeNeo/static/css/recipeserver.css?v=123',
       '/recipeNeo/static/vendor/css/blades.min.css',
     ]) {
       const assetRes = await app.handle(new Request(`http://localhost${asset}`))
       expect(assetRes.status).toBe(200)
     }
+
+    // Path traversal attempts on /static/* must never return 200
+    const traversalRes = await app.handle(
+      new Request('http://localhost/recipeNeo/static/%2e%2e/package.json'),
+    )
+    expect(traversalRes.status).toBeGreaterThanOrEqual(400)
+
+    // Legacy /images management route redirects cleanly to the inline edit page section
+    const legacyImagesRes = await app.handle(
+      new Request('http://localhost/recipeNeo/recipes/dessert/creme-brulee/images'),
+    )
+    expect(legacyImagesRes.status).toBe(302)
+    expect(legacyImagesRes.headers.get('location')).toBe(
+      '/recipeNeo/recipes/dessert/creme-brulee/edit#recipe-images-section',
+    )
   })
 
   it('renders Home, Recipes, Recipe View with scaling, Stats, Audit, and API Docs with CSP headers', async () => {
