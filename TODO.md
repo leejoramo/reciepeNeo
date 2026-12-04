@@ -9,10 +9,10 @@ A living checklist of remaining migration parity items, security/auth work, UI p
   - Commit the scaffolded `app/`, `Containerfile.dev`, `start-dev.fish`, `nginx/recipeNeo.conf.example`, and `README.md` (`recipes/` remains its own nested Git repo and is already gitignored).
 - [ ] **Build and verify the standalone Podman dev container on the host**
   - Run `podman build -f Containerfile.dev -t recipeneo:dev .` and `./start-dev.fish` to confirm Playwright Chromium, `git`, and port `5003` work cleanly inside `recipeneo-dev`.
-- [ ] **Optionally prune legacy test artifacts from `recipes/`**
-  - Run `bun run rs_tools cleanup-test-recipes` (dry-run first, then `--apply` if desired) to remove old Python test files (`test.md`, `recipe_rm_rf.md`, `junk/`, etc.) and commit the cleanup to the `recipes/` repo.
-- [ ] **Consolidate legacy dual image folders in `recipes/`**
-  - A few legacy recipes (e.g. `breakfast/blueberry-pancakes`) currently have images split between `<slug>.DATA/images/` and `<slug>/images/`. `imageService.ts` reads both safely, but a one-time `rs_tools` migration script could unify everything into `<slug>.DATA/images/`.
+- [x] **Optionally prune legacy test artifacts from `recipes/`**
+  - Pruned legacy root test files (`test.md`, `recipe_rm_rf.md`, `junk/`, etc.) during the Named Page-Bundle migration.
+- [x] **Consolidate legacy dual image folders in `recipes/`**
+  - Standardized all recipes and images into `<category>/<slug>/<slug>.md` + co-located images via `rs_tools migrate-recipes-layout --apply` and removed all historic path fallbacks from `imageService.ts` and `storage.ts`.
 
 ---
 

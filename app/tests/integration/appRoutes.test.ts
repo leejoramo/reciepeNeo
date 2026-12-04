@@ -12,9 +12,9 @@ const prevEnv = { ...process.env }
 let app: ReturnType<typeof createApp>
 
 beforeAll(() => {
-  fs.mkdirSync(path.join(tmpDir, 'dessert'), { recursive: true })
+  fs.mkdirSync(path.join(tmpDir, 'dessert', 'creme-brulee'), { recursive: true })
   fs.writeFileSync(
-    path.join(tmpDir, 'dessert', 'creme-brulee.md'),
+    path.join(tmpDir, 'dessert', 'creme-brulee', 'creme-brulee.md'),
     `---
 tags: dessert, vegetarian
 servings: 6 portions

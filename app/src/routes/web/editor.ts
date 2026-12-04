@@ -68,7 +68,7 @@ async function saveUploadedImages(
 
   if (saved.length > 0) {
     await gitCommitPaths(
-      [`${category}/${slug}.DATA`],
+      [`${category}/${slug}`],
       `Add ${saved.length} image(s) for recipe: ${category}/${slug}`,
     )
   }

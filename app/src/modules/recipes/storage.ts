@@ -1,12 +1,16 @@
 /**
  * @file Filesystem RecipeMD storage, in-memory index cache, and Git auto-versioning.
+ *
+ * Enforces the single canonical Named Page-Bundle structure:
+ *   `<recipesDir>/<category>/<slug>/<slug>.md`
+ *   `<recipesDir>/<category>/<slug>/<image-files>`
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
-import { getContentImagesDir, listContentImages } from '@/content/imageService'
+import { getContentBundleDir, listContentImages } from '@/content/imageService'
 import { resolveSafeContentPath, sanitizePathSegment, slugify } from '@/utils/pathSafety'
 import { parseRecipeMarkdown } from './parser'
 import type { Recipe, RecipeSummary } from './types'
@@ -36,8 +40,7 @@ export function invalidateRecipeCache(): void {
 }
 
 /**
- * Normalizes a recipe identifier such as `dessert/creme-brulee` or `dessert/creme-brulee.md`
- * into safe `{ category, slug, id }` components.
+ * Normalizes a recipe identifier (`<category>/<slug>`) into safe `{ category, slug, id }`.
  *
  * @param recipeRef - Relative recipe path (e.g. `dessert/creme-brulee`)
  * @returns Normalized `{ category, slug, id }`
@@ -46,39 +49,35 @@ export function parseRecipeId(recipeRef: string): { category: string; slug: stri
   const cleaned = recipeRef.trim().replace(/^\/+|\/+$/g, '').replace(/\.md$/i, '')
   const parts = cleaned.split('/').filter(Boolean)
 
-  if (parts.length === 1) {
-    const slug = sanitizePathSegment(parts[0])
-    return { category: '', slug, id: slug }
+  if (parts.length !== 2) {
+    throw new Error(`Invalid recipe path (expected "<category>/<slug>"): "${recipeRef}"`)
   }
-  if (parts.length === 2) {
-    const category = sanitizePathSegment(parts[0])
-    const slug = sanitizePathSegment(parts[1])
-    return { category, slug, id: `${category}/${slug}` }
-  }
-  throw new Error(`Invalid recipe path: "${recipeRef}"`)
+
+  const category = sanitizePathSegment(parts[0])
+  const slug = sanitizePathSegment(parts[1])
+  return { category, slug, id: `${category}/${slug}` }
 }
 
 /**
- * Resolves the absolute `.md` file path for a recipe inside `recipesDir`.
+ * Resolves the absolute `<slug>.md` file path inside the recipe's Named Page-Bundle folder:
+ * `<recipesDir>/<category>/<slug>/<slug>.md`.
  *
- * @param recipeRef - Relative recipe identifier
+ * @param recipeRef - Relative recipe identifier (`<category>/<slug>`)
  * @param recipesDir - Optional recipes root directory
- * @returns Verified absolute path to the `.md` file
+ * @returns Verified absolute path to `<slug>.md`
  */
 export function getRecipeFilePath(recipeRef: string, recipesDir?: string): string {
   const baseDir = recipesDir ?? getConfig().recipesDir
   const { category, slug } = parseRecipeId(recipeRef)
-  return category
-    ? resolveSafeContentPath(baseDir, category, `${slug}.md`)
-    : resolveSafeContentPath(baseDir, `${slug}.md`)
+  return resolveSafeContentPath(baseDir, category, slug, `${slug}.md`)
 }
 
 /**
- * Checks whether a recipe `.md` file exists.
+ * Checks whether a recipe bundle `<category>/<slug>/<slug>.md` exists.
  *
- * @param recipeRef - Relative recipe identifier
+ * @param recipeRef - Relative recipe identifier (`<category>/<slug>`)
  * @param recipesDir - Optional recipes root directory
- * @returns True if the file exists
+ * @returns True if the recipe exists
  */
 export function recipeExists(recipeRef: string, recipesDir?: string): boolean {
   try {
@@ -108,7 +107,7 @@ export function listCategories(recipesDir?: string): string[] {
 }
 
 /**
- * Scans `recipesDir` and builds (or returns the cached) list of `RecipeSummary` objects.
+ * Scans `<recipesDir>/<category>/<slug>/<slug>.md` and returns (or caches) `RecipeSummary[]`.
  *
  * @param recipesDir - Optional recipes root directory
  * @param forceRefresh - Bypass cache and re-scan disk
@@ -125,52 +124,46 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
   }
 
   const summaries: RecipeSummary[] = []
+  const categories = listCategories(baseDir)
 
-  const scanFile = (category: string, filename: string, fullPath: string) => {
-    if (!filename.endsWith('.md') || filename.startsWith('_') || filename.startsWith('.')) {
-      return
-    }
-    try {
-      const slug = filename.slice(0, -3)
-      const id = category ? `${category}/${slug}` : slug
-      const raw = fs.readFileSync(fullPath, 'utf-8')
-      const parsed = parseRecipeMarkdown(raw)
-      const stats = fs.statSync(fullPath)
-      const images = category ? listContentImages(baseDir, category, slug) : []
-      const ingredientCount = parsed.ingredients.reduce((sum, g) => sum + g.ingredients.length, 0)
+  for (const category of categories) {
+    const categoryDir = resolveSafeContentPath(baseDir, category)
+    const bundleEntries = fs.readdirSync(categoryDir, { withFileTypes: true })
 
-      summaries.push({
-        id,
-        category: category || 'uncategorized',
-        slug,
-        title: parsed.title,
-        description: parsed.description,
-        tags: parsed.tags,
-        servingsText: formatYieldsText(parsed.yields),
-        ingredientCount,
-        hasImages: images.length > 0,
-        imageCount: images.length,
-        updatedAt: stats.mtime.toISOString(),
-      })
-    } catch {
-      // Skip unreadable files
-    }
-  }
+    for (const bundle of bundleEntries) {
+      if (!bundle.isDirectory() || bundle.name.startsWith('.') || bundle.name.startsWith('_')) {
+        continue
+      }
 
-  const rootEntries = fs.readdirSync(baseDir, { withFileTypes: true })
-  for (const entry of rootEntries) {
-    if (entry.name.startsWith('.')) {
-      continue
-    }
-    const entryPath = path.join(baseDir, entry.name)
-    if (entry.isFile() && entry.name.endsWith('.md')) {
-      scanFile('', entry.name, entryPath)
-    } else if (entry.isDirectory()) {
-      const subEntries = fs.readdirSync(entryPath, { withFileTypes: true })
-      for (const sub of subEntries) {
-        if (sub.isFile() && sub.name.endsWith('.md')) {
-          scanFile(entry.name, sub.name, path.join(entryPath, sub.name))
-        }
+      const slug = bundle.name
+      const mdPath = resolveSafeContentPath(categoryDir, slug, `${slug}.md`)
+      if (!fs.existsSync(mdPath)) {
+        continue
+      }
+
+      try {
+        const id = `${category}/${slug}`
+        const raw = fs.readFileSync(mdPath, 'utf-8')
+        const parsed = parseRecipeMarkdown(raw)
+        const stats = fs.statSync(mdPath)
+        const images = listContentImages(baseDir, category, slug)
+        const ingredientCount = parsed.ingredients.reduce((sum, g) => sum + g.ingredients.length, 0)
+
+        summaries.push({
+          id,
+          category,
+          slug,
+          title: parsed.title,
+          description: parsed.description,
+          tags: parsed.tags,
+          servingsText: formatYieldsText(parsed.yields),
+          ingredientCount,
+          hasImages: images.length > 0,
+          imageCount: images.length,
+          updatedAt: stats.mtime.toISOString(),
+        })
+      } catch {
+        // Skip unreadable recipe files
       }
     }
   }
@@ -182,9 +175,9 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
 }
 
 /**
- * Loads a single recipe from disk and parses its RecipeMD content.
+ * Loads a single recipe from `<recipesDir>/<category>/<slug>/<slug>.md`.
  *
- * @param recipeRef - Relative recipe path (`category/slug`)
+ * @param recipeRef - Relative recipe path (`<category>/<slug>`)
  * @param recipesDir - Optional recipes root directory
  * @returns StoredRecipe or null if not found
  */
@@ -199,7 +192,7 @@ export function getStoredRecipe(recipeRef: string, recipesDir?: string): StoredR
   const stats = fs.statSync(filePath)
   return {
     id,
-    category: category || 'uncategorized',
+    category,
     slug,
     filePath,
     rawContent,
@@ -209,12 +202,13 @@ export function getStoredRecipe(recipeRef: string, recipesDir?: string): StoredR
 }
 
 /**
- * Writes a new or updated recipe to disk, invalidates the index cache, and commits to Git.
+ * Writes a new or updated recipe into `<category>/<slug>/<slug>.md`,
+ * invalidates the index cache, and commits to Git.
  *
  * @param category - Target category folder name
  * @param slug - Target recipe slug (or title to slugify)
  * @param rawContent - Canonical RecipeMD file content
- * @param options - Optional recipesDir and commit message
+ * @param options - Optional recipesDir, commitMessage, and isNew flag
  * @returns Saved StoredRecipe
  */
 export async function saveRecipe(
@@ -227,15 +221,16 @@ export async function saveRecipe(
   const safeCategory = sanitizePathSegment(slugify(category))
   const safeSlug = sanitizePathSegment(slugify(slug))
   const id = `${safeCategory}/${safeSlug}`
-  const filePath = resolveSafeContentPath(baseDir, safeCategory, `${safeSlug}.md`)
+  const bundleDir = getContentBundleDir(baseDir, safeCategory, safeSlug)
+  const filePath = resolveSafeContentPath(bundleDir, `${safeSlug}.md`)
 
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.mkdirSync(bundleDir, { recursive: true })
   fs.writeFileSync(filePath, rawContent, 'utf-8')
   invalidateRecipeCache()
 
-  const relPath = path.relative(baseDir, filePath)
+  const relBundle = path.relative(baseDir, bundleDir)
   const action = options.isNew ? 'Add' : 'Update'
-  await gitCommitPaths([relPath], options.commitMessage || `${action} recipe: ${id}`, {
+  await gitCommitPaths([relBundle], options.commitMessage || `${action} recipe: ${id}`, {
     repoDir: baseDir,
   })
 
@@ -247,10 +242,11 @@ export async function saveRecipe(
 }
 
 /**
- * Moves/renames a recipe `.md` file and its sibling image folder to a new category/slug,
- * writes updated content, invalidates the cache, and commits to Git.
+ * Atomically moves/renames a recipe's entire Named Page-Bundle folder (`<category>/<slug>/`)
+ * along with all co-located images, renames `<slug>.md` if needed, writes updated content,
+ * invalidates the cache, and commits to Git.
  *
- * @param oldRef - Existing recipe id (`oldCategory/oldSlug`)
+ * @param oldRef - Existing recipe id (`<oldCategory>/<oldSlug>`)
  * @param newCategory - New category name
  * @param newSlug - New slug
  * @param rawContent - Updated RecipeMD content
@@ -274,37 +270,34 @@ export async function moveAndSaveRecipe(
     return saveRecipe(safeNewCategory, safeNewSlug, rawContent, { recipesDir: baseDir })
   }
 
-  const oldFilePath = getRecipeFilePath(oldParsed.id, baseDir)
-  const newFilePath = resolveSafeContentPath(baseDir, safeNewCategory, `${safeNewSlug}.md`)
+  const oldBundleDir = getContentBundleDir(baseDir, oldParsed.category, oldParsed.slug)
+  const newBundleDir = getContentBundleDir(baseDir, safeNewCategory, safeNewSlug)
 
-  if (fs.existsSync(newFilePath)) {
+  if (fs.existsSync(newBundleDir)) {
     throw new Error(`A recipe already exists at "${newId}"`)
   }
 
-  fs.mkdirSync(path.dirname(newFilePath), { recursive: true })
-  fs.writeFileSync(newFilePath, rawContent, 'utf-8')
-  if (fs.existsSync(oldFilePath)) {
-    fs.unlinkSync(oldFilePath)
+  fs.mkdirSync(path.dirname(newBundleDir), { recursive: true })
+  if (fs.existsSync(oldBundleDir)) {
+    fs.renameSync(oldBundleDir, newBundleDir)
+    // Remove old <oldSlug>.md inside moved bundle if slug changed
+    const staleMd = resolveSafeContentPath(newBundleDir, `${oldParsed.slug}.md`)
+    if (oldParsed.slug !== safeNewSlug && fs.existsSync(staleMd)) {
+      fs.unlinkSync(staleMd)
+    }
+  } else {
+    fs.mkdirSync(newBundleDir, { recursive: true })
   }
 
-  // Move sibling .DATA and legacy image folders if present
-  const pathsToStage = [path.relative(baseDir, oldFilePath), path.relative(baseDir, newFilePath)]
-  if (oldParsed.category) {
-    for (const suffix of ['.DATA', '']) {
-      const oldFolder = resolveSafeContentPath(baseDir, oldParsed.category, `${oldParsed.slug}${suffix}`)
-      const newFolder = resolveSafeContentPath(baseDir, safeNewCategory, `${safeNewSlug}${suffix}`)
-      if (fs.existsSync(oldFolder)) {
-        fs.mkdirSync(path.dirname(newFolder), { recursive: true })
-        fs.renameSync(oldFolder, newFolder)
-        pathsToStage.push(path.relative(baseDir, oldFolder), path.relative(baseDir, newFolder))
-      }
-    }
-  }
+  const newMdPath = resolveSafeContentPath(newBundleDir, `${safeNewSlug}.md`)
+  fs.writeFileSync(newMdPath, rawContent, 'utf-8')
 
   invalidateRecipeCache()
-  await gitCommitPaths(pathsToStage, `Move recipe: ${oldParsed.id} -> ${newId}`, {
-    repoDir: baseDir,
-  })
+  await gitCommitPaths(
+    [path.relative(baseDir, oldBundleDir), path.relative(baseDir, newBundleDir)],
+    `Move recipe: ${oldParsed.id} -> ${newId}`,
+    { repoDir: baseDir },
+  )
 
   const loaded = getStoredRecipe(newId, baseDir)
   if (!loaded) {
@@ -314,34 +307,25 @@ export async function moveAndSaveRecipe(
 }
 
 /**
- * Deletes a recipe `.md` file and its sibling image folder, invalidates the cache, and commits to Git.
+ * Atomically deletes a recipe's entire Named Page-Bundle folder (Markdown + all co-located images),
+ * invalidates the cache, and commits to Git.
  *
- * @param recipeRef - Recipe identifier (`category/slug`)
+ * @param recipeRef - Recipe identifier (`<category>/<slug>`)
  * @param recipesDir - Optional recipes root directory
  * @returns True if deleted, false if not found
  */
 export async function deleteRecipe(recipeRef: string, recipesDir?: string): Promise<boolean> {
   const baseDir = recipesDir ?? getConfig().recipesDir
   const parsed = parseRecipeId(recipeRef)
-  const filePath = getRecipeFilePath(parsed.id, baseDir)
-  if (!fs.existsSync(filePath)) {
+  const bundleDir = getContentBundleDir(baseDir, parsed.category, parsed.slug)
+  if (!fs.existsSync(bundleDir)) {
     return false
   }
 
-  const pathsToStage = [path.relative(baseDir, filePath)]
-  fs.unlinkSync(filePath)
-
-  if (parsed.category) {
-    for (const suffix of ['.DATA', '']) {
-      const folder = resolveSafeContentPath(baseDir, parsed.category, `${parsed.slug}${suffix}`)
-      if (fs.existsSync(folder)) {
-        fs.rmSync(folder, { recursive: true, force: true })
-        pathsToStage.push(path.relative(baseDir, folder))
-      }
-    }
-  }
+  const relBundle = path.relative(baseDir, bundleDir)
+  fs.rmSync(bundleDir, { recursive: true, force: true })
 
   invalidateRecipeCache()
-  await gitCommitPaths(pathsToStage, `Delete recipe: ${parsed.id}`, { repoDir: baseDir })
+  await gitCommitPaths([relBundle], `Delete recipe: ${parsed.id}`, { repoDir: baseDir })
   return true
 }

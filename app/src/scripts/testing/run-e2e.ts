@@ -39,9 +39,9 @@ async function main(): Promise<void> {
   }
 
   const tmpRecipes = fs.mkdtempSync(path.join(os.tmpdir(), 'recipeneo-e2e-'))
-  fs.mkdirSync(path.join(tmpRecipes, 'dessert'), { recursive: true })
+  fs.mkdirSync(path.join(tmpRecipes, 'dessert', 'creme-brulee'), { recursive: true })
   fs.writeFileSync(
-    path.join(tmpRecipes, 'dessert', 'creme-brulee.md'),
+    path.join(tmpRecipes, 'dessert', 'creme-brulee', 'creme-brulee.md'),
     `---
 tags: vegetarian, dessert, star
 servings: 6.0 portions

@@ -1,7 +1,7 @@
 /**
  * @file Shared content image processing (Bun.Image), discovery, and management service.
- * Stores new uploads in `{category}/{slug}.DATA/images/` (matching legacy RecipeServer)
- * and seamlessly discovers images in `{slug}.DATA/images/`, `{slug}/images/`, and `{slug}/`.
+ * Enforces the single canonical Named Page-Bundle layout:
+ * `<baseDir>/<category>/<slug>/<image-filename>`.
  */
 
 import fs from 'node:fs'
@@ -31,43 +31,22 @@ const MIME_BY_EXT: Record<string, string> = {
 }
 
 /**
- * Resolves the canonical sibling image directory (`<baseDir>/<category>/<slug>.DATA/images`).
+ * Resolves the canonical page-bundle directory (`<baseDir>/<category>/<slug>`).
+ * Both `<slug>.md` and co-located image files live directly inside this directory.
  *
  * @param baseDir - Root content directory
  * @param category - Category folder name
  * @param slug - Content item slug (without `.md`)
  * @returns Safe absolute directory path
  */
-export function getContentImagesDir(baseDir: string, category: string, slug: string): string {
+export function getContentBundleDir(baseDir: string, category: string, slug: string): string {
   const safeCategory = sanitizePathSegment(category)
   const safeSlug = sanitizePathSegment(slug)
-  return resolveSafeContentPath(baseDir, safeCategory, `${safeSlug}.DATA`, 'images')
+  return resolveSafeContentPath(baseDir, safeCategory, safeSlug)
 }
 
 /**
- * Returns all candidate image directories for a content item in priority order:
- * 1. `<category>/<slug>.DATA/images` (canonical legacy format)
- * 2. `<category>/<slug>/images` (older legacy format)
- * 3. `<category>/<slug>` (flat sibling folder)
- *
- * @param baseDir - Root content directory
- * @param category - Category folder name
- * @param slug - Content item slug
- * @returns Array of verified absolute directory paths
- */
-export function getCandidateImageDirs(baseDir: string, category: string, slug: string): string[] {
-  const safeCategory = sanitizePathSegment(category)
-  const safeSlug = sanitizePathSegment(slug)
-  return [
-    resolveSafeContentPath(baseDir, safeCategory, `${safeSlug}.DATA`, 'images'),
-    resolveSafeContentPath(baseDir, safeCategory, safeSlug, 'images'),
-    resolveSafeContentPath(baseDir, safeCategory, safeSlug),
-  ]
-}
-
-/**
- * Lists all valid image files stored for a content item across candidate directories,
- * deduplicated by filename and sorted alphabetically.
+ * Lists all valid image files stored in a content item's bundle directory, sorted alphabetically.
  *
  * @param baseDir - Root content directory
  * @param category - Category folder name
@@ -76,40 +55,37 @@ export function getCandidateImageDirs(baseDir: string, category: string, slug: s
  */
 export function listContentImages(baseDir: string, category: string, slug: string): ContentImageInfo[] {
   const config = getConfig()
-  const candidateDirs = getCandidateImageDirs(baseDir, category, slug)
-  const seen = new Set<string>()
+  const bundleDir = getContentBundleDir(baseDir, category, slug)
+  if (!fs.existsSync(bundleDir)) {
+    return []
+  }
+
+  const entries = fs.readdirSync(bundleDir, { withFileTypes: true })
   const images: ContentImageInfo[] = []
 
-  for (const dir of candidateDirs) {
-    if (!fs.existsSync(dir)) {
+  for (const entry of entries) {
+    if (!entry.isFile()) {
       continue
     }
-    const entries = fs.readdirSync(dir, { withFileTypes: true })
-    for (const entry of entries) {
-      if (!entry.isFile() || seen.has(entry.name)) {
-        continue
-      }
-      if (!isSafeImageFilename(entry.name, config.allowedImageExtensions)) {
-        continue
-      }
-      const fullPath = path.join(dir, entry.name)
-      const stats = fs.statSync(fullPath)
-      const ext = path.extname(entry.name).toLowerCase()
-      seen.add(entry.name)
-      images.push({
-        filename: entry.name,
-        sizeBytes: stats.size,
-        mimeType: MIME_BY_EXT[ext] || 'application/octet-stream',
-        modifiedAt: stats.mtime.toISOString(),
-      })
+    if (!isSafeImageFilename(entry.name, config.allowedImageExtensions)) {
+      continue
     }
+    const fullPath = path.join(bundleDir, entry.name)
+    const stats = fs.statSync(fullPath)
+    const ext = path.extname(entry.name).toLowerCase()
+    images.push({
+      filename: entry.name,
+      sizeBytes: stats.size,
+      mimeType: MIME_BY_EXT[ext] || 'application/octet-stream',
+      modifiedAt: stats.mtime.toISOString(),
+    })
   }
 
   return images.sort((a, b) => a.filename.localeCompare(b.filename))
 }
 
 /**
- * Resolves the absolute file path for a specific image belonging to a content item.
+ * Resolves the absolute file path for a specific image inside a content bundle.
  *
  * @param baseDir - Root content directory
  * @param category - Category folder name
@@ -127,18 +103,14 @@ export function getContentImagePath(
   if (!isSafeImageFilename(filename, config.allowedImageExtensions)) {
     return null
   }
-  for (const dir of getCandidateImageDirs(baseDir, category, slug)) {
-    const candidate = resolveSafeContentPath(dir, filename)
-    if (fs.existsSync(candidate)) {
-      return candidate
-    }
-  }
-  return null
+  const bundleDir = getContentBundleDir(baseDir, category, slug)
+  const candidate = resolveSafeContentPath(bundleDir, filename)
+  return fs.existsSync(candidate) ? candidate : null
 }
 
 /**
  * Processes an uploaded image buffer via native `Bun.Image` (resizing within max bounds
- * without enlargement and optimizing quality) and writes it into `{slug}.DATA/images/`.
+ * without enlargement and optimizing quality) and writes it directly into `<category>/<slug>/`.
  *
  * @param baseDir - Root content directory
  * @param category - Category folder name
@@ -167,17 +139,17 @@ export async function processAndSaveImage(
   }
 
   const safeBase = sanitizePathSegment(rawBase.replace(/\s+/g, '-').toLowerCase() || 'image')
-  const imagesDir = getContentImagesDir(baseDir, category, slug)
-  fs.mkdirSync(imagesDir, { recursive: true })
+  const bundleDir = getContentBundleDir(baseDir, category, slug)
+  fs.mkdirSync(bundleDir, { recursive: true })
 
   let targetFilename = `${safeBase}${ext === '.jpeg' ? '.jpg' : ext}`
   let counter = 1
-  while (fs.existsSync(path.join(imagesDir, targetFilename))) {
+  while (fs.existsSync(path.join(bundleDir, targetFilename))) {
     targetFilename = `${safeBase}-${counter}${ext === '.jpeg' ? '.jpg' : ext}`
     counter++
   }
 
-  const targetPath = resolveSafeContentPath(imagesDir, targetFilename)
+  const targetPath = resolveSafeContentPath(bundleDir, targetFilename)
 
   if (ext === '.gif') {
     await Bun.write(targetPath, inputBuffer)
@@ -210,7 +182,7 @@ export async function processAndSaveImage(
 }
 
 /**
- * Deletes a single image from whichever candidate image folder contains it.
+ * Deletes a single image from a content item's bundle directory.
  *
  * @param baseDir - Root content directory
  * @param category - Category folder name
@@ -229,10 +201,5 @@ export function deleteContentImage(
     return false
   }
   fs.unlinkSync(imagePath)
-
-  const imagesDir = path.dirname(imagePath)
-  if (fs.existsSync(imagesDir) && fs.readdirSync(imagesDir).length === 0) {
-    fs.rmdirSync(imagesDir)
-  }
   return true
 }

@@ -115,7 +115,7 @@ export const webImageRoutes = new Elysia()
       if (count > 0) {
         invalidateRecipeCache()
         await gitCommitPaths(
-          [`${category}/${slug}.DATA`],
+          [`${category}/${slug}`],
           `Upload ${count} image(s) for recipe: ${category}/${slug}`,
         )
       }
@@ -153,7 +153,7 @@ export const webImageRoutes = new Elysia()
       if (deleted) {
         invalidateRecipeCache()
         await gitCommitPaths(
-          [`${category}/${slug}.DATA`, `${category}/${slug}`],
+          [`${category}/${slug}`],
           `Delete image ${filename} from recipe: ${category}/${slug}`,
         )
       }
