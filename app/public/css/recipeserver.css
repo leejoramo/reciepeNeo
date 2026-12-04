@@ -74,6 +74,15 @@
     display: none;
   }
 
+  .inline-logout-form {
+    margin: 0;
+  }
+
+  .inline-logout-form button {
+    margin-bottom: 0;
+    width: auto;
+  }
+
   @media (max-width: 768px) {
     .nav-links-desktop {
       display: none;

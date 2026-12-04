@@ -129,10 +129,10 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     expect(cspErrors).toEqual([])
   })
 
-  test('renders Stats, Validate-All, and API Docs cleanly with zero critical axe violations', async ({
+  test('renders Stats, Validate-All, API Docs, Login, and Admin Users cleanly with zero critical axe violations', async ({
     page,
   }) => {
-    for (const route of ['/stats', '/validate-all', '/api/docs']) {
+    for (const route of ['/stats', '/validate-all', '/api/docs', '/login', '/admin/users']) {
       await page.goto(route)
       const axe = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

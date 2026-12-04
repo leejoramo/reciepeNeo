@@ -22,6 +22,7 @@ export interface IngredientGroup {
 export interface Recipe {
   title: string
   status: string
+  author: string
   description: string
   tags: string[]
   yields: Amount[]

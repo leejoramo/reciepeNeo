@@ -1,0 +1,27 @@
+extends /templates/layout
+
+block content
+  article(style="max-width: 460px; margin: 2rem auto;")
+    header
+      h1 Sign In to recipeNeo
+    if error
+      .alert-error(role="alert")= error
+    form(action=url('/login'), method="POST")
+      input(type="hidden", name="next", value=nextUrl || url('/'))
+      label(for="login-identifier") Username or Email
+      input#login-identifier(
+        type="text",
+        name="identifier",
+        value=identifier || '',
+        autocomplete="username",
+        required,
+        autofocus
+      )
+      label(for="login-password") Password
+      input#login-password(
+        type="password",
+        name="password",
+        autocomplete="current-password",
+        required
+      )
+      button(type="submit") Sign In

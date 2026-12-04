@@ -1,0 +1,98 @@
+extends /templates/layout
+
+block content
+  h1 Users, Groups & Scoped Role Grants
+  p Plone-Lite RBAC: grant Roles (`Reader`, `Writer`, `Editor`, `Publisher`, `Super User`) to Users or Groups at any URL path prefix (e.g. `/`, `/recipes`, `/blog`).
+
+  .grid
+    article
+      header
+        h2 Create User
+      form(action=url('/admin/users'), method="POST")
+        label(for="new-username") Username
+        input#new-username(type="text", name="username", required)
+        label(for="new-email") Email
+        input#new-email(type="email", name="email", required)
+        label(for="new-display-name") Display Name
+        input#new-display-name(type="text", name="displayName")
+        label(for="new-password") Password (min 8 chars)
+        input#new-password(type="password", name="password", minlength="8", required)
+        button(type="submit") Create User
+
+    article
+      header
+        h2 Create Group
+      form(action=url('/admin/groups'), method="POST")
+        label(for="new-group-name") Group Name
+        input#new-group-name(type="text", name="name", placeholder="e.g. Kitchen", required)
+        label(for="new-group-desc") Description
+        input#new-group-desc(type="text", name="description")
+        button(type="submit") Create Group
+
+      if users.length > 0 && groups.length > 0
+        hr
+        h3 Add User to Group
+        form(action=url('/admin/groups/members'), method="POST")
+          label(for="member-user") User
+          select#member-user(name="userId", required)
+            each u in users
+              option(value=u.id)= `${u.username} (${u.email})`
+          label(for="member-group") Group
+          select#member-group(name="groupId", required)
+            each g in groups
+              option(value=g.id)= g.name
+          button.outline(type="submit") Add Member
+
+  article
+    header
+      h2 Grant Scoped Role
+    form(action=url('/admin/grants'), method="POST")
+      .grid
+        div
+          label(for="grant-principal-type") Principal Type
+          select#grant-principal-type(name="principalType")
+            option(value="user") User
+            option(value="group") Group
+        div
+          label(for="grant-principal-id") User / Group ID
+          select#grant-principal-id(name="principalId", required)
+            optgroup(label="Users")
+              each u in users
+                option(value=u.id)= `User: ${u.username}`
+            optgroup(label="Groups")
+              each g in groups
+                option(value=g.id)= `Group: ${g.name}`
+        div
+          label(for="grant-role") Role
+          select#grant-role(name="roleName", required)
+            each r in roles
+              option(value=r.name)= r.name
+        div
+          label(for="grant-scope") Scope Path
+          input#grant-scope(type="text", name="scopePath", value="/", placeholder="/ or /recipes or /blog", required)
+      button(type="submit") Grant Role
+
+  section
+    h2= `Active Scoped Grants (${grants.length})`
+    if grants.length === 0
+      p No role grants configured yet.
+    else
+      table
+        thead
+          tr
+            th Scope Path
+            th Type
+            th Principal
+            th Role
+            th Action
+        tbody
+          each g in grants
+            tr
+              td
+                code= g.scope_path
+              td= g.principal_type
+              td= g.principal_name
+              td= g.role_name
+              td
+                form(action=url(`/admin/grants/${g.id}/revoke`), method="POST")
+                  button.outline(type="submit") Revoke

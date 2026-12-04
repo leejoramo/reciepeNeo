@@ -30,10 +30,17 @@ html(lang="en")
               a(href=url('/validate-all')) Audit
             li
               a(href=url('/api/docs')) API Docs
+            if hasPermission && hasPermission('admin:users')
+              li
+                a(href=url('/admin/users')) Users
             li
               button.outline(type="button", data-action="open-search", title="Open command search (Ctrl+K)")
                 | Search
                 kbd(aria-hidden="true") Ctrl+K
+            if user && user.id > 0
+              li
+                form.inline-logout-form(action=url('/logout'), method="POST")
+                  button.outline(type="submit")= `Sign Out (${user.username})`
 
           button.mobile-menu-btn.outline(
             type="button",
@@ -61,8 +68,15 @@ html(lang="en")
               a(href=url('/validate-all')) Audit
             li
               a(href=url('/api/docs')) API Docs
+            if hasPermission && hasPermission('admin:users')
+              li
+                a(href=url('/admin/users')) Users
             li
               button.outline(type="button", data-action="open-search") Search (Ctrl+K)
+            if user && user.id > 0
+              li
+                form(action=url('/logout'), method="POST")
+                  button.outline(type="submit")= `Sign Out (${user.username})`
 
     dialog#global-search-dialog(aria-labelledby="global-search-heading")
       article

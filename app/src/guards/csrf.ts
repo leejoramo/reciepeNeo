@@ -102,7 +102,9 @@ export function readCookieValue(cookieHeader: string | null | undefined, name: s
  */
 export const csrfGuard = <T extends AnyElysia>(app: T) =>
   app
-    .derive({ as: 'global' }, ({ request, cookie }) => {
+    .derive({ as: 'global' }, (ctx) => {
+      const { request, cookie } = ctx
+      const user = (ctx as { user?: AuthUser | null }).user
       const existing =
         typeof cookie.guestCsrfToken?.value === 'string'
           ? cookie.guestCsrfToken.value
@@ -121,8 +123,9 @@ export const csrfGuard = <T extends AnyElysia>(app: T) =>
         })
       }
 
+      const tokenSeed = user?.sessionToken || guestSeed
       return {
-        csrfToken: generateCsrfToken(guestSeed),
+        csrfToken: generateCsrfToken(tokenSeed),
       }
     })
     .onBeforeHandle({ as: 'global' }, (ctx) => {

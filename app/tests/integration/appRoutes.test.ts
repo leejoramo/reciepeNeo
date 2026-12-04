@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createSession, createUser, grantRole } from '@/auth/rbacService'
 import { closeDatabase } from '@/database/sqlite'
+import { SESSION_COOKIE_NAME } from '@/guards/auth'
 import { invalidateRecipeCache } from '@/modules/recipes/storage'
 import { createApp } from '@/server'
 
@@ -165,5 +167,68 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
     // ZIP magic bytes: PK\x03\x04
     expect(bytes[0]).toBe(0x50)
     expect(bytes[1]).toBe(0x4b)
+  })
+
+  it('enforces AUTH_ENABLED=true with /login redirect, 401 API, and Plone-Lite scoped roles', async () => {
+    process.env.AUTH_ENABLED = 'true'
+    try {
+      // 1. Anonymous browser request redirects to /recipeNeo/login?next=...
+      const anonPage = await app.handle(new Request('http://localhost/recipeNeo/recipes'))
+      expect(anonPage.status).toBe(302)
+      expect(anonPage.headers.get('location')).toContain('/recipeNeo/login?next=')
+
+      // 2. Anonymous API request returns 401 JSON
+      const anonApi = await app.handle(new Request('http://localhost/recipeNeo/api/recipes'))
+      expect(anonApi.status).toBe(401)
+
+      // 3. Reader scoped to /recipes can view /recipes but gets 403 on /recipes/new and /admin/users
+      const reader = await createUser({
+        username: 'reader1',
+        email: 'reader1@example.com',
+        password: 'Password123!',
+      })
+      grantRole('user', reader.id, 'Reader', '/recipes')
+      const readerToken = createSession(reader.id)
+
+      const okRead = await app.handle(
+        new Request('http://localhost/recipeNeo/recipes', {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${readerToken}` },
+        }),
+      )
+      expect(okRead.status).toBe(200)
+
+      const forbiddenWrite = await app.handle(
+        new Request('http://localhost/recipeNeo/recipes/new', {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${readerToken}` },
+        }),
+      )
+      expect(forbiddenWrite.status).toBe(403)
+
+      const forbiddenAdmin = await app.handle(
+        new Request('http://localhost/recipeNeo/admin/users', {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${readerToken}` },
+        }),
+      )
+      expect(forbiddenAdmin.status).toBe(403)
+
+      // 4. Super User on / can access /admin/users
+      const superUser = await createUser({
+        username: 'admin1',
+        email: 'admin1@example.com',
+        password: 'Password123!',
+      })
+      grantRole('user', superUser.id, 'Super User', '/')
+      const adminToken = createSession(superUser.id)
+
+      const okAdmin = await app.handle(
+        new Request('http://localhost/recipeNeo/admin/users', {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
+        }),
+      )
+      expect(okAdmin.status).toBe(200)
+      expect(await okAdmin.text()).toContain('Users, Groups & Scoped Role Grants')
+    } finally {
+      process.env.AUTH_ENABLED = 'false'
+    }
   })
 })

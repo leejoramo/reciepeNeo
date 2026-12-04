@@ -21,6 +21,8 @@ import { recipesApi } from '@/routes/api/recipesApi'
 import { searchApi } from '@/routes/api/searchApi'
 import { apiDocsRoute } from '@/routes/apiDocsRoute'
 import { webAdminRoutes } from '@/routes/web/admin'
+import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
+import { webAuthRoutes } from '@/routes/web/auth'
 import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
 import { webMainRoutes } from '@/routes/web/main'
@@ -56,6 +58,8 @@ export function createApp() {
     .use(recipesApi)
     .use(searchApi)
     .use(apiDocsRoute)
+    .use(webAuthRoutes)
+    .use(webAdminRbacRoutes)
     .use(webMainRoutes)
     .use(webEditorRoutes)
     .use(webImageRoutes)

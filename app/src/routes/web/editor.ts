@@ -7,7 +7,7 @@ import { Elysia } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
 import { processAndSaveImage } from '@/content/imageService'
-import { type AuthUser, requirePermission } from '@/guards/auth'
+import { type AuthUser, getEffectiveRolesForItem, requirePermission } from '@/guards/auth'
 import {
   deleteRecipe,
   getStoredRecipe,
@@ -141,13 +141,7 @@ function renderRecipeEditorView(
   })
 }
 
-function getEffectiveRoles(user: AuthUser | null | undefined): string[] {
-  const base = user?.roles ? [...user.roles] : []
-  if (!base.includes('Owner')) {
-    base.push('Owner')
-  }
-  return base
-}
+// Effective roles computed via getEffectiveRolesForItem(user, author, isNew)
 
 /**
  * Elysia router for schema-driven recipe creation, editing, workflow transitions, and deletion.
@@ -164,7 +158,7 @@ export const webEditorRoutes = new Elysia()
       return renderRecipeEditorView(renderPug, {
         mode: 'create',
         currentState: contentType.workflow.initialState,
-        userRoles: getEffectiveRoles(user),
+        userRoles: getEffectiveRolesForItem(user, null, true),
         values: {
           title: '',
           category: '',
@@ -184,7 +178,7 @@ export const webEditorRoutes = new Elysia()
     async (ctx) => {
       const contentType = getContentType('recipes')
       const user = (ctx as unknown as { user?: AuthUser | null }).user
-      const userRoles = getEffectiveRoles(user)
+      const userRoles = getEffectiveRolesForItem(user, null, true)
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       const body = (ctx.body ?? {}) as Record<string, unknown>
 
@@ -249,6 +243,7 @@ export const webEditorRoutes = new Elysia()
       const rawMd = serializeRecipeFromForm({
         title: String(values.title),
         status: transition.nextState,
+        author: user?.username || '',
         description: String(values.description),
         tags: String(values.tags),
         servings: String(values.servings),
@@ -295,7 +290,7 @@ export const webEditorRoutes = new Elysia()
         mode: 'edit',
         stored,
         currentState,
-        userRoles: getEffectiveRoles(user),
+        userRoles: getEffectiveRolesForItem(user, stored.recipe.author, false),
         values: {
           title: stored.recipe.title,
           category: stored.category,
@@ -315,7 +310,6 @@ export const webEditorRoutes = new Elysia()
     async (ctx) => {
       const contentType = getContentType('recipes')
       const user = (ctx as unknown as { user?: AuthUser | null }).user
-      const userRoles = getEffectiveRoles(user)
       const category = decodeURIComponent(ctx.params.category)
       const slug = decodeURIComponent(ctx.params.slug)
       const oldId = `${category}/${slug}`
@@ -331,6 +325,8 @@ export const webEditorRoutes = new Elysia()
           message: `Recipe "${oldId}" does not exist.`,
         })
       }
+
+      const userRoles = getEffectiveRolesForItem(user, stored.recipe.author, false)
 
       const currentState = normalizeWorkflowState(contentType.workflow, stored.recipe.status)
       const body = (ctx.body ?? {}) as Record<string, unknown>
@@ -396,6 +392,7 @@ export const webEditorRoutes = new Elysia()
       const rawMd = serializeRecipeFromForm({
         title: String(values.title),
         status: transition.nextState,
+        author: stored.recipe.author || user?.username || '',
         description: String(values.description),
         tags: String(values.tags),
         servings: String(values.servings),

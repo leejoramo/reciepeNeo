@@ -24,7 +24,10 @@ describe('SQLite Migrations & Git Operations', () => {
     expect(runMigrations(db)).toEqual([])
 
     const roles = db.query<{ name: string }, []>('SELECT name FROM roles ORDER BY name').all()
-    expect(roles.map((r) => r.name)).toEqual(['admin', 'editor', 'viewer'])
+    const roleNames = roles.map((r) => r.name)
+    for (const expectedRole of ['Reader', 'Writer', 'Editor', 'Publisher', 'Super User']) {
+      expect(roleNames).toContain(expectedRole)
+    }
 
     const perms = db.query<{ key: string }, []>('SELECT key FROM permissions').all()
     expect(perms.length).toBeGreaterThanOrEqual(7)

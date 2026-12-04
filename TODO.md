@@ -35,16 +35,16 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ## 3. Authentication & Plone-Lite Scoped RBAC System
 > Full design specification: [`docs/permissions_architecture.md`](docs/permissions_architecture.md)
 
-- [ ] **Add `002_scoped_rbac_and_sessions.sql` migration (`bun:sqlite`)**
-  - Add `role_grants (principal_type, principal_id, role_id, scope_path)` for Plone-style URL prefix inheritance (`'/'`, `'/recipes'`, `'/blog'`), seed the 5-role ladder (`Reader`, `Writer`, `Editor`, `Publisher`, `Super User`) mapped to generic powers (`content:*`, `admin:*`, `api:docs`), and add `sessions` for HTTP-only session tokens.
-- [ ] **Implement path-scoped `AuthProvider` & dynamic `Owner` resolution in `src/guards/auth.ts`**
-  - Resolve effective roles and powers for the current URL path (stripping `APP_PREFIX`) from direct user grants + group grants + dynamic `Owner` (`author` frontmatter / `created_by`), and bind CSRF token derivation to the authenticated session token.
-- [ ] **Build `/login`, `/logout`, and initial admin bootstrap CLI (`rs_tools create-user`)**
-  - Use `Bun.password.hash()` / `Bun.password.verify()` (Argon2id), rate-limit failed logins, and redirect unauthenticated browser requests on all pages to `/login` once `AUTH_ENABLED=true`.
-- [ ] **Build Admin RBAC Management UI (`/admin/users`, `/admin/groups`, `/admin/roles`, `/admin/grants`)**
-  - Allow `Super User` admins to manage users, groups, roles, and `scope_path` route grants.
-- [ ] **Add E2E & integration tests with `AUTH_ENABLED=true`**
-  - Verify `401`/`302` on unauthenticated page/API access, `scope_path` prefix inheritance (e.g. `Editor` on `/recipes` cannot edit `/blog`), dynamic `Owner` on `Draft`s, and full login/logout flow.
+- [x] **Add `002_scoped_rbac_and_sessions.sql` migration (`bun:sqlite`)**
+  - Added `role_grants (principal_type, principal_id, role_id, scope_path)`, `sessions`, generic powers (`content:*`, `admin:*`, `api:docs`), and the 5-role ladder (`Reader`, `Writer`, `Editor`, `Publisher`, `Super User`).
+- [x] **Implement path-scoped `AuthProvider` & dynamic `Owner` resolution in `src/guards/auth.ts`**
+  - Resolves effective roles and powers from direct + group `role_grants` (stripping `APP_PREFIX`), computes dynamic `Owner` from `author` frontmatter, and binds CSRF tokens to authenticated sessions.
+- [x] **Build `/login`, `/logout`, and initial admin bootstrap CLI (`rs_tools create-user`)**
+  - Implemented Argon2id (`Bun.password`) authentication, failed-login rate limiting, `/login?next=...` redirects when `AUTH_ENABLED=true`, and `rs_tools create-user`.
+- [x] **Build Admin RBAC Management UI (`/admin/users`)**
+  - Built `/admin/users` for `Super User` admins to create users, create groups, manage group memberships, and grant/revoke `scope_path` role grants.
+- [x] **Add unit & integration tests with `AUTH_ENABLED=true`**
+  - Verified `302`/`401` on unauthenticated page/API access, `scope_path` prefix inheritance (`/recipes` vs `/blog`), dynamic `Owner` on `Draft`s, and `/admin/users` access control.
 
 ---
 

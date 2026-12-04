@@ -253,6 +253,7 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
 
   let title = typeof data.title === 'string' ? data.title.trim() : ''
   const status = parseRecipeStatus(data.status)
+  const author = typeof data.author === 'string' ? data.author.trim() : ''
   const tags = parseTags(data.tags)
   const yields = parseYields(data.servings ?? data.yields ?? data.yield)
   const defaultScales = parseDefaultScales(data.scale ?? data.scales ?? data.default_scales)
@@ -300,6 +301,7 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
   return {
     title: title || 'Untitled Recipe',
     status,
+    author,
     description,
     tags,
     yields,
