@@ -66,6 +66,12 @@ describe('Shared Image Gallery Primitive', () => {
       { kind: 'new', uploadIndex: 0, title: 'Fresh Upload' },
       { kind: 'existing', filename: 'b.jpg', title: 'Remove Me', deleted: true },
     ])
+    // Elysia auto-parses JSON strings in multipart/form-data into native arrays
+    expect(parseImageManifest(JSON.parse(raw))).toEqual([
+      { kind: 'existing', filename: 'a.jpg', title: 'Cover', deleted: false },
+      { kind: 'new', uploadIndex: 0, title: 'Fresh Upload' },
+      { kind: 'existing', filename: 'b.jpg', title: 'Remove Me', deleted: true },
+    ])
     expect(parseImageManifest('not json')).toBeNull()
   })
 

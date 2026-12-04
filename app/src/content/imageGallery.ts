@@ -220,50 +220,57 @@ export function reconcileContentImages(
 
 /**
  * Safely parses the JSON manifest hidden field submitted by the client image gallery editor.
+ * Accepts either a JSON string or an already-parsed array (Elysia auto-parses JSON fields
+ * in `multipart/form-data` into native arrays).
  *
- * @param raw - Raw form field value (usually a JSON string)
+ * @param raw - Raw form field value (JSON string or pre-parsed array)
  * @returns Validated array of ImageManifestItem or null if absent/invalid
  */
 export function parseImageManifest(raw: unknown): ImageManifestItem[] | null {
-  if (typeof raw !== 'string' || !raw.trim()) {
-    return null
-  }
-  try {
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) {
+  let parsed: unknown
+  if (Array.isArray(raw)) {
+    parsed = raw
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
       return null
     }
-    const items: ImageManifestItem[] = []
-    for (const item of parsed) {
-      if (!item || typeof item !== 'object') {
-        continue
-      }
-      const obj = item as Record<string, unknown>
-      const title = typeof obj.title === 'string' ? obj.title : ''
-      if (obj.kind === 'existing' && typeof obj.filename === 'string' && obj.filename.trim()) {
-        items.push({
-          kind: 'existing',
-          filename: path.basename(obj.filename.trim()),
-          title,
-          deleted: obj.deleted === true,
-        })
-      } else if (
-        obj.kind === 'new' &&
-        typeof obj.uploadIndex === 'number' &&
-        Number.isInteger(obj.uploadIndex) &&
-        obj.uploadIndex >= 0
-      ) {
-        items.push({
-          kind: 'new',
-          uploadIndex: obj.uploadIndex,
-          title,
-        })
-      }
-    }
-    return items
-  } catch {
+  } else {
     return null
   }
+
+  if (!Array.isArray(parsed)) {
+    return null
+  }
+  const items: ImageManifestItem[] = []
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') {
+      continue
+    }
+    const obj = item as Record<string, unknown>
+    const title = typeof obj.title === 'string' ? obj.title : ''
+    if (obj.kind === 'existing' && typeof obj.filename === 'string' && obj.filename.trim()) {
+      items.push({
+        kind: 'existing',
+        filename: path.basename(obj.filename.trim()),
+        title,
+        deleted: obj.deleted === true,
+      })
+    } else if (
+      obj.kind === 'new' &&
+      typeof obj.uploadIndex === 'number' &&
+      Number.isInteger(obj.uploadIndex) &&
+      obj.uploadIndex >= 0
+    ) {
+      items.push({
+        kind: 'new',
+        uploadIndex: obj.uploadIndex,
+        title,
+      })
+    }
+  }
+  return items
 }
 
 /**
