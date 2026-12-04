@@ -1,0 +1,99 @@
+doctype html
+html(lang="en")
+  head
+    meta(charset="utf-8")
+    meta(name="viewport", content="width=device-width, initial-scale=1")
+    meta(name="color-scheme", content="light dark")
+    meta(name="app-base-path", content=basePath || '')
+    meta(name="csrf-token", content=csrfToken || '')
+    title= title ? `${title} · ${appName}` : appName
+    link(rel="stylesheet", href=url('/static/vendor/css/blades.min.css'))
+    link(rel="stylesheet", href=url('/static/css/recipeserver.css'))
+    block head_extra
+
+  body
+    a.skip-link(href="#main-content") Skip to main content
+
+    header.site-header
+      .container
+        nav.site-nav(aria-label="Primary navigation")
+          a.brand-link(href=url('/')) recipeNeo
+
+          ul.nav-links-desktop
+            li
+              a(href=url('/recipes')) Recipes
+            li
+              a(href=url('/recipes/new')) New Recipe
+            li
+              a(href=url('/stats')) Stats
+            li
+              a(href=url('/validate-all')) Audit
+            li
+              a(href=url('/api/docs')) API Docs
+            li
+              button.outline(type="button", data-action="open-search", title="Open command search (Ctrl+K)")
+                | Search
+                kbd(aria-hidden="true") Ctrl+K
+
+          button.mobile-menu-btn.outline(
+            type="button",
+            data-action="open-mobile-nav",
+            aria-label="Open navigation menu",
+            aria-controls="mobile-nav-dialog"
+          ) Menu
+
+    dialog#mobile-nav-dialog(aria-label="Mobile navigation")
+      article
+        header
+          button(type="button", aria-label="Close menu", rel="prev", data-action="close-mobile-nav")
+          strong Navigation
+        nav
+          ul
+            li
+              a(href=url('/')) Home
+            li
+              a(href=url('/recipes')) Recipes
+            li
+              a(href=url('/recipes/new')) New Recipe
+            li
+              a(href=url('/stats')) Stats
+            li
+              a(href=url('/validate-all')) Audit
+            li
+              a(href=url('/api/docs')) API Docs
+            li
+              button.outline(type="button", data-action="open-search") Search (Ctrl+K)
+
+    dialog#global-search-dialog(aria-labelledby="global-search-heading")
+      article
+        header
+          button(type="button", aria-label="Close search", rel="prev", data-action="close-search")
+          h2#global-search-heading Search Recipes, Categories & Tags
+        label.sr-only(for="global-search-input") Search query
+        input#global-search-input(
+          type="search",
+          role="combobox",
+          aria-expanded="true",
+          aria-controls="global-search-results",
+          aria-autocomplete="list",
+          placeholder="Type to filter recipes, categories, or #tags...",
+          autocomplete="off"
+        )
+        p#global-search-status.sr-only(role="status", aria-live="polite")
+        ul#global-search-results.cmd-palette-list(role="listbox", aria-label="Search results")
+
+    main#main-content.container
+      block content
+
+    footer.site-footer.container
+      small
+        | recipeNeo · Mountain Time (America/Denver) ·
+        |
+        a(href=url('/export-all')) Export ZIP
+        |  ·
+        |
+        a(href=url('/api/docs')) REST API
+
+    script(type="module", src=url('/static/js/core.js'), nonce=nonce)
+    script(type="module", src=url('/static/js/global-search.js'), nonce=nonce)
+    block scripts

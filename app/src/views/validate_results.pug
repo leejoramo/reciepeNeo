@@ -1,0 +1,45 @@
+extends /templates/layout
+
+block content
+  h1 RecipeMD Compliance Audit
+
+  section.stats-grid(aria-label="Audit summary")
+    article.stat-card
+      .stat-value= results.length
+      small Checked
+    article.stat-card
+      .stat-value= validCount
+      small Valid
+    article.stat-card
+      .stat-value= invalidCount
+      small With Errors
+    article.stat-card
+      .stat-value= warningCount
+      small With Warnings
+
+  section
+    table
+      thead
+        tr
+          th Recipe
+          th Status
+          th Details
+      tbody
+        each res in results
+          tr
+            td
+              a(href=url(`/recipes/${res.id}`))= res.id
+            td= res.valid ? 'Valid' : 'Invalid'
+            td
+              if res.errors.length === 0 && res.warnings.length === 0
+                small All checks passed
+              else
+                if res.errors.length > 0
+                  each e in res.errors
+                    div
+                      strong Error:
+                      = ` ${e}`
+                if res.warnings.length > 0
+                  each w in res.warnings
+                    div
+                      small= `Warning: ${w}`

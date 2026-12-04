@@ -1,0 +1,50 @@
+extends /templates/layout
+
+block content
+  h1 Collection Statistics
+
+  section.stats-grid(aria-label="Key metrics")
+    article.stat-card
+      .stat-value= stats.totalRecipes
+      small Total Recipes
+    article.stat-card
+      .stat-value= stats.totalCategories
+      small Categories
+    article.stat-card
+      .stat-value= stats.totalTags
+      small Unique Tags
+    article.stat-card
+      .stat-value= stats.recipesWithImages
+      small Recipes w/ Photos
+    article.stat-card
+      .stat-value= stats.averageIngredients
+      small Avg. Ingredients
+
+  .grid
+    section
+      h2 By Category
+      table
+        thead
+          tr
+            th Category
+            th Recipes
+        tbody
+          each cat in stats.categories
+            tr
+              td
+                a(href=url(`/recipes?category=${encodeURIComponent(cat.name)}`))= cat.name
+              td= cat.count
+
+    section
+      h2 Top Tags
+      table
+        thead
+          tr
+            th Tag
+            th Recipes
+        tbody
+          each tag in stats.topTags.slice(0, 20)
+            tr
+              td
+                a(href=url(`/recipes/tag/${encodeURIComponent(tag.name)}`))= `#${tag.name}`
+              td= tag.count

@@ -1,0 +1,9 @@
+extends /templates/layout
+
+block content
+  article
+    header
+      h1= `${statusCode || 500} — ${title || 'Error'}`
+    p= message || 'An unexpected error occurred.'
+    footer
+      a(href=url('/'), role="button") Return Home

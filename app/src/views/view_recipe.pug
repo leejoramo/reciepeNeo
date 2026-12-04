@@ -1,0 +1,81 @@
+extends /templates/layout
+
+block content
+  article
+    header
+      nav(aria-label="Breadcrumb")
+        ul
+          li
+            a(href=url('/recipes')) Recipes
+          li
+            a(href=url(`/recipes?category=${encodeURIComponent(stored.category)}`))= stored.category
+          li(aria-current="page")= recipe.title
+
+      h1= recipe.title
+
+      .tag-chips-container
+        a.chip.chip-accent(href=url(`/recipes?category=${encodeURIComponent(stored.category)}`))= stored.category
+        if servingsDisplay
+          span.chip= `Yields: ${servingsDisplay}`
+        each tag in recipe.tags
+          a.chip(href=url(`/recipes/tag/${encodeURIComponent(tag)}`))= `#${tag}`
+
+      .scaling-bar.no-print(role="group", aria-label="Recipe scaling controls")
+        strong= defaultScales && defaultScales.length > 0 ? 'Default Scales:' : 'Scale:'
+        each mult in scaleButtons || [0.5, 1, 1.5, 2, 3]
+          button(
+            type="button",
+            class=(scale === mult ? '' : 'outline'),
+            data-action="set-scale",
+            data-scale=mult
+          )= `${mult}×`
+        label.sr-only(for="custom-scale-input") Custom scale multiplier
+        input#custom-scale-input(type="number", step="0.25", min="0.25", max="50", value=scale, aria-label="Custom scale")
+        button.outline(type="button", data-action="apply-custom-scale") Apply
+
+      .tag-chips-container.no-print
+        a.chip(href=url(`/recipes/${stored.id}/edit`)) Edit Recipe
+        a.chip(href=url(`/recipes/${stored.id}/images`))= `Manage Images (${images.length})`
+        a.chip(href=url(`/recipes/${stored.id}.md`)) Raw Markdown
+        a.chip(href=url(`/recipes/${stored.id}.json`)) JSON
+        button.chip(type="button", data-action="print-recipe") Print
+
+    if images.length > 0
+      section(aria-label="Recipe photos")
+        .gallery-grid
+          each img, idx in images
+            img(
+              src=url(`/recipes/${stored.id}/images/${encodeURIComponent(img.filename)}`),
+              alt=`${recipe.title} photo ${idx + 1}`,
+              loading=(idx === 0 ? 'eager' : 'lazy'),
+              data-action="open-lightbox",
+              data-full-src=url(`/recipes/${stored.id}/images/${encodeURIComponent(img.filename)}`),
+              data-caption=`${recipe.title} — ${img.filename}`
+            )
+
+      dialog#image-lightbox-dialog(aria-labelledby="lightbox-caption")
+        article
+          header
+            button(type="button", aria-label="Close preview", rel="prev", data-action="close-lightbox")
+            strong#lightbox-caption Photo Preview
+          img#lightbox-img(src="", alt="")
+
+    if descriptionHtml
+      section
+        h2 Description
+        div!= descriptionHtml
+
+    .recipe-layout
+      section(aria-labelledby="ingredients-heading")
+        h2#ingredients-heading Ingredients
+        #recipe-ingredients!= ingredientsHtml
+
+      section(aria-labelledby="instructions-heading")
+        h2#instructions-heading Instructions
+        div!= instructionsHtml
+
+    footer.no-print
+      small= `Last updated: ${formatMountainDateTime(stored.updatedAt)}`
+
+block scripts
+  script(type="module", src=url('/static/js/recipe-view.js'), nonce=nonce)

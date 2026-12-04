@@ -1,0 +1,36 @@
+# recipeNeo
+
+A standalone, mobile-first **RecipeMD & Content CMS** built on **Bun + TypeScript + ElysiaJS + PugJS + Blades CSS + `bun:sqlite`**.
+
+## Quickstart (Podman Development)
+
+```bash
+# 1. Build the local development container
+podman build -f Containerfile.dev -t recipeneo:dev .
+
+# 2. (Optional) Configure local environment (e.g. APP_PREFIX=/recipeNeo)
+cp app/.env.example app/.env
+
+# 3. Start the container (exposes port 5003)
+./start-dev.fish
+```
+
+## Quickstart (Direct Bun CLI)
+
+```bash
+cd app
+bun install
+bun run build:client
+bun run dev
+```
+
+## Useful Commands (`cd app`)
+
+- `bun run dev` — Start dev server with auto-rebuild for client TS
+- `bun run build:client` — Compile client TypeScript (`src/client/*.ts`) to ESM chunks (`public/js/`)
+- `bun run rs_tools help --all` — List all discovered CLI maintenance scripts
+- `bun run test:unit` — Run unit tests
+- `bun run test:integration` — Run API & web route integration tests
+- `bun run test:e2e` — Run Playwright E2E + `axe-core` WCAG AA accessibility tests
+- `bun run typecheck` — TypeScript check via `bun check`
+- `bun run fmt` / `bun run fmt:check` — Code formatting via `bun fmt`

@@ -1,0 +1,23 @@
+extends /templates/layout
+
+block content
+  h1 API Documentation
+  p REST API reference for recipeNeo. All endpoints respect the configured base path.
+
+  .docs-layout
+    aside(aria-label="API topics")
+      nav
+        ul
+          each doc in docs
+            li
+              a(
+                href=url(`/api/docs?doc=${encodeURIComponent(doc.id)}`),
+                aria-current=(doc.id === activeDoc.id ? 'page' : false)
+              )= doc.title
+
+    article
+      header
+        strong= activeDoc.method
+        |  ·
+        code= url(activeDoc.routePath)
+      div!= docHtml

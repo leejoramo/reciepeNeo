@@ -1,0 +1,125 @@
+extends /templates/layout
+
+block content
+  h1= mode === 'edit' ? `Edit: ${stored.recipe.title}` : 'Create New Recipe'
+
+  if errors && errors.length > 0
+    .alert-error(role="alert")
+      strong Please fix the following:
+      ul
+        each err in errors
+          li= err
+
+  script#editor-config(type="application/json")!= JSON.stringify({ mode, excludePath: stored ? stored.id : '', existingTags: existingTags || [] })
+
+  .tab-list(role="tablist", aria-label="Editor views")
+    button#tab-edit(type="button", role="tab", aria-selected="true", aria-controls="panel-edit", data-tab="edit") Edit
+    button#tab-preview.outline(type="button", role="tab", aria-selected="false", aria-controls="panel-preview", data-tab="preview") Live Preview
+
+  section#panel-edit(role="tabpanel", aria-labelledby="tab-edit")
+    form#recipe-editor-form(
+      action=(mode === 'edit' ? url(`/recipes/${stored.id}/edit`) : url('/recipes/new')),
+      method="POST",
+      enctype="multipart/form-data"
+    )
+      .grid
+        div
+          label(for="recipe-title") Title *
+          input#recipe-title(
+            type="text",
+            name="title",
+            required,
+            value=formValues.title || '',
+            placeholder="e.g. Creme Brulee"
+          )
+          small#path-check-status(role="status", aria-live="polite")
+
+        div
+          label(for="recipe-servings") Servings / Yield
+          input#recipe-servings(
+            type="text",
+            name="servings",
+            value=formValues.servings || '',
+            placeholder="e.g. 6 portions"
+          )
+
+        div
+          label(for="recipe-default-scales") Default Scales (comma-separated)
+          input#recipe-default-scales(
+            type="text",
+            name="defaultScales",
+            value=formValues.defaultScales || '',
+            placeholder="e.g. 8.0, 2.0, 1.0"
+          )
+
+      .grid
+        div
+          label(for="recipe-category") Category *
+          select#recipe-category(name="category")
+            option(value="") -- Choose category --
+            each cat in categories
+              option(value=cat, selected=(formValues.category === cat))= cat
+        div
+          label(for="recipe-new-category") Or New Category
+          input#recipe-new-category(
+            type="text",
+            name="newCategory",
+            value=formValues.newCategory || '',
+            placeholder="e.g. soups"
+          )
+
+      div
+        label(for="tag-chip-input") Tags
+        #tag-chips-list.tag-chips-container(aria-label="Selected tags")
+        input#tag-chip-input(
+          type="text",
+          list="existing-tags-datalist",
+          placeholder="Type a tag and press Enter or comma..."
+        )
+        datalist#existing-tags-datalist
+          each tag in existingTags || []
+            option(value=tag)
+        input#recipe-tags-hidden(type="hidden", name="tags", value=formValues.tags || '')
+
+      div
+        label(for="recipe-description") Description
+        textarea#recipe-description(name="description", rows="3", placeholder="Short summary of the dish...")= formValues.description || ''
+
+      div
+        label(for="recipe-ingredients") Ingredients (Markdown — wrap scalable amounts in *asterisks*, e.g. - *600g* heavy cream) *
+        textarea#recipe-ingredients(name="ingredients", rows="8", required)= formValues.ingredients || ''
+
+      div
+        label(for="recipe-instructions") Instructions (Markdown) *
+        textarea#recipe-instructions(name="instructions", rows="10", required)= formValues.instructions || ''
+
+      div
+        label(for="recipe-images") Upload Photos (optional, resized automatically)
+        #image-dropzone.dropzone
+          p Drag & drop photos here, or select files below
+          input#recipe-images(type="file", name="images", accept="image/png,image/jpeg,image/webp,image/gif", multiple)
+          #image-preview-thumbs.preview-thumbs(aria-live="polite")
+
+      .grid
+        button(type="submit")= mode === 'edit' ? 'Save Changes' : 'Create Recipe'
+        a.outline(role="button", href=(mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'))) Cancel
+
+    if mode === 'edit'
+      hr
+      form#delete-recipe-form(action=url(`/recipes/${stored.id}/delete`), method="POST")
+        button.outline(type="submit", data-action="confirm-delete-recipe") Delete This Recipe
+
+  section#panel-preview(role="tabpanel", aria-labelledby="tab-preview", hidden)
+    article
+      h2#preview-title Preview
+      #preview-description
+      .recipe-layout
+        div
+          h3 Ingredients
+          #preview-ingredients
+        div
+          h3 Instructions
+          #preview-instructions
+
+block scripts
+  script(type="module", src=url('/static/js/recipe-editor.js'), nonce=nonce)

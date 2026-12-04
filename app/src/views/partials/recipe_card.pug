@@ -1,0 +1,19 @@
+mixin recipeCard(item)
+  article.recipe-card
+    if item.hasImages
+      a(href=url(`/recipes/${item.id}`), tabindex="-1", aria-hidden="true")
+        img.recipe-card-img(
+          src=url(`/recipes/${item.id}/image`),
+          alt=`Photo of ${item.title}`,
+          loading="lazy"
+        )
+    h3
+      a(href=url(`/recipes/${item.id}`))= item.title
+    if item.description
+      p= item.description.length > 140 ? `${item.description.slice(0, 140)}…` : item.description
+    .recipe-card-meta
+      a.chip.chip-accent(href=url(`/recipes?category=${encodeURIComponent(item.category)}`))= item.category
+      if item.servingsText
+        span.chip= item.servingsText
+      each tag in item.tags.slice(0, 3)
+        a.chip(href=url(`/recipes/tag/${encodeURIComponent(tag)}`))= `#${tag}`

@@ -1,0 +1,177 @@
+/**
+ * @file Web UI recipe browsing, tag filtering, viewing, scaling, and raw JSON/MD downloads.
+ */
+
+import { Elysia, redirect } from 'elysia'
+import { buildAppUrl, getConfig } from '@/config'
+import { listContentImages } from '@/content/imageService'
+import { requirePermission } from '@/guards/auth'
+import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
+import { getStoredRecipe, listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
+import { formatYieldsText } from '@/modules/recipes/writer'
+
+type RenderFn = (view: string, data?: Record<string, unknown>) => string
+
+/**
+ * Elysia router for browsing and viewing recipes.
+ */
+export const webRecipeRoutes = new Elysia()
+  .get(
+    '/recipes',
+    (ctx) => {
+      const config = getConfig()
+      const all = listRecipeSummaries()
+      const categories = listCategories()
+
+      const activeCategory =
+        typeof ctx.query.category === 'string' ? ctx.query.category.trim().toLowerCase() : ''
+      const activeTag = typeof ctx.query.tag === 'string' ? ctx.query.tag.trim().toLowerCase() : ''
+      const searchQuery = typeof ctx.query.q === 'string' ? ctx.query.q.trim() : ''
+      const loweredQ = searchQuery.toLowerCase()
+
+      let filtered = all
+      if (activeCategory) {
+        filtered = filtered.filter((r) => r.category.toLowerCase() === activeCategory)
+      }
+      if (activeTag) {
+        filtered = filtered.filter((r) => r.tags.some((t) => t.toLowerCase() === activeTag))
+      }
+      if (loweredQ) {
+        filtered = filtered.filter(
+          (r) =>
+            r.title.toLowerCase().includes(loweredQ) ||
+            r.description.toLowerCase().includes(loweredQ) ||
+            r.category.toLowerCase().includes(loweredQ) ||
+            r.tags.some((t) => t.toLowerCase().includes(loweredQ)),
+        )
+      }
+
+      const totalCount = filtered.length
+      const totalPages = Math.max(1, Math.ceil(totalCount / config.recipesPerPage))
+      const page = Math.min(totalPages, Math.max(1, Number(ctx.query.page) || 1))
+      const start = (page - 1) * config.recipesPerPage
+      const paged = filtered.slice(start, start + config.recipesPerPage)
+
+      const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
+      return renderPug('recipes.pug', {
+        title: activeCategory ? `Recipes: ${activeCategory}` : 'All Recipes',
+        recipes: paged,
+        categories,
+        activeCategory,
+        activeTag,
+        searchQuery,
+        page,
+        totalPages,
+        totalCount,
+      })
+    },
+    { beforeHandle: requirePermission('recipes:read') },
+  )
+  .get(
+    '/recipes/tag/:tag',
+    (ctx) => {
+      const tag = decodeURIComponent(ctx.params.tag).trim().toLowerCase()
+      const all = listRecipeSummaries()
+      const filtered = all.filter((r) => r.tags.some((t) => t.toLowerCase() === tag))
+
+      const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
+      return renderPug('recipes.pug', {
+        title: `Tag: #${tag}`,
+        recipes: filtered,
+        categories: listCategories(),
+        activeCategory: '',
+        activeTag: tag,
+        searchQuery: '',
+        page: 1,
+        totalPages: 1,
+        totalCount: filtered.length,
+      })
+    },
+    { beforeHandle: requirePermission('recipes:read') },
+  )
+  .get(
+    '/recipes/:category/:slug',
+    (ctx) => {
+      const config = getConfig()
+      const category = decodeURIComponent(ctx.params.category)
+      const rawSlug = decodeURIComponent(ctx.params.slug)
+
+      // Handle `.json` and `.md` downloads cleanly on the same path pattern
+      if (rawSlug.endsWith('.json')) {
+        const slug = rawSlug.slice(0, -5)
+        const stored = getStoredRecipe(`${category}/${slug}`)
+        if (!stored) {
+          ctx.set.status = 404
+          return { error: 'Recipe not found' }
+        }
+        return {
+          id: stored.id,
+          category: stored.category,
+          slug: stored.slug,
+          updatedAt: stored.updatedAt,
+          recipe: stored.recipe,
+        }
+      }
+
+      if (rawSlug.endsWith('.md')) {
+        const slug = rawSlug.slice(0, -3)
+        const stored = getStoredRecipe(`${category}/${slug}`)
+        if (!stored) {
+          ctx.set.status = 404
+          return 'Recipe not found'
+        }
+        ctx.set.headers['Content-Type'] = 'text/markdown; charset=utf-8'
+        ctx.set.headers['Content-Disposition'] = `inline; filename="${slug}.md"`
+        return stored.rawContent
+      }
+
+      const stored = getStoredRecipe(`${category}/${rawSlug}`)
+      if (!stored) {
+        ctx.set.status = 404
+        const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+        ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return renderPug('error.pug', {
+          title: 'Recipe Not Found',
+          statusCode: 404,
+          message: `Could not find recipe "${category}/${rawSlug}".`,
+        })
+      }
+
+      const defaultScales = stored.recipe.defaultScales
+      if (ctx.query.scale === undefined && defaultScales.length > 0) {
+        return redirect(buildAppUrl(`/recipes/${stored.id}?scale=${defaultScales[0]}`))
+      }
+
+      const rawScale = Number(ctx.query.scale)
+      const scale = Number.isFinite(rawScale) && rawScale > 0 && rawScale <= 50 ? rawScale : 1
+      const scaleButtons =
+        defaultScales.length > 0
+          ? Array.from(new Set([...defaultScales, 1]))
+          : [0.5, 1, 1.5, 2, 3]
+      const images = listContentImages(config.recipesDir, stored.category, stored.slug)
+
+      const scaledYields = stored.recipe.yields.map((y) => ({
+        factor: Number((y.factor * scale).toFixed(2)),
+        unit: y.unit,
+      }))
+
+      const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
+      return renderPug('view_recipe.pug', {
+        title: stored.recipe.title,
+        stored,
+        recipe: stored.recipe,
+        scale,
+        defaultScales,
+        scaleButtons,
+        servingsDisplay: formatYieldsText(scaledYields),
+        descriptionHtml: renderScaledMarkdown(stored.recipe.description, scale),
+        ingredientsHtml: renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale),
+        instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
+        images,
+      })
+    },
+    { beforeHandle: requirePermission('recipes:read') },
+  )

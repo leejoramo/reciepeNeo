@@ -1,0 +1,157 @@
+/**
+ * @file Typed application configuration loader with optional APP_PREFIX normalization.
+ */
+
+import os from 'node:os'
+import path from 'node:path'
+import { z } from 'zod'
+
+/**
+ * Validated runtime configuration for recipeNeo.
+ */
+export interface AppConfig {
+  port: number
+  appEnv: 'development' | 'production' | 'testing'
+  logLevel: string
+  /** Normalized base path prefix (e.g. '' or '/recipeNeo', never trailing slash). */
+  prefix: string
+  recipesDir: string
+  sqliteDbPath: string
+  authEnabled: boolean
+  sessionSecret: string
+  apiKeys: string[]
+  gitEnabled: boolean
+  gitUserName: string
+  gitUserEmail: string
+  imageQuality: number
+  maxImageWidth: number
+  maxImageHeight: number
+  maxUploadBytes: number
+  recipesPerPage: number
+  searchMinLength: number
+  allowedImageExtensions: ReadonlySet<string>
+  computerName: string
+}
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(5003),
+  APP_ENV: z.enum(['development', 'production', 'testing']).default('development'),
+  LOG_LEVEL: z.string().default('INFO'),
+  APP_PREFIX: z.string().default(''),
+  RECIPES_DIR: z.string().optional(),
+  SQLITE_DB_PATH: z.string().optional(),
+  AUTH_ENABLED: z.string().default('false'),
+  SESSION_SECRET: z.string().default('dev-secret-change-in-production'),
+  API_KEYS: z.string().default(''),
+  GIT_ENABLED: z.string().default('true'),
+  GIT_USER_NAME: z.string().default('recipeNeo'),
+  GIT_USER_EMAIL: z.string().default('recipeneo@localhost'),
+  IMAGE_QUALITY: z.coerce.number().int().min(1).max(100).default(85),
+  MAX_IMAGE_WIDTH: z.coerce.number().int().positive().default(1920),
+  MAX_IMAGE_HEIGHT: z.coerce.number().int().positive().default(1080),
+  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(16 * 1024 * 1024),
+  RECIPES_PER_PAGE: z.coerce.number().int().positive().default(12),
+  SEARCH_MIN_LENGTH: z.coerce.number().int().positive().default(2),
+})
+
+/**
+ * Normalizes an optional URL base path prefix.
+ * Returns '' for empty or '/', or '/segment' with leading slash and no trailing slash.
+ *
+ * @param raw - Raw prefix value from APP_PREFIX
+ * @returns Normalized prefix string
+ */
+export function normalizePrefix(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (!trimmed || trimmed === '/') {
+    return ''
+  }
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+}
+
+/**
+ * Parses a boolean environment variable string.
+ *
+ * @param value - Raw string value
+ * @returns True if value is 'true' or '1' (case-insensitive)
+ */
+function parseBool(value: string): boolean {
+  const normalized = value.trim().toLowerCase()
+  return normalized === 'true' || normalized === '1'
+}
+
+const APP_ROOT = path.resolve(import.meta.dir, '..')
+
+/**
+ * Reads and validates the current application configuration from `process.env`.
+ *
+ * @param env - Optional environment record override (primarily for unit tests)
+ * @returns Validated AppConfig object
+ */
+export function getConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const parsed = envSchema.parse(env)
+  const appEnv = parsed.APP_ENV
+
+  if (
+    appEnv === 'production' &&
+    (!parsed.SESSION_SECRET || parsed.SESSION_SECRET === 'dev-secret-change-in-production')
+  ) {
+    throw new Error('SESSION_SECRET must be set to a strong value in production.')
+  }
+
+  const defaultRecipesDir = path.resolve(APP_ROOT, '..', 'recipes')
+  const defaultSqlitePath = path.resolve(APP_ROOT, 'data', 'recipeserver.sqlite')
+
+  const apiKeys = parsed.API_KEYS.split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)
+
+  return {
+    port: parsed.PORT,
+    appEnv,
+    logLevel: parsed.LOG_LEVEL.toUpperCase(),
+    prefix: normalizePrefix(parsed.APP_PREFIX),
+    recipesDir: parsed.RECIPES_DIR ? path.resolve(APP_ROOT, parsed.RECIPES_DIR) : defaultRecipesDir,
+    sqliteDbPath: parsed.SQLITE_DB_PATH
+      ? parsed.SQLITE_DB_PATH === ':memory:'
+        ? ':memory:'
+        : path.resolve(APP_ROOT, parsed.SQLITE_DB_PATH)
+      : defaultSqlitePath,
+    authEnabled: parseBool(parsed.AUTH_ENABLED),
+    sessionSecret: parsed.SESSION_SECRET,
+    apiKeys,
+    gitEnabled: appEnv === 'testing' ? false : parseBool(parsed.GIT_ENABLED),
+    gitUserName: parsed.GIT_USER_NAME,
+    gitUserEmail: parsed.GIT_USER_EMAIL,
+    imageQuality: parsed.IMAGE_QUALITY,
+    maxImageWidth: parsed.MAX_IMAGE_WIDTH,
+    maxImageHeight: parsed.MAX_IMAGE_HEIGHT,
+    maxUploadBytes: parsed.MAX_UPLOAD_BYTES,
+    recipesPerPage: parsed.RECIPES_PER_PAGE,
+    searchMinLength: parsed.SEARCH_MIN_LENGTH,
+    allowedImageExtensions: new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']),
+    computerName: process.env.HOST_HOSTNAME || os.hostname(),
+  }
+}
+
+/**
+ * Builds a base-path-aware URL by prepending the configured prefix.
+ *
+ * @param targetPath - Relative or root-relative path (e.g. '/recipes')
+ * @param prefix - Optional explicit prefix (defaults to current config prefix)
+ * @returns Prefixed URL path
+ */
+export function buildAppUrl(targetPath: string, prefix?: string): string {
+  const activePrefix = prefix !== undefined ? normalizePrefix(prefix) : getConfig().prefix
+  if (targetPath.startsWith('http://') || targetPath.startsWith('https://')) {
+    return targetPath
+  }
+  const normalizedTarget = targetPath.startsWith('/') ? targetPath : `/${targetPath}`
+  if (!activePrefix) {
+    return normalizedTarget
+  }
+  if (normalizedTarget === '/') {
+    return `${activePrefix}/`
+  }
+  return `${activePrefix}${normalizedTarget}`
+}

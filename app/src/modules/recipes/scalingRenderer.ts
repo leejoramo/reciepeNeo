@@ -1,0 +1,176 @@
+/**
+ * @file Recipe Markdown renderer with selective measurement scaling.
+ * Only measurements enclosed in `*measurement*` or `**measurement**` are scaled,
+ * matching the legacy Python `RecipeMarkdownRenderer` behavior.
+ */
+
+import { renderMarkdownHtml } from '@/content/markdown'
+import { parseNumberOrFraction } from './parser'
+
+const KITCHEN_FRACTIONS: Array<[number, string]> = [
+  [0.125, '1/8'],
+  [0.25, '1/4'],
+  [0.333, '1/3'],
+  [0.375, '3/8'],
+  [0.5, '1/2'],
+  [0.625, '5/8'],
+  [0.667, '2/3'],
+  [0.75, '3/4'],
+  [0.875, '7/8'],
+]
+
+const NON_SCALABLE_UNITS = new Set([
+  'c',
+  '°c',
+  'f',
+  '°f',
+  'deg',
+  'degrees',
+  'min',
+  'mins',
+  'minute',
+  'minutes',
+  'hr',
+  'hrs',
+  'hour',
+  'hours',
+  'sec',
+  'secs',
+  'second',
+  'seconds',
+  '%',
+  'cm',
+  'mm',
+  'inch',
+  'inches',
+  'in',
+])
+
+/**
+ * Formats a scaled numeric value as a kitchen-friendly fraction or rounded decimal.
+ *
+ * @param value - Scaled positive number
+ * @returns Formatted number string (e.g. "1 1/2", "3/4", "600")
+ */
+export function formatScaledNumber(value: number): string {
+  if (!Number.isFinite(value)) {
+    return String(value)
+  }
+
+  const whole = Math.floor(value)
+  const remainder = value - whole
+
+  if (remainder < 0.02) {
+    return String(whole)
+  }
+  if (remainder > 0.98) {
+    return String(whole + 1)
+  }
+
+  for (const [fracVal, label] of KITCHEN_FRACTIONS) {
+    if (Math.abs(remainder - fracVal) < 0.03) {
+      return whole > 0 ? `${whole} ${label}` : label
+    }
+  }
+
+  return Number(value.toFixed(2)).toString()
+}
+
+/**
+ * Scales a single measurement text (e.g. "600g", "1 1/2 cups", "2-3 tbsp", "4")
+ * by `scaleFactor`. Returns null if the text is not a scalable measurement.
+ *
+ * @param rawMeasurement - Text inside `*...*` or `**...**`
+ * @param scaleFactor - Multiplier (e.g. 0.5, 2)
+ * @returns Scaled measurement text or null if not scalable
+ */
+export function scaleMeasurementText(rawMeasurement: string, scaleFactor: number): string | null {
+  const trimmed = rawMeasurement.trim()
+  if (!trimmed) {
+    return null
+  }
+
+  // Range: "2-3 cups" or "1/2 - 1 tsp"
+  const rangeMatch = trimmed.match(
+    /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)\s*([-–])\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)(\s*.*)$/,
+  )
+  if (rangeMatch) {
+    const low = parseNumberOrFraction(rangeMatch[1])
+    const high = parseNumberOrFraction(rangeMatch[3])
+    const unitPart = rangeMatch[4]
+    const normalizedUnit = unitPart.trim().toLowerCase()
+    if (low === null || high === null || (normalizedUnit && NON_SCALABLE_UNITS.has(normalizedUnit))) {
+      return null
+    }
+    const scaledLow = formatScaledNumber(low * scaleFactor)
+    const scaledHigh = formatScaledNumber(high * scaleFactor)
+    return `${scaledLow}${rangeMatch[2]}${scaledHigh}${unitPart}`
+  }
+
+  // Single amount: "600g", "1 1/2 cups", "4"
+  const singleMatch = trimmed.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)(\s*.*)$/)
+  if (!singleMatch) {
+    return null
+  }
+
+  const num = parseNumberOrFraction(singleMatch[1])
+  const unitPart = singleMatch[2]
+  const normalizedUnit = unitPart.trim().toLowerCase()
+  if (num === null) {
+    return null
+  }
+  // Distinguish "c" (cup) from temperature "°C": only block °c / °f / time / length
+  if (normalizedUnit && normalizedUnit !== 'c' && NON_SCALABLE_UNITS.has(normalizedUnit)) {
+    return null
+  }
+
+  const scaledNum = formatScaledNumber(num * scaleFactor)
+  return `${scaledNum}${unitPart}`
+}
+
+/**
+ * Escapes HTML special characters in attribute values.
+ *
+ * @param text - Raw string
+ * @returns HTML-escaped string
+ */
+function escapeAttr(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+/**
+ * Pre-processes Markdown to scale `*measurement*` and `**measurement**` tokens,
+ * then renders and sanitizes HTML via `Bun.markdown`.
+ *
+ * @param markdown - Markdown section text (ingredients, description, or instructions)
+ * @param scaleFactor - Multiplier (default 1)
+ * @returns Sanitized HTML string with `<span class="scaled-measurement">` highlights
+ */
+export function renderScaledMarkdown(markdown: string, scaleFactor: number = 1): string {
+  if (!markdown || !markdown.trim()) {
+    return ''
+  }
+
+  const safeScale = Number.isFinite(scaleFactor) && scaleFactor > 0 ? scaleFactor : 1
+
+  const transformed = markdown.replace(
+    /(\*\*|\*)([^*\n]+?)\1/g,
+    (fullMatch, delimiter: string, inner: string) => {
+      const scaled = scaleMeasurementText(inner, safeScale)
+      if (!scaled) {
+        return fullMatch
+      }
+      const isStrong = delimiter === '**'
+      const tag = isStrong ? 'strong' : 'em'
+      const isModified = safeScale !== 1
+      const cls = isModified ? 'scaled-measurement is-scaled' : 'scaled-measurement'
+      return `<span class="${cls}" data-original="${escapeAttr(inner.trim())}"><${tag}>${escapeAttr(scaled)}</${tag}></span>`
+    },
+  )
+
+  return renderMarkdownHtml(transformed)
+}

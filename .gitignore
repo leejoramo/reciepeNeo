@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+app/.env
+
+# Separate nested Git repo for RecipeMD content
+/recipes/
+
+# Compiled client bundles & caches
+app/public/js/
+app/cache/
+app/data/*.sqlite
+app/data/*.sqlite-shm
+app/data/*.sqlite-wal
+
+# Test & coverage artifacts
+coverage/
+**/test-results/
+app/tests/reports/
+*.log
+*.trace
+*.zip
+
+# Scratch & editor files
+app/scratch/
+.DS_Store
+*~

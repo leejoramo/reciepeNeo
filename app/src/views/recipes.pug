@@ -1,0 +1,47 @@
+extends /templates/layout
+include /views/partials/recipe_card
+
+block content
+  section
+    h1= title
+    p= `${totalCount} recipe${totalCount === 1 ? '' : 's'} found`
+
+    form(action=url('/recipes'), method="GET", role="search")
+      .grid
+        div
+          label(for="filter-q") Search
+          input#filter-q(type="search", name="q", value=searchQuery || '', placeholder="Title, description, or tag...")
+        div
+          label(for="filter-category") Category
+          select#filter-category(name="category")
+            option(value="") All Categories
+            each cat in categories
+              option(value=cat, selected=(activeCategory === cat.toLowerCase()))= cat
+        div
+          label &nbsp;
+          button(type="submit") Filter
+
+    if activeCategory || activeTag || searchQuery
+      p
+        a(href=url('/recipes')) Clear all filters
+
+  if recipes.length === 0
+    article
+      p No recipes matched your filter criteria.
+      a(href=url('/recipes/new'), role="button") Create a Recipe
+  else
+    .recipe-grid
+      each item in recipes
+        +recipeCard(item)
+
+  if totalPages > 1
+    nav(aria-label="Pagination")
+      ul
+        if page > 1
+          li
+            a(href=url(`/recipes?page=${page - 1}&category=${encodeURIComponent(activeCategory || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Previous
+        li
+          span= `Page ${page} of ${totalPages}`
+        if page < totalPages
+          li
+            a(href=url(`/recipes?page=${page + 1}&category=${encodeURIComponent(activeCategory || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Next

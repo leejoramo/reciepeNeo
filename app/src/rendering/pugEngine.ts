@@ -1,0 +1,93 @@
+/**
+ * @file PugJS view compiler, per-request CSP nonce generator, and Elysia `pugPlugin`.
+ * Injects `nonce`, `csrfToken`, `basePath`, `url(path)`, `user`, `hasPermission`,
+ * and Mountain Time helpers into every rendered template.
+ */
+
+import { randomBytes } from 'node:crypto'
+import path from 'node:path'
+import type { AnyElysia } from 'elysia'
+import pug from 'pug'
+import { buildAppUrl, getConfig } from '@/config'
+import type { AuthUser, Permission } from '@/guards/auth'
+import { formatMountainDate, formatMountainDateTime, formatMountainTime } from '@/utils/timeZone'
+
+const SRC_DIR = path.resolve(import.meta.dir, '..')
+const VIEWS_DIR = path.join(SRC_DIR, 'views')
+
+const compiledCache = new Map<string, pug.compileTemplate>()
+
+/**
+ * Generates a cryptographically strong Base64 CSP nonce for a single HTTP request.
+ *
+ * @returns Base64 nonce string
+ */
+export function generateCspNonce(): string {
+  return randomBytes(16).toString('base64')
+}
+
+/**
+ * Compiles and renders a Pug template located under `src/views/` (or an absolute path).
+ * Caches compiled templates outside development mode.
+ *
+ * @param templatePath - Relative view name (e.g. 'index.pug') or absolute path
+ * @param locals - Template variables
+ * @returns Rendered HTML string
+ */
+export function renderPug(templatePath: string, locals: Record<string, unknown> = {}): string {
+  const config = getConfig()
+  const resolved = path.isAbsolute(templatePath)
+    ? templatePath
+    : path.join(VIEWS_DIR, templatePath.endsWith('.pug') ? templatePath : `${templatePath}.pug`)
+
+  let templateFn = config.appEnv === 'development' ? undefined : compiledCache.get(resolved)
+  if (!templateFn) {
+    templateFn = pug.compileFile(resolved, {
+      basedir: SRC_DIR,
+      cache: config.appEnv !== 'development',
+    })
+    if (config.appEnv !== 'development') {
+      compiledCache.set(resolved, templateFn)
+    }
+  }
+
+  const basePath = config.prefix
+  const mergedLocals: Record<string, unknown> = {
+    appName: 'recipeNeo',
+    basePath,
+    url: (targetPath: string) => buildAppUrl(targetPath, basePath),
+    formatMountainDate,
+    formatMountainDateTime,
+    formatMountainTime,
+    ...locals,
+  }
+
+  return templateFn(mergedLocals)
+}
+
+/**
+ * Elysia plugin binding per-request `nonce` and `renderPug(view, data)` to the route context.
+ *
+ * @param app - Elysia instance
+ * @returns Elysia instance with Pug rendering context
+ */
+export const pugPlugin = <T extends AnyElysia>(app: T) =>
+  app.derive({ as: 'global' }, (ctx) => {
+    const nonce = generateCspNonce()
+    const csrfToken = (ctx as { csrfToken?: string }).csrfToken ?? ''
+    const user = (ctx as { user?: AuthUser | null }).user ?? null
+    const hasPermission =
+      (ctx as { hasPermission?: (p: Permission) => boolean }).hasPermission ?? (() => false)
+
+    return {
+      nonce,
+      renderPug: (view: string, data: Record<string, unknown> = {}) =>
+        renderPug(view, {
+          nonce,
+          csrfToken,
+          user,
+          hasPermission,
+          ...data,
+        }),
+    }
+  })

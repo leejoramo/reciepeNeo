@@ -1,0 +1,47 @@
+extends /templates/layout
+include /views/partials/recipe_card
+
+block content
+  section
+    h1 Welcome to recipeNeo
+    p Manage, scale, search, and version your RecipeMD collection.
+
+    form(action=url('/search'), method="GET", role="search")
+      label.sr-only(for="home-search") Search recipes
+      input#home-search(type="search", name="q", placeholder="Search recipes by title, category, or tag...")
+      button(type="submit") Search
+
+  section.stats-grid(aria-label="Collection summary")
+    article.stat-card
+      .stat-value= stats.totalRecipes
+      small Recipes
+    article.stat-card
+      .stat-value= stats.totalCategories
+      small Categories
+    article.stat-card
+      .stat-value= stats.totalTags
+      small Tags
+    article.stat-card
+      .stat-value= stats.totalImages
+      small Photos
+
+  if stats.categories.length > 0
+    section
+      h2 Categories
+      .tag-chips-container
+        each cat in stats.categories
+          a.chip(href=url(`/recipes?category=${encodeURIComponent(cat.name)}`))
+            = `${cat.name} (${cat.count})`
+
+  section
+    h2 Recently Updated Recipes
+    if recentRecipes.length === 0
+      p
+        | No recipes found yet.
+        |
+        a(href=url('/recipes/new')) Create your first recipe
+        | .
+    else
+      .recipe-grid
+        each item in recentRecipes
+          +recipeCard(item)
