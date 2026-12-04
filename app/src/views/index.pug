@@ -25,13 +25,13 @@ block content
       .stat-value= stats.totalImages
       small Photos
 
-  if stats.categories.length > 0
+  if categoryCards && categoryCards.length > 0
     section
       h2 Categories
       .tag-chips-container
-        each cat in stats.categories
-          a.chip(href=url(`/recipes?category=${encodeURIComponent(cat.name)}`))
-            = `${cat.name} (${cat.count})`
+        each cat in categoryCards
+          a.chip(href=url(`/recipes?category=${encodeURIComponent(cat.slug)}`), title=cat.description || cat.title)
+            = `${cat.title} (${cat.count})`
 
   section
     h2 Recently Updated Recipes

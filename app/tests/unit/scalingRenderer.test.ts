@@ -21,11 +21,16 @@ describe('Recipe Scaling Renderer', () => {
     expect(scaleMeasurementText('40 minutes', 2)).toBeNull()
   })
 
-  it('only scales measurements wrapped in italics/bold and strips unsafe HTML', () => {
-    const md = '- *600g* heavy cream (40% fat)\n- 200g plain text\n<script>alert(1)</script>'
+  it('only scales measurements wrapped in italics/bold, skips bare time/temp units, and strips unsafe HTML', () => {
+    const md =
+      '- *600g* heavy cream (40% fat)\n- *200ml* milk (+*4tbsp* if needed)\n- Cook about *2* minutes\n- 200g plain text\n<script>alert(1)</script>'
     const html = renderScaledMarkdown(md, 2)
 
     expect(html).toContain('1200g')
+    expect(html).toContain('400ml')
+    expect(html).toContain('8tbsp')
+    expect(html).toContain('<em>2</em> minutes')
+    expect(html).not.toContain('4</em> minutes')
     expect(html).toContain('is-scaled')
     expect(html).toContain('200g plain text')
     expect(html).not.toContain('<script>')

@@ -345,6 +345,30 @@
     margin-bottom: 1rem;
   }
 
+  .flash-banner {
+    padding: 0.75rem 1rem;
+    border-radius: 0.35rem;
+    margin-bottom: 1.25rem;
+    border-left: 4px solid var(--pico-primary);
+    background: color-mix(in srgb, var(--pico-primary) 10%, transparent);
+    font-weight: 500;
+  }
+
+  .flash-success {
+    border-left-color: light-dark(#15803d, #4ade80);
+    background: color-mix(in srgb, #16a34a 12%, transparent);
+  }
+
+  .flash-warning {
+    border-left-color: light-dark(#b45309, #fbbf24);
+    background: color-mix(in srgb, #d97706 12%, transparent);
+  }
+
+  .flash-error {
+    border-left-color: light-dark(#b91c1c, #f87171);
+    background: color-mix(in srgb, #dc2626 12%, transparent);
+  }
+
   .field-wrapper {
     margin-bottom: 1rem;
   }

@@ -7,7 +7,12 @@ import { buildAppUrl, getConfig } from '@/config'
 import { listContentImages } from '@/content/imageService'
 import { requirePermission } from '@/guards/auth'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
-import { getStoredRecipe, listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
+import {
+  getCategoryMetadata,
+  getStoredRecipe,
+  listCategories,
+  listRecipeSummaries,
+} from '@/modules/recipes/storage'
 import { formatYieldsText } from '@/modules/recipes/writer'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
@@ -26,6 +31,8 @@ export const webRecipeRoutes = new Elysia()
       const activeCategory =
         typeof ctx.query.category === 'string' ? ctx.query.category.trim().toLowerCase() : ''
       const activeTag = typeof ctx.query.tag === 'string' ? ctx.query.tag.trim().toLowerCase() : ''
+      const activeStatus =
+        typeof ctx.query.status === 'string' ? ctx.query.status.trim().toLowerCase() : ''
       const searchQuery = typeof ctx.query.q === 'string' ? ctx.query.q.trim() : ''
       const loweredQ = searchQuery.toLowerCase()
 
@@ -35,6 +42,9 @@ export const webRecipeRoutes = new Elysia()
       }
       if (activeTag) {
         filtered = filtered.filter((r) => r.tags.some((t) => t.toLowerCase() === activeTag))
+      }
+      if (activeStatus) {
+        filtered = filtered.filter((r) => r.status.toLowerCase() === activeStatus)
       }
       if (loweredQ) {
         filtered = filtered.filter(
@@ -46,6 +56,7 @@ export const webRecipeRoutes = new Elysia()
         )
       }
 
+      const categoryMeta = activeCategory ? getCategoryMetadata(activeCategory) : null
       const totalCount = filtered.length
       const totalPages = Math.max(1, Math.ceil(totalCount / config.recipesPerPage))
       const page = Math.min(totalPages, Math.max(1, Number(ctx.query.page) || 1))
@@ -55,11 +66,13 @@ export const webRecipeRoutes = new Elysia()
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('recipes.pug', {
-        title: activeCategory ? `Recipes: ${activeCategory}` : 'All Recipes',
+        title: categoryMeta ? categoryMeta.title : 'All Recipes',
+        categoryMeta,
         recipes: paged,
         categories,
         activeCategory,
         activeTag,
+        activeStatus,
         searchQuery,
         page,
         totalPages,
@@ -156,6 +169,9 @@ export const webRecipeRoutes = new Elysia()
         factor: Number((y.factor * scale).toFixed(2)),
         unit: y.unit,
       }))
+      const basePortions = stored.recipe.yields.length > 0 ? stored.recipe.yields[0].factor : 1
+      const currentPortions = Number((basePortions * scale).toFixed(2))
+      const portionsUnit = stored.recipe.yields[0]?.unit || 'portions'
 
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
@@ -166,6 +182,9 @@ export const webRecipeRoutes = new Elysia()
         scale,
         defaultScales,
         scaleButtons,
+        basePortions,
+        currentPortions,
+        portionsUnit,
         servingsDisplay: formatYieldsText(scaledYields),
         descriptionHtml: renderScaledMarkdown(stored.recipe.description, scale),
         ingredientsHtml: renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale),

@@ -88,6 +88,57 @@ export function recipeExists(recipeRef: string, recipesDir?: string): boolean {
 }
 
 /**
+ * Metadata parsed from a category's optional `_category.md` file.
+ */
+export interface CategoryMetadata {
+  slug: string
+  title: string
+  description: string
+}
+
+/**
+ * Reads optional `_category.md` inside `<recipesDir>/<category>/` for a human-friendly title and intro.
+ *
+ * @param category - Category folder slug
+ * @param recipesDir - Optional recipes root directory
+ * @returns CategoryMetadata with fallback title derived from slug
+ */
+export function getCategoryMetadata(category: string, recipesDir?: string): CategoryMetadata {
+  const baseDir = recipesDir ?? getConfig().recipesDir
+  const fallbackTitle = category
+    .split('-')
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ')
+
+  try {
+    const catFile = resolveSafeContentPath(baseDir, sanitizePathSegment(category), '_category.md')
+    if (!fs.existsSync(catFile)) {
+      return { slug: category, title: fallbackTitle, description: '' }
+    }
+    const raw = fs.readFileSync(catFile, 'utf-8')
+    let title = fallbackTitle
+    const descLines: string[] = []
+    for (const line of raw.split(/\r?\n/)) {
+      const h1 = line.match(/^#\s+(.+)$/)
+      if (h1 && title === fallbackTitle) {
+        title = h1[1].trim()
+        continue
+      }
+      if (line.trim()) {
+        descLines.push(line.trim())
+      }
+    }
+    return {
+      slug: category,
+      title,
+      description: descLines.join(' '),
+    }
+  } catch {
+    return { slug: category, title: fallbackTitle, description: '' }
+  }
+}
+
+/**
  * Lists all category directory names in `recipesDir` (excluding hidden directories like `.git`).
  *
  * @param recipesDir - Optional recipes root directory

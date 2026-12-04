@@ -82,10 +82,11 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page).toHaveURL(/\/recipes\/new/)
     await expect(page.locator('#field_ingredients_error')).toBeVisible()
 
-    // Save Draft succeeds without ingredients/instructions
+    // Save Draft succeeds without ingredients/instructions and shows flash banner
     await page.getByRole('button', { name: 'Save Draft' }).click()
     await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
     await expect(page.locator('[data-workflow-state="Draft"]')).toBeVisible()
+    await expect(page.locator('.flash-banner')).toContainText('Created "E2E Tomato Soup" (Draft).')
 
     // Edit draft: add tags, ingredients, instructions, preview, and Publish
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')

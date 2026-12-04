@@ -10,6 +10,7 @@ import type { AnyElysia } from 'elysia'
 import pug from 'pug'
 import { buildAppUrl, getConfig } from '@/config'
 import type { AuthUser, Permission } from '@/guards/auth'
+import { consumeFlash } from '@/utils/flash'
 import { formatMountainDate, formatMountainDateTime, formatMountainTime } from '@/utils/timeZone'
 
 const SRC_DIR = path.resolve(import.meta.dir, '..')
@@ -83,13 +84,19 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
 
     return {
       nonce,
-      renderPug: (view: string, data: Record<string, unknown> = {}) =>
-        renderPug(view, {
+      renderPug: (view: string, data: Record<string, unknown> = {}) => {
+        const flash = consumeFlash(
+          (ctx as { request?: Request }).request,
+          (ctx as { cookie?: Record<string, unknown> }).cookie || {},
+        )
+        return renderPug(view, {
           nonce,
           csrfToken,
           user,
           hasPermission,
+          flash,
           ...data,
-        }),
+        })
+      },
     }
   })

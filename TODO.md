@@ -17,16 +17,16 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ---
 
 ## 2. Legacy RecipeServer Parity & Refinements
-- [ ] **Render `_category.md` titles and descriptions**
-  - All 8 recipe categories (`breakfast`, `brunch`, `dessert`, `dressing`, `main-dish`, `salad`, `side-dish`, `starter`) have a `_category.md` file with a heading and intro paragraph. Load and display these on the home page category cards and when filtering `/recipes?category=...`.
-- [ ] **Bidirectional Portions ↔ Scale input sync on Recipe View**
-  - Port the live servings/portions calculator from the legacy `scaling_controls.jinja` so changing "Target Portions" automatically computes the matching `scale` multiplier (and vice versa) before submitting.
-- [ ] **Review inline measurement scaling edge cases**
-  - Verify scaling behavior across all real recipes in `recipes/` (e.g. parenthetical inline measurements like `(+*4tbsp* if needed)` and `*2* minutes` in `blueberry-pancakes.md` so non-ingredient times aren't unexpectedly scaled).
+- [x] **Render `_category.md` titles and descriptions**
+  - Loaded via `getCategoryMetadata()` in `storage.ts` and displayed on Home category links and `/recipes?category=...` intros.
+- [x] **Bidirectional Portions ↔ Scale input sync on Recipe View**
+  - Added synced `#target-portions-input` and `#custom-scale-input` in `view_recipe.pug` and `recipe-view.ts` (auto-updates without an Apply button).
+- [x] **Review inline measurement scaling edge cases**
+  - Updated `scalingRenderer.ts` so bare numbers followed by time/temperature units (e.g. `*2* minutes`) are not scaled, while inline measurements like `(+*4tbsp* if needed)` scale accurately.
 - [ ] **Decide on SVG image handling**
   - `breakfast/blueberry-pancakes.DATA/images/blueberry-pancakes.svg` exists as a legacy vector graphic. Currently `.svg` is excluded from `allowedImageExtensions` for XSS safety; decide whether to keep it excluded or serve sanitized SVGs.
-- [ ] **Flash notifications / toast feedback**
-  - Add session/cookie-backed or query-backed accessible `aria-live="polite"` flash banners after recipe create, edit, move, delete, and image upload/delete actions.
+- [x] **Flash notifications / toast feedback**
+  - Added one-shot cookie-backed accessible `aria-live="polite"` flash banners (`src/utils/flash.ts`, `layout.pug`) for recipe create, save/transition, delete, and image upload/delete.
 - [ ] **Image reordering / featured image selection**
   - Legacy featured image selection relies on alphabetical filename prefixes (`001-*.jpg`). Add a simple "Set as Featured" or reorder control in `manage_images.pug`.
 

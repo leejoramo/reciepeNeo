@@ -159,8 +159,19 @@ export function renderScaledMarkdown(markdown: string, scaleFactor: number = 1):
 
   const transformed = markdown.replace(
     /(\*\*|\*)([^*\n]+?)\1/g,
-    (fullMatch, delimiter: string, inner: string) => {
-      const scaled = scaleMeasurementText(inner, safeScale)
+    (fullMatch, delimiter: string, inner: string, offset: number) => {
+      const trimmedInner = inner.trim()
+      // If inner is a bare number (e.g. `*2*`), check if immediately followed by a non-scalable unit
+      // like `*2* minutes` or `*150* °C` so cooking times/temperatures are not scaled.
+      if (/^\d+(?:[.,]\d+)?$/.test(trimmedInner)) {
+        const trailing = markdown.slice(offset + fullMatch.length)
+        const nextWordMatch = trailing.match(/^\s*([°%]?[a-zA-Z°%]+)/)
+        if (nextWordMatch && NON_SCALABLE_UNITS.has(nextWordMatch[1].toLowerCase())) {
+          return fullMatch
+        }
+      }
+
+      const scaled = scaleMeasurementText(trimmedInner, safeScale)
       if (!scaled) {
         return fullMatch
       }
@@ -168,7 +179,7 @@ export function renderScaledMarkdown(markdown: string, scaleFactor: number = 1):
       const tag = isStrong ? 'strong' : 'em'
       const isModified = safeScale !== 1
       const cls = isModified ? 'scaled-measurement is-scaled' : 'scaled-measurement'
-      return `<span class="${cls}" data-original="${escapeAttr(inner.trim())}"><${tag}>${escapeAttr(scaled)}</${tag}></span>`
+      return `<span class="${cls}" data-original="${escapeAttr(trimmedInner)}"><${tag}>${escapeAttr(scaled)}</${tag}></span>`
     },
   )
 

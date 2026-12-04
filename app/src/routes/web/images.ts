@@ -13,6 +13,7 @@ import {
 } from '@/content/imageService'
 import { requirePermission } from '@/guards/auth'
 import { getStoredRecipe, invalidateRecipeCache } from '@/modules/recipes/storage'
+import { redirectWithFlash } from '@/utils/flash'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
 
@@ -118,6 +119,11 @@ export const webImageRoutes = new Elysia()
           [`${category}/${slug}`],
           `Upload ${count} image(s) for recipe: ${category}/${slug}`,
         )
+        return redirectWithFlash(
+          buildAppUrl(`/recipes/${category}/${slug}/images`),
+          `Uploaded ${count} photo${count === 1 ? '' : 's'}.`,
+          'success',
+        )
       }
 
       return redirect(buildAppUrl(`/recipes/${category}/${slug}/images`))
@@ -160,6 +166,13 @@ export const webImageRoutes = new Elysia()
 
       if ((request.headers.get('accept') || '').includes('application/json')) {
         return { deleted, filename }
+      }
+      if (deleted) {
+        return redirectWithFlash(
+          buildAppUrl(`/recipes/${category}/${slug}/images`),
+          `Deleted photo "${filename}".`,
+          'info',
+        )
       }
       return redirect(buildAppUrl(`/recipes/${category}/${slug}/images`))
     },

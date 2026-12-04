@@ -83,6 +83,9 @@ html(lang="en")
         ul#global-search-results.cmd-palette-list(role="listbox", aria-label="Search results")
 
     main#main-content.container
+      if flash && flash.text
+        .flash-banner(class=`flash-${flash.type || 'info'}`, role="status", aria-live="polite")
+          span= flash.text
       block content
 
     footer.site-footer.container

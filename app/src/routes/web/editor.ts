@@ -3,7 +3,7 @@
  * Powered by `src/modules/recipes/schema.json`, `workflow.md`, `htmlBuilder`, and `schema-builder`.
  */
 
-import { Elysia, redirect } from 'elysia'
+import { Elysia } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
 import { processAndSaveImage } from '@/content/imageService'
@@ -27,6 +27,7 @@ import {
   resolveWorkflowAction,
 } from '@/schemaEngine/workflowEngine'
 import { validateSubmission } from '@/shared/schema-builder'
+import { redirectWithFlash } from '@/utils/flash'
 import { slugify } from '@/utils/pathSafety'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
@@ -259,7 +260,11 @@ export const webEditorRoutes = new Elysia()
       const saved = await saveRecipe(categorySlug, recipeSlug, rawMd, { isNew: true })
       await saveUploadedImages(body.images, saved.category, saved.slug)
 
-      return redirect(buildAppUrl(`/recipes/${saved.id}`))
+      return redirectWithFlash(
+        buildAppUrl(`/recipes/${saved.id}`),
+        `Created "${saved.recipe.title}" (${transition.nextState}).`,
+        'success',
+      )
     },
     { beforeHandle: requirePermission('recipes:write') },
   )
@@ -404,7 +409,11 @@ export const webEditorRoutes = new Elysia()
         if (!isReadonlyState) {
           await saveUploadedImages(body.images, updated.category, updated.slug)
         }
-        return redirect(buildAppUrl(`/recipes/${updated.id}`))
+        return redirectWithFlash(
+          buildAppUrl(`/recipes/${updated.id}`),
+          `Saved "${updated.recipe.title}" (${transition.nextState}).`,
+          'success',
+        )
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to save recipe'
         ctx.set.status = 409
@@ -429,7 +438,11 @@ export const webEditorRoutes = new Elysia()
       const category = decodeURIComponent(params.category)
       const slug = decodeURIComponent(params.slug)
       await deleteRecipe(`${category}/${slug}`)
-      return redirect(buildAppUrl('/recipes'))
+      return redirectWithFlash(
+        buildAppUrl('/recipes'),
+        `Deleted recipe "${category}/${slug}".`,
+        'info',
+      )
     },
     { beforeHandle: requirePermission('recipes:delete') },
   )

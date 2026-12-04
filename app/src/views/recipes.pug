@@ -4,7 +4,10 @@ include /views/partials/recipe_card
 block content
   section
     h1= title
-    p= `${totalCount} recipe${totalCount === 1 ? '' : 's'} found`
+    if categoryMeta && categoryMeta.description
+      p= categoryMeta.description
+    p
+      small= `${totalCount} recipe${totalCount === 1 ? '' : 's'} found`
 
     form(action=url('/recipes'), method="GET", role="search")
       .grid
@@ -18,10 +21,16 @@ block content
             each cat in categories
               option(value=cat, selected=(activeCategory === cat.toLowerCase()))= cat
         div
+          label(for="filter-status") Status
+          select#filter-status(name="status")
+            option(value="") All Statuses
+            each st in ['Published', 'Draft', 'Archived']
+              option(value=st.toLowerCase(), selected=(activeStatus === st.toLowerCase()))= st
+        div
           label &nbsp;
           button(type="submit") Filter
 
-    if activeCategory || activeTag || searchQuery
+    if activeCategory || activeTag || activeStatus || searchQuery
       p
         a(href=url('/recipes')) Clear all filters
 
@@ -39,9 +48,9 @@ block content
       ul
         if page > 1
           li
-            a(href=url(`/recipes?page=${page - 1}&category=${encodeURIComponent(activeCategory || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Previous
+            a(href=url(`/recipes?page=${page - 1}&category=${encodeURIComponent(activeCategory || '')}&status=${encodeURIComponent(activeStatus || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Previous
         li
           span= `Page ${page} of ${totalPages}`
         if page < totalPages
           li
-            a(href=url(`/recipes?page=${page + 1}&category=${encodeURIComponent(activeCategory || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Next
+            a(href=url(`/recipes?page=${page + 1}&category=${encodeURIComponent(activeCategory || '')}&status=${encodeURIComponent(activeStatus || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Next

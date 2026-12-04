@@ -5,7 +5,7 @@
 import { Elysia } from 'elysia'
 import { requirePermission } from '@/guards/auth'
 import { computeCollectionStats } from '@/modules/recipes/analytics'
-import { listRecipeSummaries } from '@/modules/recipes/storage'
+import { getCategoryMetadata, listRecipeSummaries } from '@/modules/recipes/storage'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
 
@@ -22,12 +22,18 @@ export const webMainRoutes = new Elysia()
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .slice(0, 6)
 
+      const categoryCards = stats.categories.map((c) => ({
+        ...getCategoryMetadata(c.name),
+        count: c.count,
+      }))
+
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('index.pug', {
         title: 'Home',
         recentRecipes: recent,
         stats,
+        categoryCards,
       })
     },
     { beforeHandle: requirePermission('recipes:read') },

@@ -32,8 +32,28 @@ block content
             aria-current=(scale === mult ? 'true' : false)
           )= `${mult}×`
         form.scaling-custom-form(action=url(`/recipes/${stored.id}`), method="GET")
-          label.sr-only(for="custom-scale-input") Custom scale multiplier
-          input#custom-scale-input(type="number", name="scale", step="0.25", min="0.25", max="50", value=scale, data-current-scale=scale, aria-label="Custom scale")
+          label(for="custom-scale-input") Scale:
+          input#custom-scale-input(
+            type="number",
+            name="scale",
+            step="0.25",
+            min="0.25",
+            max="50",
+            value=scale,
+            data-current-scale=scale,
+            data-base-portions=basePortions || 1,
+            aria-label="Custom scale multiplier"
+          )
+          label(for="target-portions-input")= `${portionsUnit || 'Portions'}:`
+          input#target-portions-input(
+            type="number",
+            step="1",
+            min="0.5",
+            max="500",
+            value=currentPortions || scale,
+            data-base-portions=basePortions || 1,
+            aria-label=`Target ${portionsUnit || 'portions'}`
+          )
 
       .tag-chips-container.no-print
         a.chip(href=url(`/recipes/${stored.id}/edit`)) Edit Recipe
