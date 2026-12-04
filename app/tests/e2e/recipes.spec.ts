@@ -30,6 +30,14 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page).toHaveURL(/scale=2/)
     await expect(page.locator('#recipe-ingredients')).toContainText('1200g')
 
+    // Bidirectional Portions -> Scale sync (6 base portions -> 18 portions = 3x)
+    const portionsInput = page.locator('#target-portions-input')
+    await expect(portionsInput).toHaveValue('12')
+    await portionsInput.fill('18')
+    await portionsInput.press('Tab')
+    await expect(page).toHaveURL(/scale=3/)
+    await expect(page.locator('#recipe-ingredients')).toContainText('1800g')
+
     // Automated WCAG 2.1 AA check on Recipe View
     const viewAxe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])

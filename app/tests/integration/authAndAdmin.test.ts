@@ -1,0 +1,238 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createUser, grantRole, listRbacOverview } from '@/auth/rbacService'
+import { closeDatabase } from '@/database/sqlite'
+import { generateCsrfToken } from '@/guards/csrf'
+import { invalidateRecipeCache } from '@/modules/recipes/storage'
+import { createApp } from '@/server'
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipeneo-auth-int-'))
+const prevEnv = { ...process.env }
+
+let app: ReturnType<typeof createApp>
+
+beforeAll(async () => {
+  process.env.APP_ENV = 'testing'
+  process.env.RECIPES_DIR = tmpDir
+  process.env.SQLITE_DB_PATH = ':memory:'
+  process.env.GIT_ENABLED = 'false'
+  process.env.AUTH_ENABLED = 'true'
+  process.env.APP_PREFIX = ''
+  invalidateRecipeCache()
+  app = createApp()
+
+  const admin = await createUser({
+    username: 'superadmin',
+    email: 'super@example.com',
+    displayName: 'Super Admin',
+    password: 'AdminPassword123!',
+  })
+  grantRole('user', admin.id, 'Super User', '/')
+})
+
+afterAll(() => {
+  closeDatabase()
+  fs.rmSync(tmpDir, { recursive: true, force: true })
+  for (const key of ['APP_ENV', 'RECIPES_DIR', 'SQLITE_DB_PATH', 'GIT_ENABLED', 'AUTH_ENABLED', 'APP_PREFIX']) {
+    if (prevEnv[key] === undefined) {
+      delete process.env[key]
+    } else {
+      process.env[key] = prevEnv[key]
+    }
+  }
+})
+
+/**
+ * Helper: extracts `rs_session=<token>` from a Response's Set-Cookie header(s).
+ */
+function extractSessionToken(res: Response): string {
+  const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || '']
+  for (const c of cookies) {
+    const match = c.match(/rs_session=([^;]+)/)
+    if (match && match[1]) {
+      return match[1]
+    }
+  }
+  return ''
+}
+
+describe('Integration: /login, /logout & /admin/users RBAC CRUD', () => {
+  it('rejects bad credentials with 401 and blocks open redirects on ?next=', async () => {
+    const guestSeed = 'guest-seed-login-test'
+    const csrf = generateCsrfToken(guestSeed)
+
+    // Bad password -> 401
+    const badRes = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': `guestCsrfToken=${guestSeed}`,
+        },
+        body: new URLSearchParams({
+          identifier: 'superadmin',
+          password: 'WrongPassword!',
+          next: '/recipes',
+          _csrf: csrf,
+        }),
+      }),
+    )
+    expect(badRes.status).toBe(401)
+    expect(await badRes.text()).toContain('Invalid username/email or password.')
+
+    // Valid login with malicious open-redirect `//evil.com` -> falls back safely to `/`
+    const goodRes = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': `guestCsrfToken=${guestSeed}`,
+        },
+        body: new URLSearchParams({
+          identifier: 'superadmin',
+          password: 'AdminPassword123!',
+          next: '//evil.com/phish',
+          _csrf: csrf,
+        }),
+      }),
+    )
+    expect(goodRes.status).toBe(302)
+    expect(goodRes.headers.get('location')).toBe('/')
+    const sessionToken = extractSessionToken(goodRes)
+    expect(sessionToken.length).toBeGreaterThan(20)
+  })
+
+  it('supports full /admin/users, /admin/groups, /admin/grants, revoke, and /logout lifecycle', async () => {
+    // Sign in as superadmin
+    const guestSeed = 'guest-seed-admin-crud'
+    const loginRes = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': `guestCsrfToken=${guestSeed}`,
+        },
+        body: new URLSearchParams({
+          identifier: 'super@example.com',
+          password: 'AdminPassword123!',
+          next: '/admin/users',
+          _csrf: generateCsrfToken(guestSeed),
+        }),
+      }),
+    )
+    expect(loginRes.status).toBe(302)
+    expect(loginRes.headers.get('location')).toBe('/admin/users')
+
+    const sessionToken = extractSessionToken(loginRes)
+    const sessionCsrf = generateCsrfToken(sessionToken)
+    const authHeaders = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Cookie': `rs_session=${sessionToken}`,
+    }
+
+    // 1. Create a new user via POST /admin/users
+    const createUserRes = await app.handle(
+      new Request('http://localhost/admin/users', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({
+          username: 'baker',
+          email: 'baker@example.com',
+          displayName: 'Head Baker',
+          password: 'BakerPassword123!',
+          _csrf: sessionCsrf,
+        }),
+      }),
+    )
+    expect(createUserRes.status).toBe(302)
+
+    // 2. Create a group via POST /admin/groups
+    const createGroupRes = await app.handle(
+      new Request('http://localhost/admin/groups', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({
+          name: 'PastryTeam',
+          description: 'Dessert editors',
+          _csrf: sessionCsrf,
+        }),
+      }),
+    )
+    expect(createGroupRes.status).toBe(302)
+
+    const overview1 = listRbacOverview()
+    const baker = overview1.users.find((u) => u.username === 'baker')
+    const group = overview1.groups.find((g) => g.name === 'PastryTeam')
+    expect(baker).toBeDefined()
+    expect(group).toBeDefined()
+
+    // 3. Add baker to PastryTeam
+    const addMemberRes = await app.handle(
+      new Request('http://localhost/admin/groups/members', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({
+          userId: String(baker!.id),
+          groupId: String(group!.id),
+          _csrf: sessionCsrf,
+        }),
+      }),
+    )
+    expect(addMemberRes.status).toBe(302)
+
+    // 4. Grant PastryTeam Editor role on /recipes/dessert
+    const grantRes = await app.handle(
+      new Request('http://localhost/admin/grants', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({
+          principalType: 'group',
+          principalId: String(group!.id),
+          roleName: 'Editor',
+          scopePath: '/recipes/dessert',
+          _csrf: sessionCsrf,
+        }),
+      }),
+    )
+    expect(grantRes.status).toBe(302)
+
+    const overview2 = listRbacOverview()
+    const createdGrant = overview2.grants.find(
+      (g) => g.principal_type === 'group' && g.principal_name === 'PastryTeam' && g.scope_path === '/recipes/dessert',
+    )
+    expect(createdGrant).toBeDefined()
+
+    // 5. Revoke grant
+    const revokeRes = await app.handle(
+      new Request(`http://localhost/admin/grants/${createdGrant!.id}/revoke`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({ _csrf: sessionCsrf }),
+      }),
+    )
+    expect(revokeRes.status).toBe(302)
+    expect(listRbacOverview().grants.some((g) => g.id === createdGrant!.id)).toBe(false)
+
+    // 6. Logout invalidates session
+    const logoutRes = await app.handle(
+      new Request('http://localhost/logout', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({ _csrf: sessionCsrf }),
+      }),
+    )
+    expect(logoutRes.status).toBe(302)
+    expect(logoutRes.headers.get('location')).toBe('/login')
+
+    // Subsequent request with old session cookie is rejected/redirected
+    const afterLogout = await app.handle(
+      new Request('http://localhost/admin/users', {
+        headers: { Cookie: `rs_session=${sessionToken}` },
+      }),
+    )
+    expect(afterLogout.status).toBe(302)
+    expect(afterLogout.headers.get('location')).toContain('/login')
+  })
+})

@@ -42,6 +42,7 @@ Vanilla custard.
   )
 
   process.env.APP_ENV = 'testing'
+  process.env.AUTH_ENABLED = 'false'
   process.env.RECIPES_DIR = tmpDir
   process.env.SQLITE_DB_PATH = ':memory:'
   process.env.GIT_ENABLED = 'false'
@@ -54,7 +55,15 @@ Vanilla custard.
 afterAll(() => {
   closeDatabase()
   fs.rmSync(tmpDir, { recursive: true, force: true })
-  for (const key of ['APP_ENV', 'RECIPES_DIR', 'SQLITE_DB_PATH', 'GIT_ENABLED', 'API_KEYS', 'APP_PREFIX']) {
+  for (const key of [
+    'APP_ENV',
+    'AUTH_ENABLED',
+    'RECIPES_DIR',
+    'SQLITE_DB_PATH',
+    'GIT_ENABLED',
+    'API_KEYS',
+    'APP_PREFIX',
+  ]) {
     if (prevEnv[key] === undefined) {
       delete process.env[key]
     } else {
