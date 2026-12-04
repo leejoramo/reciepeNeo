@@ -6,6 +6,7 @@ mixin recipeCard(item)
           src=url(`/recipes/${item.id}/image`),
           alt=`Photo of ${item.title}`,
           height="120",
+          style=(item.coverFocalPoint ? `object-position: ${item.coverFocalPoint}` : undefined),
           loading="lazy"
         )
     h3

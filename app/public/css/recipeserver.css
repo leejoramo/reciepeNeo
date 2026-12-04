@@ -932,7 +932,20 @@
     aspect-ratio: 4 / 3;
     object-fit: cover;
     display: block;
-    cursor: zoom-in;
+    cursor: crosshair;
+  }
+
+  .image-gallery-focal-dot {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    border: 2px solid #ffffff;
+    background: color-mix(in srgb, var(--rs-accent) 75%, transparent);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: left 0.1s ease, top 0.1s ease;
   }
 
   .image-gallery-badge {
@@ -946,6 +959,7 @@
     letter-spacing: 0.02em;
     background: #0b5384;
     color: #fff;
+    pointer-events: none;
   }
 
   .image-gallery-badge.is-new {

@@ -11,6 +11,7 @@
 interface InitialImageData {
   filename: string
   title: string
+  focalPoint?: string
   sizeBytes?: number
   url: string
 }
@@ -20,6 +21,7 @@ interface ExistingGalleryItem {
   kind: 'existing'
   filename: string
   title: string
+  focalPoint: string
   sizeBytes: number
   url: string
   deleted: boolean
@@ -31,6 +33,8 @@ interface NewGalleryItem {
   file: File
   filename: string
   title: string
+  focalPoint: string
+  autoDetectedFocal: boolean
   sizeBytes: number
   url: string
 }
@@ -64,6 +68,97 @@ function formatKb(bytes: number): string {
     return ''
   }
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+/**
+ * Parses `"X% Y%"` into numeric percentages `[x, y]`, defaulting to `[50, 50]`.
+ */
+function parseFocalCoords(focal: string): [number, number] {
+  const m = focal.match(/^(\d+(?:\.\d+)?)%?\s+(\d+(?:\.\d+)?)%?$/)
+  if (!m) {
+    return [50, 50]
+  }
+  return [
+    Math.round(Math.max(0, Math.min(100, Number(m[1])))),
+    Math.round(Math.max(0, Math.min(100, Number(m[2])))),
+  ]
+}
+
+/**
+ * Content-aware smart focal-point detector using a downscaled 64x64 offscreen canvas.
+ * Combines luminance edge energy, color saturation, and warm skin/food tone weighting
+ * (biased gently toward the upper-center third) to keep faces and key subjects framed.
+ */
+function detectSmartFocalPoint(img: HTMLImageElement): string {
+  if (!img.naturalWidth || !img.naturalHeight) {
+    return '50% 50%'
+  }
+  const size = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) {
+    return '50% 50%'
+  }
+
+  try {
+    ctx.drawImage(img, 0, 0, size, size)
+    const { data } = ctx.getImageData(0, 0, size, size)
+    const lum = new Float32Array(size * size)
+    for (let i = 0; i < size * size; i++) {
+      const idx = i * 4
+      lum[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+    }
+
+    let sumX = 0
+    let sumY = 0
+    let totalW = 0
+
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        const p = y * size + x
+        const idx = p * 4
+        const r = data[idx]
+        const g = data[idx + 1]
+        const b = data[idx + 2]
+
+        // Sobel-style edge magnitude
+        const gx = Math.abs(lum[p + 1] - lum[p - 1])
+        const gy = Math.abs(lum[p + size] - lum[p - size])
+        const edge = (gx + gy) / 255
+
+        // Saturation
+        const maxC = Math.max(r, g, b)
+        const minC = Math.min(r, g, b)
+        const sat = maxC > 0 ? (maxC - minC) / maxC : 0
+
+        // Warm skin/food tone heuristic
+        const isWarmTone = r > 95 && g > 40 && b > 20 && r > g && r > b && r - minC > 15
+        const warmBoost = isWarmTone ? 0.65 : 0
+
+        // Gentle rule-of-thirds / upper-center prior
+        const nx = x / (size - 1)
+        const ny = y / (size - 1)
+        const distFromUpperCenter = Math.hypot(nx - 0.5, ny - 0.42)
+        const centerPrior = Math.max(0.15, 1 - distFromUpperCenter)
+
+        const weight = (edge * 1.4 + sat * 0.8 + warmBoost + 0.05) * centerPrior
+        sumX += nx * weight
+        sumY += ny * weight
+        totalW += weight
+      }
+    }
+
+    if (totalW <= 0) {
+      return '50% 50%'
+    }
+    const fx = Math.round(Math.max(10, Math.min(90, (sumX / totalW) * 100)))
+    const fy = Math.round(Math.max(10, Math.min(90, (sumY / totalW) * 100)))
+    return `${fx}% ${fy}%`
+  } catch {
+    return '50% 50%'
+  }
 }
 
 /**
@@ -105,6 +200,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
     kind: 'existing',
     filename: img.filename,
     title: img.title || humanizeFilename(img.filename),
+    focalPoint: img.focalPoint || '50% 50%',
     sizeBytes: img.sizeBytes || 0,
     url: img.url,
     deleted: false,
@@ -126,6 +222,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           kind: 'existing',
           filename: item.filename,
           title: item.title,
+          focalPoint: item.focalPoint,
           deleted: item.deleted,
         })
       } else {
@@ -134,6 +231,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           kind: 'new',
           uploadIndex,
           title: item.title,
+          focalPoint: item.focalPoint,
         })
         uploadIndex += 1
       }
@@ -183,7 +281,7 @@ function mountImageGalleryEditor(root: HTMLElement): void {
         card.draggable = true
       }
 
-      // Thumbnail wrapper + badges
+      // Thumbnail wrapper + focal crosshair + badges
       const thumbWrap = document.createElement('div')
       thumbWrap.className = 'image-gallery-thumb-wrap'
 
@@ -191,17 +289,57 @@ function mountImageGalleryEditor(root: HTMLElement): void {
       img.src = item.url
       img.alt = item.title || item.filename
       img.className = 'image-gallery-thumb'
-      img.addEventListener('click', () => {
-        if (lightbox && lightboxImg) {
-          lightboxImg.src = item.url
-          lightboxImg.alt = item.title || item.filename
-          if (lightboxCaption) {
-            lightboxCaption.textContent = item.title || item.filename
+      img.style.objectPosition = item.focalPoint || '50% 50%'
+
+      const focalDot = document.createElement('span')
+      focalDot.className = 'image-gallery-focal-dot'
+      focalDot.setAttribute('aria-hidden', 'true')
+      const [initFx, initFy] = parseFocalCoords(item.focalPoint || '50% 50%')
+      focalDot.style.left = `${initFx}%`
+      focalDot.style.top = `${initFy}%`
+
+      // Auto-detect smart focal point when a newly uploaded image finishes loading
+      if (item.kind === 'new' && !item.autoDetectedFocal) {
+        img.addEventListener('load', () => {
+          if (item.autoDetectedFocal) {
+            return
           }
-          lightbox.showModal()
-        }
-      })
+          item.autoDetectedFocal = true
+          const smart = detectSmartFocalPoint(img)
+          item.focalPoint = smart
+          img.style.objectPosition = smart
+          const [sx, sy] = parseFocalCoords(smart)
+          focalDot.style.left = `${sx}%`
+          focalDot.style.top = `${sy}%`
+          syncFormState()
+        })
+      }
+
+      if (!isReadonly && !isDeleted) {
+        img.title = 'Click anywhere on the photo to set the crop focal point'
+        img.addEventListener('click', (e) => {
+          const rect = img.getBoundingClientRect()
+          if (rect.width <= 0 || rect.height <= 0) {
+            return
+          }
+          const x = Math.round(Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)))
+          const y = Math.round(Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)))
+          const nextFocal = `${x}% ${y}%`
+          item.focalPoint = nextFocal
+          if (item.kind === 'new') {
+            item.autoDetectedFocal = true
+          }
+          img.style.objectPosition = nextFocal
+          focalDot.style.left = `${x}%`
+          focalDot.style.top = `${y}%`
+          syncFormState()
+        })
+      }
+
       thumbWrap.appendChild(img)
+      if (!isDeleted) {
+        thumbWrap.appendChild(focalDot)
+      }
 
       if (coverBadge && item.uid === firstActiveUid) {
         const badge = document.createElement('span')
@@ -300,6 +438,24 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           actions.appendChild(downBtn)
         }
 
+        const zoomBtn = document.createElement('button')
+        zoomBtn.type = 'button'
+        zoomBtn.className = 'image-gallery-icon-btn'
+        zoomBtn.title = 'Preview full photo'
+        zoomBtn.setAttribute('aria-label', `Preview ${item.title || item.filename}`)
+        zoomBtn.textContent = 'View'
+        zoomBtn.addEventListener('click', () => {
+          if (lightbox && lightboxImg) {
+            lightboxImg.src = item.url
+            lightboxImg.alt = item.title || item.filename
+            if (lightboxCaption) {
+              lightboxCaption.textContent = item.title || item.filename
+            }
+            lightbox.showModal()
+          }
+        })
+        actions.appendChild(zoomBtn)
+
         const delBtn = document.createElement('button')
         delBtn.type = 'button'
         delBtn.className = isDeleted ? 'image-gallery-icon-btn' : 'image-gallery-icon-btn is-danger'
@@ -380,6 +536,8 @@ function mountImageGalleryEditor(root: HTMLElement): void {
         file,
         filename: file.name,
         title: humanizeFilename(file.name),
+        focalPoint: '50% 50%',
+        autoDetectedFocal: false,
         sizeBytes: file.size,
         url: URL.createObjectURL(file),
       })

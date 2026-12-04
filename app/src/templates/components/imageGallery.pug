@@ -16,6 +16,7 @@ mixin imageGallery(images, options)
             img(
               src=img.url,
               alt=(img.title || img.filename),
+              style=(img.focalPoint ? `object-position: ${img.focalPoint}` : undefined),
               loading=(idx === 0 ? 'eager' : 'lazy'),
               data-action="open-lightbox",
               data-full-src=img.url,

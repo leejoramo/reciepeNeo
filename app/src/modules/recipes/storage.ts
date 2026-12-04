@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getConfig } from '@/config'
 import { gitCommitPaths } from '@/content/gitOperations'
+import { reconcileContentImages } from '@/content/imageGallery'
 import { getContentBundleDir, listContentImages } from '@/content/imageService'
 import { resolveSafeContentPath, sanitizePathSegment, slugify } from '@/utils/pathSafety'
 import { parseRecipeMarkdown } from './parser'
@@ -198,6 +199,10 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
         const parsed = parseRecipeMarkdown(raw)
         const stats = fs.statSync(mdPath)
         const images = listContentImages(baseDir, category, slug)
+        const reconciledCover =
+          images.length > 0
+            ? reconcileContentImages(parsed.images, images, (f) => f).images[0]
+            : undefined
         const ingredientCount = parsed.ingredients.reduce((sum, g) => sum + g.ingredients.length, 0)
 
         summaries.push({
@@ -212,6 +217,7 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
           ingredientCount,
           hasImages: images.length > 0,
           imageCount: images.length,
+          ...(reconciledCover?.focalPoint ? { coverFocalPoint: reconciledCover.focalPoint } : {}),
           updatedAt: stats.mtime.toISOString(),
         })
       } catch {

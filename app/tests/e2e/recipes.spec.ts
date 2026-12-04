@@ -200,6 +200,8 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
     await galleryCards.nth(0).locator('.image-gallery-title-input').fill('Fresh Tomatoes')
     await galleryCards.nth(1).locator('.image-gallery-title-input').fill('Steaming Bowl')
+    // Click near upper-left of Steaming Bowl thumbnail to set a custom focal point
+    await galleryCards.nth(1).locator('.image-gallery-thumb').click({ position: { x: 25, y: 20 } })
     await galleryCards.nth(1).getByRole('button', { name: /Move Steaming Bowl earlier/i }).click()
     await expect(galleryCards.nth(0).locator('.image-gallery-title-input')).toHaveValue('Steaming Bowl')
 
@@ -221,13 +223,14 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await page.locator('[data-action="close-lightbox"]').click()
     await expect(page.locator('#image-lightbox-dialog')).toBeHidden()
 
-    // Verify raw Markdown has synchronized ## Images section in the reordered sequence
+    // Verify raw Markdown has synchronized ## Images section with custom focal point
     const mdRes = await page.request.get('/recipes/soups/e2e-tomato-soup.md')
     expect(mdRes.status()).toBe(200)
     const mdText = await mdRes.text()
-    expect(mdText).toContain(
-      '## Images\n\n1. ![Steaming Bowl](finished-soup.png)\n2. ![Fresh Tomatoes](prep-bowl.png)',
+    expect(mdText).toMatch(
+      /## Images\n\n1\. !\[Steaming Bowl\]\(finished-soup\.png "focal:\d+% \d+%"\)\n2\. !\[Fresh Tomatoes\]\(prep-bowl\.png/,
     )
+    await expect(viewCards.nth(0).locator('img')).toHaveAttribute('style', /object-position:\s*\d+% \d+%/)
 
     // Verify *4* and *1 cup* serialized with asterisks so 2x scaling produces 8 ripe tomatoes and 2 cup broth,
     // while _gently_ stays italicized and unscaled!

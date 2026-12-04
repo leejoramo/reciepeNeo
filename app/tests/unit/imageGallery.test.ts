@@ -5,6 +5,7 @@ import path from 'node:path'
 import {
   applyImageGalleryFormUpdate,
   humanizeImageFilename,
+  normalizeFocalPoint,
   parseImageManifest,
   parseImagesMarkdownSection,
   reconcileContentImages,
@@ -47,18 +48,28 @@ describe('Shared Image Gallery Primitive', () => {
     expect(sanitizeMarkdownAlt('Golden [crust]\nwith sugar')).toBe('Golden (crust) with sugar')
   })
 
-  it('parses and serializes ## Images Markdown losslessly', () => {
-    const md = `1. ![Golden caramelized crust](creme-brulee.jpg)
+  it('parses and serializes ## Images Markdown (including focal points) losslessly', () => {
+    expect(normalizeFocalPoint('focal:52% 28%')).toBe('52% 28%')
+    expect(normalizeFocalPoint('120 -5')).toBe('100% 0%')
+    expect(normalizeFocalPoint('invalid')).toBeUndefined()
+
+    const md = `1. ![Golden caramelized crust](creme-brulee.jpg "focal:52% 28%")
 2. ![Plated with berries](berries.png)`
 
     const parsed = parseImagesMarkdownSection(md)
     expect(parsed).toEqual([
-      { filename: 'creme-brulee.jpg', title: 'Golden caramelized crust' },
+      { filename: 'creme-brulee.jpg', title: 'Golden caramelized crust', focalPoint: '52% 28%' },
       { filename: 'berries.png', title: 'Plated with berries' },
     ])
 
     const serialized = serializeImagesMarkdownSection(parsed)
     expect(serialized).toBe(md)
+    // Default 50% 50% is omitted for clean Markdown
+    expect(
+      serializeImagesMarkdownSection([
+        { filename: 'center.jpg', title: 'Center', focalPoint: '50% 50%' },
+      ]),
+    ).toBe('1. ![Center](center.jpg)')
     expect(serializeImagesMarkdownSection([])).toBe('')
   })
 

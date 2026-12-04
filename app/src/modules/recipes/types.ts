@@ -47,6 +47,7 @@ export interface RecipeSummary {
   ingredientCount: number
   hasImages: boolean
   imageCount: number
+  coverFocalPoint?: string
   updatedAt: string
 }
 

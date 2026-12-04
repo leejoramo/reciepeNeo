@@ -25,6 +25,8 @@ import {
 export interface ImageEntry {
   filename: string
   title: string
+  /** Optional CSS object-position focal point (e.g. `"52% 28%"`). */
+  focalPoint?: string
 }
 
 /**
@@ -53,12 +55,14 @@ export type ImageManifestItem =
       kind: 'existing'
       filename: string
       title: string
+      focalPoint?: string
       deleted?: boolean
     }
   | {
       kind: 'new'
       uploadIndex: number
       title: string
+      focalPoint?: string
     }
 
 /**
@@ -91,8 +95,33 @@ export function sanitizeMarkdownAlt(text: string): string {
 }
 
 /**
+ * Validates and normalizes a focal point string (e.g. `"52% 28%"` or `"focal:52% 28%"`).
+ * Clamps coordinates to `0..100` integer percentages.
+ *
+ * @param raw - Raw focal point string
+ * @returns Normalized `"X% Y%"` string or undefined if invalid
+ */
+export function normalizeFocalPoint(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return undefined
+  }
+  const cleaned = raw.trim().replace(/^focal:/i, '').trim()
+  const match = cleaned.match(/^(-?\d+(?:\.\d+)?)%?\s+(-?\d+(?:\.\d+)?)%?$/)
+  if (!match) {
+    return undefined
+  }
+  const x = Math.round(Math.max(0, Math.min(100, Number(match[1]))))
+  const y = Math.round(Math.max(0, Math.min(100, Number(match[2]))))
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return undefined
+  }
+  return `${x}% ${y}%`
+}
+
+/**
  * Parses the body of a `## Images` Markdown section into an ordered list of `ImageEntry` items.
- * Supports ordered (`1. ![Title](file.jpg)`) and unordered (`- ![Title](file.jpg)`) lists.
+ * Supports ordered (`1. ![Title](file.jpg)`) and unordered (`- ![Title](file.jpg)`) lists,
+ * plus optional `"focal:X% Y%"` title attributes.
  *
  * @param markdown - Raw body of the `## Images` section
  * @returns Ordered, deduplicated array of ImageEntry items
@@ -111,13 +140,14 @@ export function parseImagesMarkdownSection(markdown: string): ImageEntry[] {
     if (!trimmed) {
       continue
     }
-    // Match optional list marker (`1.` / `-` / `*`), then `![alt](target)` (with optional "title")
-    const match = trimmed.match(/^(?:(?:\d+[.)]|[-*+])\s+)?!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/)
+    // Match optional list marker (`1.` / `-` / `*`), then `![alt](target "optional title")`
+    const match = trimmed.match(/^(?:(?:\d+[.)]|[-*+])\s+)?!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/)
     if (!match) {
       continue
     }
     const rawAlt = match[1].trim()
     const rawTarget = match[2].trim().replace(/^\.\//, '')
+    const rawTitleAttr = match[3]?.trim()
     let decodedFilename = rawTarget
     try {
       decodedFilename = decodeURIComponent(rawTarget)
@@ -129,9 +159,11 @@ export function parseImagesMarkdownSection(markdown: string): ImageEntry[] {
       continue
     }
     seen.add(filename)
+    const focalPoint = normalizeFocalPoint(rawTitleAttr)
     entries.push({
       filename,
       title: rawAlt || humanizeImageFilename(filename),
+      ...(focalPoint ? { focalPoint } : {}),
     })
   }
 
@@ -154,7 +186,9 @@ export function serializeImagesMarkdownSection(images: ImageEntry[]): string {
     .map((img, idx) => {
       const safeTitle = sanitizeMarkdownAlt(img.title) || humanizeImageFilename(img.filename)
       const encodedTarget = encodeURIComponent(img.filename).replace(/%20/g, '%20')
-      return `${idx + 1}. ![${safeTitle}](${encodedTarget})`
+      const focal = normalizeFocalPoint(img.focalPoint)
+      const focalSuffix = focal && focal !== '50% 50%' ? ` "focal:${focal}"` : ''
+      return `${idx + 1}. ![${safeTitle}](${encodedTarget}${focalSuffix})`
     })
     .join('\n')
 }
@@ -194,6 +228,7 @@ export function reconcileContentImages(
     images.push({
       filename: disk.filename,
       title: entry.title || humanizeImageFilename(disk.filename),
+      ...(entry.focalPoint ? { focalPoint: entry.focalPoint } : {}),
       sizeBytes: disk.sizeBytes,
       mimeType: disk.mimeType,
       url: buildUrl(disk.filename),
@@ -250,11 +285,13 @@ export function parseImageManifest(raw: unknown): ImageManifestItem[] | null {
     }
     const obj = item as Record<string, unknown>
     const title = typeof obj.title === 'string' ? obj.title : ''
+    const focalPoint = normalizeFocalPoint(obj.focalPoint)
     if (obj.kind === 'existing' && typeof obj.filename === 'string' && obj.filename.trim()) {
       items.push({
         kind: 'existing',
         filename: path.basename(obj.filename.trim()),
         title,
+        ...(focalPoint ? { focalPoint } : {}),
         deleted: obj.deleted === true,
       })
     } else if (
@@ -267,6 +304,7 @@ export function parseImageManifest(raw: unknown): ImageManifestItem[] | null {
         kind: 'new',
         uploadIndex: obj.uploadIndex,
         title,
+        ...(focalPoint ? { focalPoint } : {}),
       })
     }
   }
@@ -309,7 +347,11 @@ export async function applyImageGalleryFormUpdate(options: {
     // Non-JS fallback: keep reconciled existing order + append any newly uploaded files
     const diskImages = listContentImages(baseDir, category, slug)
     const { images } = reconcileContentImages(existingParsed, diskImages, (f) => f)
-    return images.map((img) => ({ filename: img.filename, title: img.title }))
+    return images.map((img) => ({
+      filename: img.filename,
+      title: img.title,
+      ...(img.focalPoint ? { focalPoint: img.focalPoint } : {}),
+    }))
   }
 
   // Delete any existing images marked for removal
@@ -337,6 +379,7 @@ export async function applyImageGalleryFormUpdate(options: {
       finalEntries.push({
         filename: item.filename,
         title: sanitizeMarkdownAlt(item.title) || humanizeImageFilename(item.filename),
+        ...(item.focalPoint ? { focalPoint: item.focalPoint } : {}),
       })
     } else if (item.kind === 'new') {
       const savedName = savedFilenames[item.uploadIndex]
@@ -347,6 +390,7 @@ export async function applyImageGalleryFormUpdate(options: {
       finalEntries.push({
         filename: savedName,
         title: sanitizeMarkdownAlt(item.title) || humanizeImageFilename(savedName),
+        ...(item.focalPoint ? { focalPoint: item.focalPoint } : {}),
       })
     }
   }
