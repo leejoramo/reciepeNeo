@@ -85,6 +85,33 @@ export async function cleanupGitState(repoDir?: string): Promise<void> {
 }
 
 /**
+ * Git author override derived from an authenticated user or environment defaults.
+ */
+export interface GitAuthorInfo {
+  authorName?: string
+  authorEmail?: string
+}
+
+/**
+ * Resolves Git commit author metadata from an authenticated user.
+ * When `user` is anonymous or absent (e.g. `AUTH_ENABLED=false`), returns an empty object
+ * so `gitCommitPaths` falls back to `GIT_USER_NAME` / `GIT_USER_EMAIL` from `.env`.
+ *
+ * @param user - Optional authenticated user object
+ * @returns GitAuthorInfo override
+ */
+export function resolveGitAuthor(
+  user?: { id?: number; username?: string; displayName?: string; email?: string | null } | null,
+): GitAuthorInfo {
+  if (!user || !user.id || user.id <= 0 || !user.username) {
+    return {}
+  }
+  const authorName = (user.displayName || user.username).trim()
+  const authorEmail = (user.email || `${user.username}@localhost`).trim()
+  return { authorName, authorEmail }
+}
+
+/**
  * Stages one or more paths (files or directories) and commits changes to the content Git repo.
  *
  * @param relativePaths - Paths relative to `repoDir` to stage

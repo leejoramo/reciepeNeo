@@ -267,7 +267,13 @@ export async function saveRecipe(
   category: string,
   slug: string,
   rawContent: string,
-  options: { recipesDir?: string; commitMessage?: string; isNew?: boolean } = {},
+  options: {
+    recipesDir?: string
+    commitMessage?: string
+    isNew?: boolean
+    authorName?: string
+    authorEmail?: string
+  } = {},
 ): Promise<StoredRecipe> {
   const baseDir = options.recipesDir ?? getConfig().recipesDir
   const safeCategory = sanitizePathSegment(slugify(category))
@@ -284,6 +290,8 @@ export async function saveRecipe(
   const action = options.isNew ? 'Add' : 'Update'
   await gitCommitPaths([relBundle], options.commitMessage || `${action} recipe: ${id}`, {
     repoDir: baseDir,
+    authorName: options.authorName,
+    authorEmail: options.authorEmail,
   })
 
   const loaded = getStoredRecipe(id, baseDir)
@@ -311,6 +319,7 @@ export async function moveAndSaveRecipe(
   newSlug: string,
   rawContent: string,
   recipesDir?: string,
+  author?: { authorName?: string; authorEmail?: string },
 ): Promise<StoredRecipe> {
   const baseDir = recipesDir ?? getConfig().recipesDir
   const oldParsed = parseRecipeId(oldRef)
@@ -319,7 +328,11 @@ export async function moveAndSaveRecipe(
   const newId = `${safeNewCategory}/${safeNewSlug}`
 
   if (oldParsed.id === newId) {
-    return saveRecipe(safeNewCategory, safeNewSlug, rawContent, { recipesDir: baseDir })
+    return saveRecipe(safeNewCategory, safeNewSlug, rawContent, {
+      recipesDir: baseDir,
+      authorName: author?.authorName,
+      authorEmail: author?.authorEmail,
+    })
   }
 
   const oldBundleDir = getContentBundleDir(baseDir, oldParsed.category, oldParsed.slug)
@@ -348,7 +361,11 @@ export async function moveAndSaveRecipe(
   await gitCommitPaths(
     [path.relative(baseDir, oldBundleDir), path.relative(baseDir, newBundleDir)],
     `Move recipe: ${oldParsed.id} -> ${newId}`,
-    { repoDir: baseDir },
+    {
+      repoDir: baseDir,
+      authorName: author?.authorName,
+      authorEmail: author?.authorEmail,
+    },
   )
 
   const loaded = getStoredRecipe(newId, baseDir)
@@ -366,7 +383,11 @@ export async function moveAndSaveRecipe(
  * @param recipesDir - Optional recipes root directory
  * @returns True if deleted, false if not found
  */
-export async function deleteRecipe(recipeRef: string, recipesDir?: string): Promise<boolean> {
+export async function deleteRecipe(
+  recipeRef: string,
+  recipesDir?: string,
+  author?: { authorName?: string; authorEmail?: string },
+): Promise<boolean> {
   const baseDir = recipesDir ?? getConfig().recipesDir
   const parsed = parseRecipeId(recipeRef)
   const bundleDir = getContentBundleDir(baseDir, parsed.category, parsed.slug)
@@ -378,6 +399,10 @@ export async function deleteRecipe(recipeRef: string, recipesDir?: string): Prom
   fs.rmSync(bundleDir, { recursive: true, force: true })
 
   invalidateRecipeCache()
-  await gitCommitPaths([relBundle], `Delete recipe: ${parsed.id}`, { repoDir: baseDir })
+  await gitCommitPaths([relBundle], `Delete recipe: ${parsed.id}`, {
+    repoDir: baseDir,
+    authorName: author?.authorName,
+    authorEmail: author?.authorEmail,
+  })
   return true
 }

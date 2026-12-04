@@ -5,7 +5,7 @@
 
 import { Elysia } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
-import { gitCommitPaths } from '@/content/gitOperations'
+import { gitCommitPaths, resolveGitAuthor } from '@/content/gitOperations'
 import { applyImageGalleryFormUpdate, reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
 import { type AuthUser, getEffectiveRolesForItem, requirePermission } from '@/guards/auth'
@@ -246,11 +246,16 @@ export const webEditorRoutes = new Elysia()
         images: finalImages,
       })
 
-      const saved = await saveRecipe(categorySlug, recipeSlug, rawMd, { isNew: true })
+      const gitAuthor = resolveGitAuthor(user)
+      const saved = await saveRecipe(categorySlug, recipeSlug, rawMd, {
+        isNew: true,
+        ...gitAuthor,
+      })
       if (finalImages.length > 0) {
         await gitCommitPaths(
           [`${saved.category}/${saved.slug}`],
           `Sync ${finalImages.length} image(s) for recipe: ${saved.id}`,
+          gitAuthor,
         )
       }
 
@@ -404,7 +409,15 @@ export const webEditorRoutes = new Elysia()
           instructions: String(values.instructions),
           images: stored.recipe.images,
         })
-        let updated = await moveAndSaveRecipe(oldId, newCategorySlug, newRecipeSlug, initialMd)
+        const gitAuthor = resolveGitAuthor(user)
+        let updated = await moveAndSaveRecipe(
+          oldId,
+          newCategorySlug,
+          newRecipeSlug,
+          initialMd,
+          undefined,
+          gitAuthor,
+        )
 
         if (!isReadonlyState) {
           const finalImages = await applyImageGalleryFormUpdate({
@@ -428,11 +441,15 @@ export const webEditorRoutes = new Elysia()
             images: finalImages,
           })
           if (syncedMd !== initialMd) {
-            updated = await saveRecipe(updated.category, updated.slug, syncedMd, { isNew: false })
+            updated = await saveRecipe(updated.category, updated.slug, syncedMd, {
+              isNew: false,
+              ...gitAuthor,
+            })
           }
           await gitCommitPaths(
             [`${updated.category}/${updated.slug}`],
             `Update recipe and photos: ${updated.id}`,
+            gitAuthor,
           )
         }
         return redirectWithFlash(
@@ -460,10 +477,11 @@ export const webEditorRoutes = new Elysia()
   )
   .post(
     '/recipes/:category/:slug/delete',
-    async ({ params }) => {
-      const category = decodeURIComponent(params.category)
-      const slug = decodeURIComponent(params.slug)
-      await deleteRecipe(`${category}/${slug}`)
+    async (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      const category = decodeURIComponent(ctx.params.category)
+      const slug = decodeURIComponent(ctx.params.slug)
+      await deleteRecipe(`${category}/${slug}`, undefined, resolveGitAuthor(user))
       return redirectWithFlash(
         buildAppUrl('/recipes'),
         `Deleted recipe "${category}/${slug}".`,

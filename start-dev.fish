@@ -7,8 +7,8 @@ podman rm -f recipeneo-dev 2>/dev/null
 # 2. Capture the repository root directory
 set -l repo_path (pwd)
 
-# 3. Optional local .env file
-set -l env_file_opt ""
+# 3. Optional local .env file (empty Fish list expands to 0 args when absent)
+set -l env_file_opt
 if test -f "$repo_path/app/.env"
     set env_file_opt "--env-file=$repo_path/app/.env"
 end

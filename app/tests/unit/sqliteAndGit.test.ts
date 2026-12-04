@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { gitCommitPaths, runGit } from '@/content/gitOperations'
+import { gitCommitPaths, resolveGitAuthor, runGit } from '@/content/gitOperations'
 import { runMigrations } from '@/database/migrations'
 import { closeDatabase, getDatabase } from '@/database/sqlite'
 import { getSystemSetting, setSystemSetting } from '@/database/systemSettings'
@@ -54,6 +54,22 @@ describe('SQLite Migrations & Git Operations', () => {
 
       const logRes = await runGit(tmpRepo, ['log', '-1', '--pretty=%s'])
       expect(logRes.stdout).toBe('Add hello recipe')
+
+      // Custom author resolution for authenticated vs anonymous users
+      expect(resolveGitAuthor(null)).toEqual({})
+      expect(resolveGitAuthor({ id: 0, username: 'dev' })).toEqual({})
+      expect(
+        resolveGitAuthor({
+          id: 5,
+          username: 'lee',
+          displayName: 'Lee A Joramo',
+          email: 'lee@joramo.com',
+        }),
+      ).toEqual({ authorName: 'Lee A Joramo', authorEmail: 'lee@joramo.com' })
+      expect(resolveGitAuthor({ id: 7, username: 'chef' })).toEqual({
+        authorName: 'chef',
+        authorEmail: 'chef@localhost',
+      })
     } finally {
       process.env.GIT_ENABLED = prevGit
       process.env.APP_ENV = prevEnv

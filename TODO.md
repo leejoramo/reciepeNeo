@@ -7,8 +7,8 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ## 1. Repository & Dev Environment Hygiene
 - [x] **Create initial Git commit in `recipeNeo/`**
   - Commit the scaffolded `app/`, `Containerfile.dev`, `start-dev.fish`, `nginx/recipeNeo.conf.example`, and `README.md` (`recipes/` remains its own nested Git repo and is already gitignored).
-- [ ] **Build and verify the standalone Podman dev container on the host**
-  - Run `podman build -f Containerfile.dev -t recipeneo:dev .` and `./start-dev.fish` to confirm Playwright Chromium, `git`, and port `5003` work cleanly inside `recipeneo-dev`.
+- [x] **Build and verify the standalone Podman dev container on the host**
+  - Verified running inside `recipeneo:dev` (Bun 1.4.5, `git`, `America/Denver`, Playwright Chromium, port `5003`) and fixed empty-list `env_file_opt` handling in `start-dev.fish`.
 - [x] **Optionally prune legacy test artifacts from `recipes/`**
   - Pruned legacy root test files (`test.md`, `recipe_rm_rf.md`, `junk/`, etc.) during the Named Page-Bundle migration.
 - [x] **Consolidate legacy dual image folders in `recipes/`**
@@ -23,12 +23,16 @@ A living checklist of remaining migration parity items, security/auth work, UI p
   - Added synced `#target-portions-input` and `#custom-scale-input` in `view_recipe.pug` and `recipe-view.ts` (auto-updates without an Apply button).
 - [x] **Review inline measurement scaling edge cases**
   - Updated `scalingRenderer.ts` so bare numbers followed by time/temperature units (e.g. `*2* minutes`) are not scaled, while inline measurements like `(+*4tbsp* if needed)` scale accurately.
-- [ ] **Decide on SVG image handling**
-  - `breakfast/blueberry-pancakes.DATA/images/blueberry-pancakes.svg` exists as a legacy vector graphic. Currently `.svg` is excluded from `allowedImageExtensions` for XSS safety; decide whether to keep it excluded or serve sanitized SVGs.
+- [x] **Decide on SVG image handling**
+  - Decided to keep `.svg` permanently excluded from `allowedImageExtensions` for XSS safety (zero `.svg` files remain in `recipes/`; raster formats cover all photos).
+- [x] **Attribute automated `recipes/` Git commits to authenticated users**
+  - Added `resolveGitAuthor(user)` in `src/content/gitOperations.ts` (falling back to `GIT_USER_NAME` / `GIT_USER_EMAIL` from `.env` when `AUTH_ENABLED=false`).
 - [x] **Flash notifications / toast feedback**
   - Added one-shot cookie-backed accessible `aria-live="polite"` flash banners (`src/utils/flash.ts`, `layout.pug`) for recipe create, save/transition, delete, and image upload/delete.
-- [ ] **Image reordering / featured image selection**
-  - Legacy featured image selection relies on alphabetical filename prefixes (`001-*.jpg`). Add a simple "Set as Featured" or reorder control in `manage_images.pug`.
+- [x] **Image reordering, captions, and featured cover selection**
+  - Replaced the separate `manage_images.pug` page with the reusable schema-driven `image-gallery` Pug widget (`src/templates/fields/imageGallery.pug`) and `+imageGallery` display mixin (`src/templates/components/imageGallery.pug`), synced atomically with each document's `## Images` Markdown section (photo `#1` is automatically the cover image; includes `rs_tools sync-recipe-images`).
+- [x] **Schema-driven Tiptap WYSIWYG Markdown editor**
+  - Added multi-instance `widget: "tiptap"` (`src/client/tiptap-editor.ts`, `src/templates/fields/tiptapEditor.pug`) with `DualItalic` (`_italics_` vs `*scalable amounts*` via `Mod+Shift+M`), canonical toolbar ordering, and zero raw Markdown exposure.
 
 ---
 
@@ -52,7 +56,7 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 - [ ] **Visual design pass on Blades CSS theme**
   - Refine typography, spacing, recipe card proportions, and mobile header ergonomics; add an explicit accessible Light / Dark / System theme toggle persisted in `localStorage`.
 - [ ] **Expand `@axe-core/playwright` WCAG 2.1 AA test coverage**
-  - Add automated accessibility scans for `/recipes/new`, `/recipes/:cat/:slug/edit`, `/recipes/:cat/:slug/images`, and open `<dialog>` states (mobile nav drawer, `Ctrl+K` command palette, photo lightbox) in both light and dark modes.
+  - Add automated accessibility scans for open `<dialog>` states (mobile nav drawer, `Ctrl+K` command palette, photo lightbox) and dark mode across all views.
 - [ ] **Print stylesheet polish**
   - Test print/PDF output of `view_recipe.pug` to ensure clean page breaks, readable scaled measurements, and hidden interactive controls.
 
