@@ -4,6 +4,7 @@
 
 import { buildClientUrl, getCsrfToken } from './core'
 
+/** Typed wrapper around `fetch` responses returned by `ApiClient`. */
 export interface ApiResponse<T = unknown> {
   ok: boolean
   status: number
@@ -79,4 +80,5 @@ export class ApiClient {
   }
 }
 
+/** Shared singleton browser `ApiClient` instance with automatic CSRF and `APP_PREFIX` handling. */
 export const apiClient = new ApiClient()

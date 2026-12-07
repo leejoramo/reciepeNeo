@@ -96,6 +96,7 @@ export function createApp() {
     .use(prefixedApp)
 }
 
+/** Default Elysia application instance started when `src/server.ts` is executed directly. */
 export const mainApp = createApp()
 
 if (import.meta.main) {

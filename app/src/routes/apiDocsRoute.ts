@@ -20,6 +20,7 @@ export interface ApiDocEntry {
   filename: string
 }
 
+/** Declarative endpoint registry rendered on the interactive `/api/docs` page. */
 export const API_DOCS_REGISTRY: ApiDocEntry[] = [
   {
     id: 'recipes',

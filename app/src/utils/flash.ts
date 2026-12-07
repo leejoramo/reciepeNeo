@@ -6,6 +6,7 @@
 import { getConfig } from '@/config'
 import { readCookieValue } from '@/guards/csrf'
 
+/** One-shot flash notification message persisted in an HTTP-only cookie across a redirect. */
 export interface FlashMessage {
   type: 'success' | 'info' | 'warning' | 'error'
   text: string

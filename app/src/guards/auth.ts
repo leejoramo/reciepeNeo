@@ -12,6 +12,7 @@ import { getUserBySessionToken, resolveScopedAccess } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
 import { hasValidApiKey, readCookieValue } from './csrf'
 
+/** HTTP-only session cookie name used when `AUTH_ENABLED=true`. */
 export const SESSION_COOKIE_NAME = 'rs_session'
 
 /**
@@ -32,6 +33,7 @@ export type Permission =
   | 'admin:users'
   | 'api:docs'
 
+/** Complete list of all granular permission keys supported by the RBAC engine. */
 export const ALL_PERMISSIONS: readonly Permission[] = [
   'content:read',
   'content:create',

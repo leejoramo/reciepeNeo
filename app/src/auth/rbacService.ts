@@ -8,6 +8,9 @@ import type { Database } from 'bun:sqlite'
 import { createHash, randomBytes } from 'node:crypto'
 import { getDatabase } from '@/database/sqlite'
 
+/**
+ * SQLite user account record.
+ */
 export interface UserRecord {
   id: number
   username: string
@@ -17,18 +20,27 @@ export interface UserRecord {
   created_at: string
 }
 
+/**
+ * SQLite RBAC group record.
+ */
 export interface GroupRecord {
   id: number
   name: string
   description: string
 }
 
+/**
+ * SQLite Plone-Lite role record (e.g. `Reader`, `Writer`, `Editor`, `Publisher`, `Super User`).
+ */
 export interface RoleRecord {
   id: number
   name: string
   description: string
 }
 
+/**
+ * Path-scoped role assignment granting a role to a user or group on a URL prefix.
+ */
 export interface RoleGrantRecord {
   id: number
   principal_type: 'user' | 'group'
@@ -316,6 +328,12 @@ export function resolveScopedAccess(
 
 /**
  * Grants a role to a user or group on a `scope_path` (idempotent).
+ *
+ * @param principalType - `'user'` or `'group'`
+ * @param principalId - Target user or group ID
+ * @param roleName - Role name to grant
+ * @param scopePath - URL prefix scope (defaults to `'/'`)
+ * @param db - Optional SQLite Database instance
  */
 export function grantRole(
   principalType: 'user' | 'group',
@@ -338,6 +356,9 @@ export function grantRole(
 
 /**
  * Revokes a role grant by ID.
+ *
+ * @param grantId - Role grant primary key ID
+ * @param db - Optional SQLite Database instance
  */
 export function revokeRoleGrant(grantId: number, db: Database = getDatabase()): void {
   db.query('DELETE FROM role_grants WHERE id = ?').run(grantId)
@@ -345,6 +366,11 @@ export function revokeRoleGrant(grantId: number, db: Database = getDatabase()): 
 
 /**
  * Creates a group (idempotent) and returns it.
+ *
+ * @param name - Unique group name
+ * @param description - Optional human-readable group description
+ * @param db - Optional SQLite Database instance
+ * @returns Created or existing GroupRecord
  */
 export function createGroup(
   name: string,
@@ -364,6 +390,10 @@ export function createGroup(
 
 /**
  * Adds a user to a group (idempotent).
+ *
+ * @param userId - User ID
+ * @param groupId - Group ID
+ * @param db - Optional SQLite Database instance
  */
 export function addUserToGroup(
   userId: number,
@@ -375,6 +405,9 @@ export function addUserToGroup(
 
 /**
  * Lists all users, groups, roles, and scoped grants for the Admin RBAC UI.
+ *
+ * @param db - Optional SQLite Database instance
+ * @returns Overview object with users, groups, roles, and resolved grants
  */
 export function listRbacOverview(db: Database = getDatabase()): {
   users: UserRecord[]

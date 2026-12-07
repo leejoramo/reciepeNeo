@@ -20,6 +20,7 @@ import {
   type StoredRecipe,
 } from '@/modules/recipes/storage'
 import { formatYieldsText, serializeRecipeFromForm } from '@/modules/recipes/writer'
+import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import { getContentType } from '@/schemaEngine/registry'
 import {
@@ -125,6 +126,25 @@ function renderRecipeEditorView(
   })
 }
 
+/**
+ * Converts a `StoredRecipe` into the flat field-value record expected by the recipes schema.
+ *
+ * @param stored - Stored recipe loaded from disk/index
+ * @returns Record matching `src/modules/recipes/schema.json` field keys
+ */
+function recipeToFormValues(stored: StoredRecipe): Record<string, unknown> {
+  return {
+    title: stored.recipe.title,
+    category: stored.category,
+    servings: formatYieldsText(stored.recipe.yields),
+    defaultScales: stored.recipe.defaultScales.join(', '),
+    tags: stored.recipe.tags.join(', '),
+    description: stored.recipe.description,
+    ingredients: stored.recipe.rawIngredientsMarkdown,
+    instructions: stored.recipe.instructions,
+  }
+}
+
 // Effective roles computed via getEffectiveRolesForItem(user, author, isNew)
 
 /**
@@ -143,16 +163,7 @@ export const webEditorRoutes = new Elysia()
         mode: 'create',
         currentState: contentType.workflow.initialState,
         userRoles: getEffectiveRolesForItem(user, null, true),
-        values: {
-          title: '',
-          category: '',
-          servings: '',
-          defaultScales: '',
-          tags: '',
-          description: '',
-          ingredients: '',
-          instructions: '',
-        },
+        values: createEmptySchemaValues(contentType.definition),
       })
     },
     { beforeHandle: requirePermission('recipes:write') },
@@ -177,16 +188,9 @@ export const webEditorRoutes = new Elysia()
       const newCategory = String(body.newCategory ?? '').trim()
       const chosenCategory = newCategory || String(body.category ?? '').trim()
 
-      const values: Record<string, unknown> = {
-        title: String(body.title ?? ''),
+      const values = extractSchemaFormValues(contentType.definition, body, {
         category: chosenCategory,
-        servings: String(body.servings ?? ''),
-        defaultScales: String(body.defaultScales ?? ''),
-        tags: String(body.tags ?? ''),
-        description: String(body.description ?? ''),
-        ingredients: String(body.ingredients ?? ''),
-        instructions: String(body.instructions ?? ''),
-      }
+      })
 
       const validation = validateSubmission(contentType.definition, values, {
         currentState: transition.nextState,
@@ -296,16 +300,7 @@ export const webEditorRoutes = new Elysia()
         stored,
         currentState,
         userRoles: getEffectiveRolesForItem(user, stored.recipe.author, false),
-        values: {
-          title: stored.recipe.title,
-          category: stored.category,
-          servings: formatYieldsText(stored.recipe.yields),
-          defaultScales: stored.recipe.defaultScales.join(', '),
-          tags: stored.recipe.tags.join(', '),
-          description: stored.recipe.description,
-          ingredients: stored.recipe.rawIngredientsMarkdown,
-          instructions: stored.recipe.instructions,
-        },
+        values: recipeToFormValues(stored),
       })
     },
     { beforeHandle: requirePermission('recipes:write') },
@@ -349,27 +344,11 @@ export const webEditorRoutes = new Elysia()
         ? stored.category
         : newCategory || String(body.category ?? stored.category).trim()
 
-      const values: Record<string, unknown> = isReadonlyState
-        ? {
-            title: stored.recipe.title,
-            category: stored.category,
-            servings: formatYieldsText(stored.recipe.yields),
-            defaultScales: stored.recipe.defaultScales.join(', '),
-            tags: stored.recipe.tags.join(', '),
-            description: stored.recipe.description,
-            ingredients: stored.recipe.rawIngredientsMarkdown,
-            instructions: stored.recipe.instructions,
-          }
-        : {
-            title: String(body.title ?? ''),
+      const values = isReadonlyState
+        ? recipeToFormValues(stored)
+        : extractSchemaFormValues(contentType.definition, body, {
             category: chosenCategory,
-            servings: String(body.servings ?? ''),
-            defaultScales: String(body.defaultScales ?? ''),
-            tags: String(body.tags ?? ''),
-            description: String(body.description ?? ''),
-            ingredients: String(body.ingredients ?? ''),
-            instructions: String(body.instructions ?? ''),
-          }
+          })
 
       const validation = validateSubmission(contentType.definition, values, {
         currentState: transition.nextState,

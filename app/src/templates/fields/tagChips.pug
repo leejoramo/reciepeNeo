@@ -1,21 +1,29 @@
 extends wrap_field
 
 block widget
-  #tag-chips-list.tag-chips-container(role="group", aria-label=`Selected ${label.toLowerCase()}`)
-  if !readonly
-    input#tag-chip-input(
-      type="text",
-      list=`${id}_datalist`,
-      placeholder=placeholder || 'Type a tag and press Enter or comma...',
-      aria-describedby=describedBy
+  .tag-chips-editor(data-tag-chips-editor="true", data-readonly=readonly ? 'true' : 'false')
+    .tag-chips-container(
+      id=(name === 'tags' ? 'tag-chips-list' : `${id}_list`),
+      data-tag-chips-list="true",
+      role="group",
+      aria-label=`Selected ${label.toLowerCase()}`
     )
-    datalist(id=`${id}_datalist`)
-      each opt in options || []
-        option(value=opt)
-  input(
-    type="hidden",
-    id=id,
-    name=name,
-    value=(value !== undefined && value !== null ? String(value) : ''),
-    data-tag-hidden="true"
-  )
+    if !readonly
+      input(
+        id=(name === 'tags' ? 'tag-chip-input' : `${id}_input`),
+        data-tag-chips-input="true",
+        type="text",
+        list=`${id}_datalist`,
+        placeholder=placeholder || 'Type a tag and press Enter or comma...',
+        aria-describedby=describedBy
+      )
+      datalist(id=`${id}_datalist`)
+        each opt in options || []
+          option(value=opt)
+    input(
+      type="hidden",
+      id=id,
+      name=name,
+      value=(value !== undefined && value !== null ? String(value) : ''),
+      data-tag-hidden="true"
+    )

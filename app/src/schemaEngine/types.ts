@@ -5,10 +5,13 @@
 
 export type BackendType = 'markdown' | 'sqlite'
 
+/** Declares where a schema field is persisted in Markdown or SQLite storage. */
 export type StorageRole = 'title' | 'category' | 'frontmatter' | 'section' | 'attachment' | 'column'
 
+/** Primitive or collection value type for a schema field. */
 export type FieldDataType = 'string' | 'number' | 'boolean' | 'string[]' | 'file'
 
+/** Registered Pug widget template key for rendering a schema field. */
 export type WidgetType =
   | 'text'
   | 'number'
@@ -63,6 +66,7 @@ export interface FieldDefinition {
   helpText?: string
   rows?: number
   options?: string[]
+  defaultValue?: unknown
   validation?: FieldValidation
   visibleIf?: StateRoleCondition
   readonlyIf?: StateRoleCondition

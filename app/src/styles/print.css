@@ -1,0 +1,45 @@
+/* Clean print stylesheet */
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    background: #fff;
+    color: #000;
+    font-size: 11pt;
+  }
+
+  .site-header,
+  .site-footer,
+  .no-print,
+  .scaling-widget,
+  .flash-banner,
+  dialog {
+    display: none !important;
+  }
+
+  .recipe-layout {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 1.5rem;
+  }
+
+  .scaled-measurement.is-scaled {
+    background: transparent;
+    padding: 0;
+    border-bottom: 1pt solid #000;
+  }
+
+  .photo-card-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+  }
+
+  .photo-card,
+  section {
+    break-inside: avoid;
+  }
+}
+

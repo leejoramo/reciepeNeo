@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { parseRecipeStatus } from '@/modules/recipes/parser'
 import { evaluateFieldAccess } from '@/schemaEngine/fieldAccess'
+import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import { getContentType, listContentTypes } from '@/schemaEngine/registry'
 import {
@@ -121,9 +122,38 @@ describe('Schema Engine, workflow.md & Unified Zod Builder', () => {
     })
     expect(scripts).toEqual([
       '/static/js/scale-presets-editor.js',
+      '/static/js/tag-chips-editor.js',
       '/static/js/tiptap-editor.js',
       '/static/js/image-gallery-editor.js',
       '/static/js/client-validation.js',
     ])
+  })
+
+  it('creates empty values and extracts schema-driven form values from request bodies', () => {
+    const { definition } = getContentType('recipes')
+
+    const empty = createEmptySchemaValues(definition, { category: 'dinner' })
+    expect(empty.title).toBe('')
+    expect(empty.category).toBe('dinner')
+    expect(empty.images).toBeUndefined()
+
+    const extracted = extractSchemaFormValues(
+      definition,
+      {
+        title: 'Sourdough Boule',
+        category: 'breads',
+        tags: 'sourdough, baking',
+        ingredients: '- *500g* flour',
+        instructions: 'Bake.',
+        extraIgnoredField: 'should-not-appear',
+      },
+      { category: 'artisan-breads' },
+    )
+    expect(extracted.title).toBe('Sourdough Boule')
+    expect(extracted.category).toBe('artisan-breads')
+    expect(extracted.tags).toBe('sourdough, baking')
+    expect(extracted.servings).toBe('')
+    expect(extracted.images).toBeUndefined()
+    expect('extraIgnoredField' in extracted).toBe(false)
   })
 })

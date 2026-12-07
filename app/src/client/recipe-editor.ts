@@ -1,9 +1,11 @@
 /**
- * @file Accessible Light DOM widgets for the Recipe Editor:
- * - Tag-chip input with datalist autocomplete
+ * @file Accessible Light DOM helpers specific to the Recipe Editor:
  * - Debounced `/api/check-recipe-path` collision warning
  * - Accessible `role="tablist"` live Markdown preview via `/api/parse`
- * - Drag-and-drop multi-image uploader with thumbnail previews
+ * - Delete confirmation guard
+ *
+ * Reusable field widgets (`tag-chips`, `scale-presets`, `tiptap`, `image-gallery`)
+ * are self-registered via `WIDGET_SCRIPT_MAP` in `src/schemaEngine/htmlBuilder.ts`.
  */
 
 import { apiClient } from './apiClient'
@@ -22,77 +24,7 @@ function initRecipeEditor(): void {
     existingTags: [],
   })
 
-  // 1. Tag-chip widget
-  const chipList = document.getElementById('tag-chips-list')
-  const chipInput = document.getElementById('tag-chip-input') as HTMLInputElement | null
-  const hiddenTags = document.getElementById('field_tags') as HTMLInputElement | null
-
-  const tags: string[] = (hiddenTags?.value || '')
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean)
-
-  const syncTags = () => {
-    if (hiddenTags) {
-      hiddenTags.value = tags.join(', ')
-    }
-    if (!chipList) {
-      return
-    }
-    chipList.innerHTML = ''
-    tags.forEach((tag, idx) => {
-      const span = document.createElement('span')
-      span.className = 'chip is-removable'
-
-      const labelSpan = document.createElement('span')
-      labelSpan.className = 'chip-label'
-      labelSpan.textContent = `#${tag}`
-      span.appendChild(labelSpan)
-
-      const removeBtn = document.createElement('button')
-      removeBtn.type = 'button'
-      removeBtn.className = 'chip-remove'
-      removeBtn.setAttribute('aria-label', `Remove tag ${tag}`)
-      removeBtn.textContent = '×'
-      removeBtn.addEventListener('click', () => {
-        tags.splice(idx, 1)
-        syncTags()
-      })
-
-      span.appendChild(removeBtn)
-      chipList.appendChild(span)
-    })
-  }
-
-  const addTagFromInput = () => {
-    if (!chipInput) {
-      return
-    }
-    const incoming = chipInput.value
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean)
-    for (const item of incoming) {
-      if (!tags.some((existing) => existing.toLowerCase() === item.toLowerCase())) {
-        tags.push(item)
-      }
-    }
-    chipInput.value = ''
-    syncTags()
-  }
-
-  if (chipInput) {
-    chipInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ',') {
-        event.preventDefault()
-        addTagFromInput()
-      }
-    })
-    chipInput.addEventListener('blur', addTagFromInput)
-  }
-  syncTags()
-
-  // 2. Debounced path collision checker
+  // 1. Debounced path collision checker
   const titleInput = document.getElementById('field_title') as HTMLInputElement | null
   const catSelect = document.getElementById('field_category') as HTMLSelectElement | null
   const newCatInput = document.getElementById('field_category_new') as HTMLInputElement | null

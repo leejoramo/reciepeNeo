@@ -34,6 +34,7 @@ const WIDGET_TEMPLATE_MAP: Record<WidgetType, string> = {
 }
 
 const WIDGET_SCRIPT_MAP: Partial<Record<WidgetType, string>> = {
+  'tag-chips': '/static/js/tag-chips-editor.js',
   'tiptap': '/static/js/tiptap-editor.js',
   'image-dropzone': '/static/js/image-gallery-editor.js',
   'image-gallery': '/static/js/image-gallery-editor.js',

@@ -4,11 +4,13 @@
 
 import type { ImageEntry } from '@/content/imageGallery'
 
+/** Parsed numeric quantity and optional unit (e.g. `600g`, `6 portions`). */
 export interface Amount {
   factor: number
   unit?: string | null
 }
 
+/** Single parsed recipe ingredient line. */
 export interface Ingredient {
   name: string
   amount?: Amount | null
@@ -16,11 +18,13 @@ export interface Ingredient {
   rawLine?: string
 }
 
+/** Named or default group of ingredients under `## Ingredients`. */
 export interface IngredientGroup {
   title?: string | null
   ingredients: Ingredient[]
 }
 
+/** Complete parsed RecipeMD document model. */
 export interface Recipe {
   title: string
   status: string
@@ -35,6 +39,7 @@ export interface Recipe {
   images: ImageEntry[]
 }
 
+/** Lightweight index summary of a stored recipe for list/search cards. */
 export interface RecipeSummary {
   id: string
   category: string
@@ -51,11 +56,13 @@ export interface RecipeSummary {
   updatedAt: string
 }
 
+/** Individual validation error or warning issue for a recipe document. */
 export interface RecipeValidationIssue {
   level: 'error' | 'warning'
   message: string
 }
 
+/** Aggregated RecipeMD compliance audit result for one recipe. */
 export interface RecipeValidationResult {
   valid: boolean
   id?: string
@@ -64,6 +71,7 @@ export interface RecipeValidationResult {
   warnings: string[]
 }
 
+/** Collection-wide recipe, category, tag, and photo statistics. */
 export interface RecipeCollectionStats {
   totalRecipes: number
   totalCategories: number

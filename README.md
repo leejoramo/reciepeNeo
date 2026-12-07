@@ -26,11 +26,17 @@ bun run dev
 
 ## Useful Commands (`cd app`)
 
-- `bun run dev` — Start dev server with auto-rebuild for client TS
-- `bun run build:client` — Compile client TypeScript (`src/client/*.ts`) to ESM chunks (`public/js/`)
+- `bun run dev` — Start dev server with auto-rebuild for client TS (`src/client/`) and CSS (`src/styles/`)
+- `bun run build:client` — Compile client TypeScript (`src/client/*.ts`) to ESM chunks (`public/js/`) and bundle `src/styles/*.css` into `public/css/recipeserver.css`
 - `bun run rs_tools help --all` — List all discovered CLI maintenance scripts
+- `bun run rs_tools check-jsdoc` — Verify JSDoc coverage across all exported symbols in `src/`
+- `bun run test` — Run full verification suite (client build, typecheck, unit, integration, Playwright E2E + `axe-core`)
 - `bun run test:unit` — Run unit tests
 - `bun run test:integration` — Run API & web route integration tests
 - `bun run test:e2e` — Run Playwright E2E + `axe-core` WCAG AA accessibility tests
 - `bun run typecheck` — TypeScript check via `bun check`
 - `bun run fmt` / `bun run fmt:check` — Code formatting via `bun fmt`
+
+## Documentation
+
+- [Components, Schema Widgets & Styles Guide](docs/components_and_schemas.md) — Reference for Pug components, `useScript()`, schema widgets, `extractSchemaFormValues()`, and `src/styles/`.

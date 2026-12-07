@@ -19,6 +19,7 @@ export const recipeFormSchema = z.object({
   instructions: z.string().trim().min(1, 'Instructions are required'),
 })
 
+/** Inferred TypeScript type for validated recipe form payloads. */
 export type RecipeFormInput = z.infer<typeof recipeFormSchema>
 
 /**
