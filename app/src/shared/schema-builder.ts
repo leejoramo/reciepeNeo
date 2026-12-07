@@ -74,7 +74,27 @@ export function buildFieldZodSchema(field: FieldDefinition, required: boolean): 
     )
   }
 
-  // String / string[] (submitted as comma-separated string from HTML form)
+  if (field.type === 'string[]') {
+    return z.preprocess(
+      (val) => {
+        if (Array.isArray(val)) {
+          return val.map((item) => String(item).trim()).filter(Boolean)
+        }
+        if (typeof val === 'string') {
+          return val
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        }
+        return []
+      },
+      required
+        ? z.array(z.string()).min(1, v?.message || `${label} is required`)
+        : z.array(z.string()),
+    )
+  }
+
+  // Standard string field
   let strSchema = z.string()
   if (required) {
     strSchema = strSchema.refine((val) => val.trim().length > 0, {

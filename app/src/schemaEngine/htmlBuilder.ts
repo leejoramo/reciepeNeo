@@ -8,38 +8,10 @@ import pug from 'pug'
 import { getConfig } from '@/config'
 import { evaluateFieldAccess } from './fieldAccess'
 import type { ContentTypeDefinition, EvaluationContext, WidgetType } from './types'
+import { getWidgetManifest } from './widgetManifest'
 
 const FIELDS_DIR = path.resolve(import.meta.dir, '..', 'templates', 'fields')
 const widgetCache = new Map<string, pug.compileTemplate>()
-
-const WIDGET_TEMPLATE_MAP: Record<WidgetType, string> = {
-  'text': 'textInput.pug',
-  'number': 'textInput.pug',
-  'email': 'textInput.pug',
-  'url': 'textInput.pug',
-  'date': 'textInput.pug',
-  'textarea': 'textarea.pug',
-  'select': 'select.pug',
-  'checkbox': 'checkbox.pug',
-  'radio': 'radio.pug',
-  'hidden': 'hidden.pug',
-  'file': 'fileInput.pug',
-  'tag-chips': 'tagChips.pug',
-  'category-select': 'categorySelect.pug',
-  'markdown': 'markdownEditor.pug',
-  'tiptap': 'tiptapEditor.pug',
-  'image-dropzone': 'imageGallery.pug',
-  'image-gallery': 'imageGallery.pug',
-  'scale-presets': 'scalePresets.pug',
-}
-
-const WIDGET_SCRIPT_MAP: Partial<Record<WidgetType, string>> = {
-  'tag-chips': '/static/js/tag-chips-editor.js',
-  'tiptap': '/static/js/tiptap-editor.js',
-  'image-dropzone': '/static/js/image-gallery-editor.js',
-  'image-gallery': '/static/js/image-gallery-editor.js',
-  'scale-presets': '/static/js/scale-presets-editor.js',
-}
 
 /**
  * Returns the deduplicated list of browser ES module scripts required by all visible
@@ -59,7 +31,7 @@ export function getSchemaWidgetScripts(
     if (!access.visible) {
       continue
     }
-    const scriptPath = WIDGET_SCRIPT_MAP[field.widget]
+    const scriptPath = getWidgetManifest(field.widget).script
     if (scriptPath) {
       scripts.add(scriptPath)
     }
@@ -75,7 +47,7 @@ export function getSchemaWidgetScripts(
  * @returns Compiled Pug template function
  */
 function getWidgetTemplate(widget: WidgetType): pug.compileTemplate {
-  const filename = WIDGET_TEMPLATE_MAP[widget] || 'textInput.pug'
+  const filename = getWidgetManifest(widget).template
   const fullPath = path.join(FIELDS_DIR, filename)
   const isDev = getConfig().appEnv === 'development'
 
@@ -124,6 +96,7 @@ export function renderSchemaFields(
       continue
     }
 
+    const manifest = getWidgetManifest(field.widget)
     const templateFn = getWidgetTemplate(field.widget)
     const id = `field_${name}`
     const mergedOptions = options.dynamicOptions?.[name] ?? field.options ?? []
@@ -132,11 +105,11 @@ export function renderSchemaFields(
       id,
       name,
       label: field.label,
-      hideLabel: ['checkbox', 'radio', 'category-select'].includes(field.widget),
+      hideLabel: Boolean(manifest.hideLabel),
       inputType: ['text', 'number', 'email', 'url', 'date'].includes(field.widget)
         ? field.widget
         : 'text',
-      value: options.values[name] ?? '',
+      value: manifest.serialize(options.values[name] ?? ''),
       placeholder: field.placeholder,
       helpText: field.helpText,
       rows: field.rows,

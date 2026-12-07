@@ -9,6 +9,37 @@ import { getConfig } from '@/config'
 import { createLogger, relativePath } from '@/logger'
 
 const log = createLogger(relativePath(import.meta.url))
+const repoLocks = new Map<string, Promise<unknown>>()
+
+/**
+ * Serializes asynchronous filesystem writes and Git commits for a given repository
+ * using a per-repo in-process async mutex queue (prevents `.git/index.lock` races
+ * and cross-request commit contamination).
+ *
+ * @param repoDir - Absolute or relative path to the content repository
+ * @param fn - Critical-section async callback
+ * @returns Resolved value from `fn`
+ */
+export async function withRepoLock<T>(repoDir: string, fn: () => Promise<T>): Promise<T> {
+  const key = path.resolve(repoDir)
+  const previous = repoLocks.get(key) ?? Promise.resolve()
+  let release!: () => void
+  const next = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tail = previous.then(() => next)
+  repoLocks.set(key, tail)
+
+  await previous
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (repoLocks.get(key) === tail) {
+      repoLocks.delete(key)
+    }
+  }
+}
 
 /**
  * Result of executing a git CLI command.

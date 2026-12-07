@@ -93,13 +93,66 @@ function parseBool(value: string): boolean {
 
 const APP_ROOT = path.resolve(import.meta.dir, '..')
 
+const CONFIG_ENV_KEYS = [
+  'PORT',
+  'APP_ENV',
+  'LOG_LEVEL',
+  'APP_PREFIX',
+  'RECIPES_DIR',
+  'SQLITE_DB_PATH',
+  'AUTH_ENABLED',
+  'SESSION_SECRET',
+  'OIDC_PROVIDER_NAME',
+  'OIDC_ISSUER_URL',
+  'OIDC_CLIENT_ID',
+  'OIDC_CLIENT_SECRET',
+  'OIDC_REDIRECT_URI',
+  'OIDC_SCOPES',
+  'GIT_ENABLED',
+  'GIT_USER_NAME',
+  'GIT_USER_EMAIL',
+  'IMAGE_QUALITY',
+  'MAX_IMAGE_WIDTH',
+  'MAX_IMAGE_HEIGHT',
+  'MAX_UPLOAD_BYTES',
+  'RECIPES_PER_PAGE',
+  'SEARCH_MIN_LENGTH',
+  'HOST_HOSTNAME',
+] as const
+
+let cachedFingerprint: string | null = null
+let cachedConfig: AppConfig | null = null
+
+/**
+ * Clears the memoized `AppConfig` instance (primarily for unit tests).
+ */
+export function resetConfigCache(): void {
+  cachedFingerprint = null
+  cachedConfig = null
+}
+
+function buildEnvFingerprint(env: Record<string, string | undefined>): string {
+  let out = ''
+  for (const key of CONFIG_ENV_KEYS) {
+    out += `${key}=${env[key] ?? ''}\0`
+  }
+  return out
+}
+
 /**
  * Reads and validates the current application configuration from `process.env`.
+ * Memoizes the validated `AppConfig` for `process.env` until any tracked env var changes.
  *
  * @param env - Optional environment record override (primarily for unit tests)
  * @returns Validated AppConfig object
  */
 export function getConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const isDefaultEnv = env === process.env
+  const fingerprint = isDefaultEnv ? buildEnvFingerprint(env) : null
+  if (isDefaultEnv && cachedConfig && cachedFingerprint === fingerprint) {
+    return cachedConfig
+  }
+
   const parsed = envSchema.parse(env)
   const appEnv = parsed.APP_ENV
 
@@ -122,7 +175,7 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
   const oidcClientId = parsed.OIDC_CLIENT_ID.trim()
   const oidcEnabled = Boolean(oidcIssuerUrl && oidcClientId)
 
-  return {
+  const result: AppConfig = {
     port: parsed.PORT,
     appEnv,
     logLevel: parsed.LOG_LEVEL.toUpperCase(),
@@ -152,8 +205,14 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     recipesPerPage: parsed.RECIPES_PER_PAGE,
     searchMinLength: parsed.SEARCH_MIN_LENGTH,
     allowedImageExtensions: new Set(['png', 'jpg', 'jpeg', 'webp']),
-    computerName: process.env.HOST_HOSTNAME || os.hostname(),
+    computerName: env.HOST_HOSTNAME || os.hostname(),
   }
+
+  if (isDefaultEnv) {
+    cachedFingerprint = fingerprint
+    cachedConfig = result
+  }
+  return result
 }
 
 /**

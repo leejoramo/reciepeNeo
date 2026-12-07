@@ -76,7 +76,7 @@ A living checklist of remaining migration parity items, security/auth work, UI p
   - Migration `003`: add `oidc_identities`, `users.allow_local_password`, `api_tokens` (hashed, user-bound, revocable), `audit_logs`, and drop legacy migration-001 tables/roles/permissions (`user_roles`, `group_roles`, `viewer`/`editor`/`admin`, `recipes:*`).
   - Implement Authorization Code + PKCE OIDC flow (compatible with Google/Apple directly or Clerk Hosted OIDC) with strict pre-provisioned allow-list (`is_active = 1`, zero auto-signup, zero auto-role).
   - Enhance `/admin/users` with deactivate/reactivate user, remove-from-group, passwordless OIDC employee provisioning, and API token management.
-- [ ] **A4. Shared `ContentService`, Lossless `MarkdownDocumentStore`, Concurrency & WidgetManifest (`S2`, `S6`, `S7`, `S10`, `D1`–`D5`, `W1`–`W3`)**
+- [x] **A4. Shared `ContentService`, Lossless `MarkdownDocumentStore`, Concurrency & WidgetManifest (`S2`, `S6`, `S7`, `S10`, `D1`–`D5`, `W1`–`W3`)**
   - Resolve Plone-Lite `scope_path` against logical content scopes (`scopeFor(module, category, slug)`) using unified `content:*` powers; filter `Draft`/`Archived` across `/`, `/recipes`, `/search`, `/api/search/index`, REST API, and images; enforce `workflow.md` + per-field `readonlyIf` on both Web and REST mutations.
   - Switch authenticated image GETs to `Cache-Control: private` and remove legacy standalone image POST/delete routes.
   - Build lossless `MarkdownDocumentStore` (preserving unknown YAML frontmatter & `##` sections; restricting Tiptap section headings to `H3+`), per-repo async Git mutex, and optimistic concurrency (`baseRevision`).

@@ -96,11 +96,9 @@ export function createApp() {
     .use(prefixedApp)
 }
 
-/** Default Elysia application instance started when `src/server.ts` is executed directly. */
-export const mainApp = createApp()
-
 if (import.meta.main) {
   const config = getConfig()
+  const mainApp = createApp()
   await cleanupGitState()
 
   mainApp.listen({ port: config.port, hostname: '0.0.0.0' }, (server) => {

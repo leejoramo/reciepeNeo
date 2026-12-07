@@ -26,6 +26,8 @@ block content
       enctype="multipart/form-data",
       data-schema-form="true"
     )
+      if mode === 'edit' && baseRevision
+        input(type="hidden", name="baseRevision", value=baseRevision)
       .grid
         div!= fields['title']
         div!= fields['servings']

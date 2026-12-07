@@ -317,7 +317,7 @@ function mountTiptapShell(shell: HTMLElement): void {
   const extensions = [
     StarterKit.configure({
       italic: false,
-      heading: { levels: [2, 3, 4] },
+      heading: { levels: [3, 4, 5, 6] },
       codeBlock: config.preset === 'rich' && config.enableCodeFence !== false ? {} : false,
     }),
     DualItalic.configure({

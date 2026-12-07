@@ -46,6 +46,7 @@ export interface RecipeSummary {
   slug: string
   title: string
   status: string
+  author: string
   description: string
   tags: string[]
   servingsText: string

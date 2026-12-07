@@ -1,11 +1,10 @@
 /**
  * @file Generic schema-driven form value extraction and default initialization helpers.
- * Eliminates repetitive per-field `String(body.x ?? '')` mapping in content-type routes.
+ * Powered by `WIDGET_MANIFEST` so widgets own their own coercion and serialization.
  */
 
-import type { ContentTypeDefinition, WidgetType } from './types'
-
-const NON_SCALAR_WIDGETS = new Set<WidgetType>(['file', 'image-dropzone', 'image-gallery'])
+import type { ContentTypeDefinition } from './types'
+import { getWidgetManifest } from './widgetManifest'
 
 /**
  * Creates a blank initial values map for a content type's `GET /new` form route
@@ -22,13 +21,16 @@ export function createEmptySchemaValues(
   const values: Record<string, unknown> = {}
 
   for (const [name, field] of Object.entries(definition.fields)) {
-    if (NON_SCALAR_WIDGETS.has(field.widget)) {
+    const manifest = getWidgetManifest(field.widget)
+    if (manifest.nonScalar) {
       continue
     }
     if (field.defaultValue !== undefined) {
       values[name] = field.defaultValue
     } else if (field.widget === 'checkbox') {
       values[name] = false
+    } else if (field.type === 'string[]') {
+      values[name] = []
     } else {
       values[name] = ''
     }
@@ -43,9 +45,9 @@ export function createEmptySchemaValues(
 
 /**
  * Extracts and normalizes scalar field values from an HTTP request body using
- * `definition.fields` as the single source of truth.
+ * `definition.fields` and `WIDGET_MANIFEST` as the single source of truth.
  *
- * Skips file/gallery widgets (`file`, `image-dropzone`, `image-gallery`) because
+ * Skips non-scalar upload widgets (`file`, `image-dropzone`, `image-gallery`) because
  * multipart uploads are processed separately. Any keys in `overrides` take precedence
  * over raw body values (e.g. derived `category` from `newCategory || category`).
  *
@@ -62,15 +64,11 @@ export function extractSchemaFormValues(
   const values: Record<string, unknown> = {}
 
   for (const [name, field] of Object.entries(definition.fields)) {
-    if (NON_SCALAR_WIDGETS.has(field.widget)) {
+    const manifest = getWidgetManifest(field.widget)
+    if (manifest.nonScalar) {
       continue
     }
-    const raw = body[name]
-    if (field.widget === 'checkbox') {
-      values[name] = raw === true || raw === 'true' || raw === 'on' || raw === '1'
-    } else {
-      values[name] = raw === undefined || raw === null ? '' : String(raw)
-    }
+    values[name] = manifest.normalize(body[name], field.type)
   }
 
   if (overrides) {

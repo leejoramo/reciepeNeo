@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getConfig } from '@/config'
-import { gitCommitPaths } from '@/content/gitOperations'
+import { gitCommitPaths, withRepoLock } from '@/content/gitOperations'
 import { reconcileContentImages } from '@/content/imageGallery'
 import { getContentBundleDir, listContentImages } from '@/content/imageService'
 import { resolveSafeContentPath, sanitizePathSegment, slugify } from '@/utils/pathSafety'
@@ -32,12 +32,39 @@ export interface StoredRecipe {
 
 let indexCache: RecipeSummary[] | null = null
 let cachedDir: string | null = null
+let cachedDirStamp: string | null = null
+
+/**
+ * Computes a fast filesystem/Git-HEAD stamp for `baseDir` so external edits (`git pull`,
+ * manual file edits) automatically invalidate the in-memory recipe index cache.
+ */
+function computeDirectoryStamp(baseDir: string): string {
+  try {
+    const dirStat = fs.statSync(baseDir)
+    const headPath = path.join(baseDir, '.git', 'HEAD')
+    if (fs.existsSync(headPath)) {
+      const headRaw = fs.readFileSync(headPath, 'utf-8').trim()
+      if (headRaw.startsWith('ref:')) {
+        const refFile = path.join(baseDir, '.git', headRaw.slice(4).trim())
+        if (fs.existsSync(refFile)) {
+          const refHash = fs.readFileSync(refFile, 'utf-8').trim()
+          return `${dirStat.mtimeMs}:${refHash}`
+        }
+      }
+      return `${dirStat.mtimeMs}:${headRaw}`
+    }
+    return String(dirStat.mtimeMs)
+  } catch {
+    return ''
+  }
+}
 
 /**
  * Invalidates the in-memory recipe index cache (called after any create/edit/move/delete).
  */
 export function invalidateRecipeCache(): void {
   indexCache = null
+  cachedDirStamp = null
 }
 
 /**
@@ -167,7 +194,8 @@ export function listCategories(recipesDir?: string): string[] {
  */
 export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean = false): RecipeSummary[] {
   const baseDir = recipesDir ?? getConfig().recipesDir
-  if (!forceRefresh && indexCache && cachedDir === baseDir) {
+  const currentStamp = computeDirectoryStamp(baseDir)
+  if (!forceRefresh && indexCache && cachedDir === baseDir && cachedDirStamp === currentStamp) {
     return indexCache
   }
 
@@ -211,6 +239,7 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
           slug,
           title: parsed.title,
           status: parsed.status,
+          author: parsed.author,
           description: parsed.description,
           tags: parsed.tags,
           servingsText: formatYieldsText(parsed.yields),
@@ -229,6 +258,7 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
   summaries.sort((a, b) => a.title.localeCompare(b.title))
   indexCache = summaries
   cachedDir = baseDir
+  cachedDirStamp = currentStamp
   return summaries
 }
 
@@ -282,29 +312,31 @@ export async function saveRecipe(
   } = {},
 ): Promise<StoredRecipe> {
   const baseDir = options.recipesDir ?? getConfig().recipesDir
-  const safeCategory = sanitizePathSegment(slugify(category))
-  const safeSlug = sanitizePathSegment(slugify(slug))
-  const id = `${safeCategory}/${safeSlug}`
-  const bundleDir = getContentBundleDir(baseDir, safeCategory, safeSlug)
-  const filePath = resolveSafeContentPath(bundleDir, `${safeSlug}.md`)
+  return withRepoLock(baseDir, async () => {
+    const safeCategory = sanitizePathSegment(slugify(category))
+    const safeSlug = sanitizePathSegment(slugify(slug))
+    const id = `${safeCategory}/${safeSlug}`
+    const bundleDir = getContentBundleDir(baseDir, safeCategory, safeSlug)
+    const filePath = resolveSafeContentPath(bundleDir, `${safeSlug}.md`)
 
-  fs.mkdirSync(bundleDir, { recursive: true })
-  fs.writeFileSync(filePath, rawContent, 'utf-8')
-  invalidateRecipeCache()
+    fs.mkdirSync(bundleDir, { recursive: true })
+    fs.writeFileSync(filePath, rawContent, 'utf-8')
+    invalidateRecipeCache()
 
-  const relBundle = path.relative(baseDir, bundleDir)
-  const action = options.isNew ? 'Add' : 'Update'
-  await gitCommitPaths([relBundle], options.commitMessage || `${action} recipe: ${id}`, {
-    repoDir: baseDir,
-    authorName: options.authorName,
-    authorEmail: options.authorEmail,
+    const relBundle = path.relative(baseDir, bundleDir)
+    const action = options.isNew ? 'Add' : 'Update'
+    await gitCommitPaths([relBundle], options.commitMessage || `${action} recipe: ${id}`, {
+      repoDir: baseDir,
+      authorName: options.authorName,
+      authorEmail: options.authorEmail,
+    })
+
+    const loaded = getStoredRecipe(id, baseDir)
+    if (!loaded) {
+      throw new Error(`Failed to reload saved recipe: ${id}`)
+    }
+    return loaded
   })
-
-  const loaded = getStoredRecipe(id, baseDir)
-  if (!loaded) {
-    throw new Error(`Failed to reload saved recipe: ${id}`)
-  }
-  return loaded
 }
 
 /**
@@ -341,44 +373,46 @@ export async function moveAndSaveRecipe(
     })
   }
 
-  const oldBundleDir = getContentBundleDir(baseDir, oldParsed.category, oldParsed.slug)
-  const newBundleDir = getContentBundleDir(baseDir, safeNewCategory, safeNewSlug)
+  return withRepoLock(baseDir, async () => {
+    const oldBundleDir = getContentBundleDir(baseDir, oldParsed.category, oldParsed.slug)
+    const newBundleDir = getContentBundleDir(baseDir, safeNewCategory, safeNewSlug)
 
-  if (fs.existsSync(newBundleDir)) {
-    throw new Error(`A recipe already exists at "${newId}"`)
-  }
-
-  fs.mkdirSync(path.dirname(newBundleDir), { recursive: true })
-  if (fs.existsSync(oldBundleDir)) {
-    fs.renameSync(oldBundleDir, newBundleDir)
-    // Remove old <oldSlug>.md inside moved bundle if slug changed
-    const staleMd = resolveSafeContentPath(newBundleDir, `${oldParsed.slug}.md`)
-    if (oldParsed.slug !== safeNewSlug && fs.existsSync(staleMd)) {
-      fs.unlinkSync(staleMd)
+    if (fs.existsSync(newBundleDir)) {
+      throw new Error(`A recipe already exists at "${newId}"`)
     }
-  } else {
-    fs.mkdirSync(newBundleDir, { recursive: true })
-  }
 
-  const newMdPath = resolveSafeContentPath(newBundleDir, `${safeNewSlug}.md`)
-  fs.writeFileSync(newMdPath, rawContent, 'utf-8')
+    fs.mkdirSync(path.dirname(newBundleDir), { recursive: true })
+    if (fs.existsSync(oldBundleDir)) {
+      fs.renameSync(oldBundleDir, newBundleDir)
+      // Remove old <oldSlug>.md inside moved bundle if slug changed
+      const staleMd = resolveSafeContentPath(newBundleDir, `${oldParsed.slug}.md`)
+      if (oldParsed.slug !== safeNewSlug && fs.existsSync(staleMd)) {
+        fs.unlinkSync(staleMd)
+      }
+    } else {
+      fs.mkdirSync(newBundleDir, { recursive: true })
+    }
 
-  invalidateRecipeCache()
-  await gitCommitPaths(
-    [path.relative(baseDir, oldBundleDir), path.relative(baseDir, newBundleDir)],
-    `Move recipe: ${oldParsed.id} -> ${newId}`,
-    {
-      repoDir: baseDir,
-      authorName: author?.authorName,
-      authorEmail: author?.authorEmail,
-    },
-  )
+    const newMdPath = resolveSafeContentPath(newBundleDir, `${safeNewSlug}.md`)
+    fs.writeFileSync(newMdPath, rawContent, 'utf-8')
 
-  const loaded = getStoredRecipe(newId, baseDir)
-  if (!loaded) {
-    throw new Error(`Failed to reload moved recipe: ${newId}`)
-  }
-  return loaded
+    invalidateRecipeCache()
+    await gitCommitPaths(
+      [path.relative(baseDir, oldBundleDir), path.relative(baseDir, newBundleDir)],
+      `Move recipe: ${oldParsed.id} -> ${newId}`,
+      {
+        repoDir: baseDir,
+        authorName: author?.authorName,
+        authorEmail: author?.authorEmail,
+      },
+    )
+
+    const loaded = getStoredRecipe(newId, baseDir)
+    if (!loaded) {
+      throw new Error(`Failed to reload moved recipe: ${newId}`)
+    }
+    return loaded
+  })
 }
 
 /**
@@ -395,20 +429,22 @@ export async function deleteRecipe(
   author?: { authorName?: string; authorEmail?: string },
 ): Promise<boolean> {
   const baseDir = recipesDir ?? getConfig().recipesDir
-  const parsed = parseRecipeId(recipeRef)
-  const bundleDir = getContentBundleDir(baseDir, parsed.category, parsed.slug)
-  if (!fs.existsSync(bundleDir)) {
-    return false
-  }
+  return withRepoLock(baseDir, async () => {
+    const parsed = parseRecipeId(recipeRef)
+    const bundleDir = getContentBundleDir(baseDir, parsed.category, parsed.slug)
+    if (!fs.existsSync(bundleDir)) {
+      return false
+    }
 
-  const relBundle = path.relative(baseDir, bundleDir)
-  fs.rmSync(bundleDir, { recursive: true, force: true })
+    const relBundle = path.relative(baseDir, bundleDir)
+    fs.rmSync(bundleDir, { recursive: true, force: true })
 
-  invalidateRecipeCache()
-  await gitCommitPaths([relBundle], `Delete recipe: ${parsed.id}`, {
-    repoDir: baseDir,
-    authorName: author?.authorName,
-    authorEmail: author?.authorEmail,
+    invalidateRecipeCache()
+    await gitCommitPaths([relBundle], `Delete recipe: ${parsed.id}`, {
+      repoDir: baseDir,
+      authorName: author?.authorName,
+      authorEmail: author?.authorEmail,
+    })
+    return true
   })
-  return true
 }

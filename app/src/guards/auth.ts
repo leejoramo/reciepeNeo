@@ -8,7 +8,14 @@
  */
 
 import type { AnyElysia } from 'elysia'
-import { getUserByApiToken, getUserBySessionToken, resolveScopedAccess } from '@/auth/rbacService'
+import {
+  type EffectiveUserGrant,
+  getUserByApiToken,
+  getUserBySessionToken,
+  getUserGrants,
+  normalizeScopePath,
+  scopeMatchesPath,
+} from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
 import { extractApiToken, readCookieValue } from './csrf'
 
@@ -55,6 +62,7 @@ export interface AuthUser {
   groups: string[]
   roles: string[]
   permissions: ReadonlySet<Permission>
+  grants?: EffectiveUserGrant[]
   sessionToken?: string
 }
 
@@ -73,6 +81,13 @@ const DEV_PASSTHROUGH_USER: AuthUser = {
   groups: ['Administrators'],
   roles: ['Super User', 'Publisher', 'Editor', 'Writer', 'Reader'],
   permissions: new Set<Permission>(ALL_PERMISSIONS),
+  grants: [
+    {
+      roleName: 'Super User',
+      scopePath: '/',
+      permissions: [...ALL_PERMISSIONS],
+    },
+  ],
 }
 
 let customProvider: AuthProvider | null = null
@@ -108,6 +123,35 @@ export function getLogicalRequestPath(requestUrl: string): string {
  * @param request - Incoming HTTP Request
  * @returns Resolved AuthUser or null
  */
+function buildAuthUserFromGrants(
+  userRow: { id: number; username: string; email: string; display_name: string },
+  logicalPath: string,
+  sessionToken?: string,
+): AuthUser {
+  const { groups, grants } = getUserGrants(userRow.id)
+  const roles = new Set<string>()
+  const permissions = new Set<Permission>()
+  for (const grant of grants) {
+    if (scopeMatchesPath(grant.scopePath, logicalPath)) {
+      roles.add(grant.roleName)
+      for (const perm of grant.permissions) {
+        permissions.add(perm as Permission)
+      }
+    }
+  }
+  return {
+    id: userRow.id,
+    username: userRow.username,
+    email: userRow.email,
+    displayName: userRow.display_name || userRow.username,
+    groups,
+    roles: Array.from(roles),
+    permissions,
+    grants,
+    ...(sessionToken ? { sessionToken } : {}),
+  }
+}
+
 async function resolveSqliteSessionUser(request: Request): Promise<AuthUser | null> {
   const logicalPath = getLogicalRequestPath(request.url)
 
@@ -121,16 +165,7 @@ async function resolveSqliteSessionUser(request: Request): Promise<AuthUser | nu
     if (!tokenUser) {
       return null
     }
-    const scoped = resolveScopedAccess(tokenUser.id, logicalPath)
-    return {
-      id: tokenUser.id,
-      username: tokenUser.username,
-      email: tokenUser.email,
-      displayName: tokenUser.display_name || tokenUser.username,
-      groups: scoped.groups,
-      roles: scoped.roles,
-      permissions: scoped.permissions as ReadonlySet<Permission>,
-    }
+    return buildAuthUserFromGrants(tokenUser, logicalPath)
   }
 
   // 2. Browser HTTP-only SQLite session cookie
@@ -144,18 +179,7 @@ async function resolveSqliteSessionUser(request: Request): Promise<AuthUser | nu
     return null
   }
 
-  const scoped = resolveScopedAccess(userRow.id, logicalPath)
-
-  return {
-    id: userRow.id,
-    username: userRow.username,
-    email: userRow.email,
-    displayName: userRow.display_name || userRow.username,
-    groups: scoped.groups,
-    roles: scoped.roles,
-    permissions: scoped.permissions as ReadonlySet<Permission>,
-    sessionToken: rawToken,
-  }
+  return buildAuthUserFromGrants(userRow, logicalPath, rawToken)
 }
 
 /**
@@ -195,6 +219,159 @@ export function userHasPermission(user: AuthUser | null | undefined, permission:
 
 /**
  * Computes effective workflow roles for a user on a specific content item,
+ * dynamically appending `'Owner'` when the user authored the item (or is creating a new one).
+ *
+ * @param user - Resolved AuthUser or null
+ * @param itemAuthor - Username of the content item's author (or `null` when creating new)
+ * @param isNewItem - True when creating a brand-new item
+ * @returns Effective role list including dynamic `'Owner'` when applicable
+ */
+/**
+ * Computes the canonical logical content scope path for a module/category/slug,
+ * independent of HTTP route shape (`/recipes/...` vs `/api/recipes/...`).
+ *
+ * @param moduleId - Content module ID (e.g. `'recipes'`, `'blog'`)
+ * @param category - Optional category slug
+ * @param slug - Optional item slug
+ * @returns Normalized logical scope path (e.g. `'/recipes/breakfast/pancakes'`)
+ */
+export function scopeFor(moduleId: string, category?: string, slug?: string): string {
+  const segments = [moduleId, category, slug]
+    .map((s) => (s || '').trim().replace(/^\/+|\/+$/g, ''))
+    .filter(Boolean)
+  return normalizeScopePath(`/${segments.join('/')}`)
+}
+
+/**
+ * Evaluates a user's effective roles against a logical content `scopePath` in memory.
+ *
+ * @param user - Authenticated user (with pre-loaded `grants`)
+ * @param scopePath - Logical content scope path (e.g. `'/recipes/breakfast/pancakes'`)
+ * @returns Effective role names for `scopePath`
+ */
+export function getUserRolesForScope(
+  user: AuthUser | null | undefined,
+  scopePath: string,
+): string[] {
+  if (!user) {
+    return []
+  }
+  if (!user.grants) {
+    return [...user.roles]
+  }
+  const matched = new Set<string>()
+  for (const grant of user.grants) {
+    if (scopeMatchesPath(grant.scopePath, scopePath)) {
+      matched.add(grant.roleName)
+    }
+  }
+  return Array.from(matched)
+}
+
+/**
+ * Checks whether a user holds a given permission at a specific logical content `scopePath`.
+ *
+ * @param user - Authenticated user
+ * @param permission - Required permission key
+ * @param scopePath - Logical content scope path
+ * @returns True if authorized at `scopePath`
+ */
+export function userHasPermissionForScope(
+  user: AuthUser | null | undefined,
+  permission: Permission,
+  scopePath: string,
+): boolean {
+  if (!user) {
+    return false
+  }
+  if (!user.grants) {
+    return userHasPermission(user, permission)
+  }
+  for (const grant of user.grants) {
+    if (!scopeMatchesPath(grant.scopePath, scopePath)) {
+      continue
+    }
+    if (grant.roleName === 'Super User' || grant.permissions.includes(permission)) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Computes effective workflow roles for a user on a content item at `scopePath`,
+ * dynamically appending `'Owner'` when the user authored the item (or is creating a new one).
+ *
+ * @param user - Resolved AuthUser or null
+ * @param scopePath - Logical content scope path
+ * @param itemAuthor - Username of the content item's author
+ * @param isNewItem - True when creating a brand-new item
+ * @returns Effective role list including dynamic `'Owner'` when applicable
+ */
+export function getEffectiveRolesForContent(
+  user: AuthUser | null | undefined,
+  scopePath: string,
+  itemAuthor?: string | null,
+  isNewItem: boolean = false,
+): string[] {
+  if (!user) {
+    return []
+  }
+  const roles = getUserRolesForScope(user, scopePath)
+  const isOwner =
+    isNewItem ||
+    (Boolean(itemAuthor) && itemAuthor!.trim().toLowerCase() === user.username.trim().toLowerCase())
+
+  if (isOwner && !roles.includes('Owner')) {
+    roles.push('Owner')
+  }
+  return roles
+}
+
+/**
+ * Determines whether a user is allowed to read/list/search a content item based on its
+ * logical `scopePath`, workflow `status`, and `author`.
+ * - `Published`: requires `content:read` on `scopePath`
+ * - `Draft`: requires `content:read` AND one of `Owner`, `Editor`, `Publisher`, `Super User`
+ * - `Archived`: requires `content:read` AND `Publisher` or `Super User`
+ *
+ * @param user - Authenticated user
+ * @param scopePath - Logical content scope path
+ * @param status - Workflow state (`Published` | `Draft` | `Archived`)
+ * @param author - Content item author username
+ * @returns True if the user may view this item
+ */
+export function canReadContentItem(
+  user: AuthUser | null | undefined,
+  scopePath: string,
+  status: string,
+  author?: string | null,
+): boolean {
+  if (!user) {
+    return false
+  }
+  if (!userHasPermissionForScope(user, 'content:read', scopePath)) {
+    return false
+  }
+  const normalizedStatus = (status || 'draft').trim().toLowerCase()
+  if (normalizedStatus === 'published') {
+    return true
+  }
+  const roles = new Set(
+    getEffectiveRolesForContent(user, scopePath, author, false).map((r) => r.toLowerCase()),
+  )
+  if (roles.has('super user') || roles.has('publisher')) {
+    return true
+  }
+  if (normalizedStatus === 'archived') {
+    return false
+  }
+  // Draft (or unknown status defaulting to Draft): visible to Owner or Editor+
+  return roles.has('owner') || roles.has('editor')
+}
+
+/**
+ * Computes effective workflow roles for a user on a specific content item using request-scoped roles,
  * dynamically appending `'Owner'` when the user authored the item (or is creating a new one).
  *
  * @param user - Resolved AuthUser or null
@@ -331,7 +508,18 @@ export function requirePermission(permission: Permission) {
       })
     }
 
-    if (!userHasPermission(user, permission)) {
+    const logicalPath = getLogicalRequestPath(request.url)
+    const isContentPerm = permission.startsWith('content:')
+    const hasScopedMatch = userHasPermission(user, permission)
+    const hasAnyContentGrant =
+      isContentPerm &&
+      Boolean(
+        user.grants?.some(
+          (g) => g.roleName === 'Super User' || g.permissions.includes(permission),
+        ),
+      )
+
+    if (!hasScopedMatch && !hasAnyContentGrant) {
       set.status = 403
       if (acceptsJson) {
         return { error: `Forbidden: missing permission "${permission}"` }

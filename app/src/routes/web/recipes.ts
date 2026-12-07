@@ -4,9 +4,10 @@
 
 import { Elysia, redirect } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
+import { canReadContentItem, scopeFor } from '@/content/contentService'
 import { reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
-import { requirePermission } from '@/guards/auth'
+import { type AuthUser, requirePermission } from '@/guards/auth'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
 import {
   getCategoryMetadata,
@@ -26,7 +27,10 @@ export const webRecipeRoutes = new Elysia()
     '/recipes',
     (ctx) => {
       const config = getConfig()
-      const all = listRecipeSummaries()
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      const all = listRecipeSummaries().filter((r) =>
+        canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
+      )
       const categories = listCategories()
 
       const activeCategory =
@@ -85,8 +89,11 @@ export const webRecipeRoutes = new Elysia()
   .get(
     '/recipes/tag/:tag',
     (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
       const tag = decodeURIComponent(ctx.params.tag).trim().toLowerCase()
-      const all = listRecipeSummaries()
+      const all = listRecipeSummaries().filter((r) =>
+        canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
+      )
       const filtered = all.filter((r) => r.tags.some((t) => t.toLowerCase() === tag))
 
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
@@ -109,6 +116,7 @@ export const webRecipeRoutes = new Elysia()
     '/recipes/:category/:slug',
     (ctx) => {
       const config = getConfig()
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
       const category = decodeURIComponent(ctx.params.category)
       const rawSlug = decodeURIComponent(ctx.params.slug)
 
@@ -116,7 +124,10 @@ export const webRecipeRoutes = new Elysia()
       if (rawSlug.endsWith('.json')) {
         const slug = rawSlug.slice(0, -5)
         const stored = getStoredRecipe(`${category}/${slug}`)
-        if (!stored) {
+        if (
+          !stored ||
+          !canReadContentItem(user, scopeFor('recipes', stored.category, stored.slug), stored.recipe.status, stored.recipe.author)
+        ) {
           ctx.set.status = 404
           return { error: 'Recipe not found' }
         }
@@ -132,7 +143,10 @@ export const webRecipeRoutes = new Elysia()
       if (rawSlug.endsWith('.md')) {
         const slug = rawSlug.slice(0, -3)
         const stored = getStoredRecipe(`${category}/${slug}`)
-        if (!stored) {
+        if (
+          !stored ||
+          !canReadContentItem(user, scopeFor('recipes', stored.category, stored.slug), stored.recipe.status, stored.recipe.author)
+        ) {
           ctx.set.status = 404
           return 'Recipe not found'
         }
@@ -142,7 +156,10 @@ export const webRecipeRoutes = new Elysia()
       }
 
       const stored = getStoredRecipe(`${category}/${rawSlug}`)
-      if (!stored) {
+      if (
+        !stored ||
+        !canReadContentItem(user, scopeFor('recipes', stored.category, stored.slug), stored.recipe.status, stored.recipe.author)
+      ) {
         ctx.set.status = 404
         const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
         ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'

@@ -3,7 +3,8 @@
  */
 
 import { Elysia } from 'elysia'
-import { requirePermission } from '@/guards/auth'
+import { canReadContentItem, scopeFor } from '@/content/contentService'
+import { type AuthUser, requirePermission } from '@/guards/auth'
 import { computeCollectionStats } from '@/modules/recipes/analytics'
 import { getCategoryMetadata, listRecipeSummaries } from '@/modules/recipes/storage'
 
@@ -16,7 +17,10 @@ export const webMainRoutes = new Elysia()
   .get(
     '/',
     (ctx) => {
-      const recipes = listRecipeSummaries()
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      const recipes = listRecipeSummaries().filter((r) =>
+        canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
+      )
       const stats = computeCollectionStats()
       const recent = [...recipes]
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -41,9 +45,12 @@ export const webMainRoutes = new Elysia()
   .get(
     '/search',
     (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
       const q = typeof ctx.query.q === 'string' ? ctx.query.q.trim() : ''
       const lowered = q.toLowerCase()
-      const all = listRecipeSummaries()
+      const all = listRecipeSummaries().filter((r) =>
+        canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
+      )
       const results = lowered
         ? all.filter(
             (r) =>

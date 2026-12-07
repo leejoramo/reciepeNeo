@@ -4,11 +4,21 @@
  */
 
 import { Elysia } from 'elysia'
+import { recordAuditEvent } from '@/auth/auditService'
 import { buildAppUrl, getConfig } from '@/config'
+import {
+  applyReadonlyFieldProtection,
+  canMoveContentToCategory,
+  getEffectiveRolesForContent,
+  isRevisionCurrent,
+  scopeFor,
+  userHasPermissionForScope,
+} from '@/content/contentService'
 import { gitCommitPaths, resolveGitAuthor } from '@/content/gitOperations'
 import { applyImageGalleryFormUpdate, reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
-import { type AuthUser, getEffectiveRolesForItem, requirePermission } from '@/guards/auth'
+import { computeDocumentRevision } from '@/content/markdownStore'
+import { type AuthUser, requirePermission } from '@/guards/auth'
 import {
   deleteRecipe,
   getStoredRecipe,
@@ -20,6 +30,7 @@ import {
   type StoredRecipe,
 } from '@/modules/recipes/storage'
 import { formatYieldsText, serializeRecipeFromForm } from '@/modules/recipes/writer'
+import { evaluateFieldAccess } from '@/schemaEngine/fieldAccess'
 import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import { getContentType } from '@/schemaEngine/registry'
@@ -109,6 +120,7 @@ function renderRecipeEditorView(
         : 'New Recipe',
     mode: options.mode,
     stored: options.stored,
+    baseRevision: options.stored ? computeDocumentRevision(options.stored.rawContent) : '',
     existingTags,
     fields,
     pageScripts: getSchemaWidgetScripts(contentType.definition, context),
@@ -147,6 +159,13 @@ function recipeToFormValues(stored: StoredRecipe): Record<string, unknown> {
 
 // Effective roles computed via getEffectiveRolesForItem(user, author, isNew)
 
+function formatTagsForWriter(raw: unknown): string {
+  if (Array.isArray(raw)) {
+    return raw.map((t) => String(t).trim()).filter(Boolean).join(', ')
+  }
+  return String(raw ?? '')
+}
+
 /**
  * Elysia router for schema-driven recipe creation, editing, workflow transitions, and deletion.
  */
@@ -162,7 +181,7 @@ export const webEditorRoutes = new Elysia()
       return renderRecipeEditorView(renderPug, {
         mode: 'create',
         currentState: contentType.workflow.initialState,
-        userRoles: getEffectiveRolesForItem(user, null, true),
+        userRoles: getEffectiveRolesForContent(user, scopeFor('recipes'), null, true),
         values: createEmptySchemaValues(contentType.definition),
       })
     },
@@ -173,10 +192,18 @@ export const webEditorRoutes = new Elysia()
     async (ctx) => {
       const contentType = getContentType('recipes')
       const user = (ctx as unknown as { user?: AuthUser | null }).user
-      const userRoles = getEffectiveRolesForItem(user, null, true)
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       const body = (ctx.body ?? {}) as Record<string, unknown>
 
+      const newCategory = String(body.newCategory ?? '').trim()
+      const chosenCategory = newCategory || String(body.category ?? '').trim()
+      const targetScope = scopeFor('recipes', chosenCategory ? slugify(chosenCategory) : undefined)
+      if (!userHasPermissionForScope(user, 'content:create', targetScope)) {
+        ctx.set.status = 403
+        return 'Forbidden: missing content:create permission for target category'
+      }
+
+      const userRoles = getEffectiveRolesForContent(user, targetScope, null, true)
       const currentState = contentType.workflow.initialState
       const actionId = typeof body._action === 'string' ? body._action : undefined
       const transition = resolveWorkflowAction(contentType.workflow, currentState, actionId, userRoles)
@@ -184,9 +211,6 @@ export const webEditorRoutes = new Elysia()
         ctx.set.status = 403
         return 'Forbidden: unauthorized workflow action'
       }
-
-      const newCategory = String(body.newCategory ?? '').trim()
-      const chosenCategory = newCategory || String(body.category ?? '').trim()
 
       const values = extractSchemaFormValues(contentType.definition, body, {
         category: chosenCategory,
@@ -243,7 +267,7 @@ export const webEditorRoutes = new Elysia()
         status: transition.nextState,
         author: user?.username || '',
         description: String(values.description),
-        tags: String(values.tags),
+        tags: formatTagsForWriter(values.tags),
         servings: String(values.servings),
         defaultScales: String(values.defaultScales),
         ingredients: String(values.ingredients),
@@ -292,6 +316,7 @@ export const webEditorRoutes = new Elysia()
         })
       }
 
+      const itemScope = scopeFor('recipes', stored.category, stored.slug)
       const currentState = normalizeWorkflowState(contentType.workflow, stored.recipe.status)
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
 
@@ -299,7 +324,7 @@ export const webEditorRoutes = new Elysia()
         mode: 'edit',
         stored,
         currentState,
-        userRoles: getEffectiveRolesForItem(user, stored.recipe.author, false),
+        userRoles: getEffectiveRolesForContent(user, itemScope, stored.recipe.author, false),
         values: recipeToFormValues(stored),
       })
     },
@@ -326,8 +351,8 @@ export const webEditorRoutes = new Elysia()
         })
       }
 
-      const userRoles = getEffectiveRolesForItem(user, stored.recipe.author, false)
-
+      const itemScope = scopeFor('recipes', stored.category, stored.slug)
+      const userRoles = getEffectiveRolesForContent(user, itemScope, stored.recipe.author, false)
       const currentState = normalizeWorkflowState(contentType.workflow, stored.recipe.status)
       const body = (ctx.body ?? {}) as Record<string, unknown>
       const actionId = typeof body._action === 'string' ? body._action : undefined
@@ -337,18 +362,46 @@ export const webEditorRoutes = new Elysia()
         return 'Forbidden: unauthorized workflow action'
       }
 
-      // If transitioning out of Archived (where fields were readonly), preserve stored values
-      const isReadonlyState = currentState.toLowerCase() === 'archived'
-      const newCategory = isReadonlyState ? '' : String(body.newCategory ?? '').trim()
-      const chosenCategory = isReadonlyState
-        ? stored.category
-        : newCategory || String(body.category ?? stored.category).trim()
+      const storedValues = recipeToFormValues(stored)
+      const newCategory = String(body.newCategory ?? '').trim()
+      const chosenCategory = newCategory || String(body.category ?? stored.category).trim()
+      const rawValues = extractSchemaFormValues(contentType.definition, body, {
+        category: chosenCategory,
+      })
 
-      const values = isReadonlyState
-        ? recipeToFormValues(stored)
-        : extractSchemaFormValues(contentType.definition, body, {
-            category: chosenCategory,
-          })
+      // Enforce per-field readonlyIf protection server-side (replaces hard-coded Archived check)
+      const currentContext = { currentState, userRoles, data: storedValues }
+      const values = applyReadonlyFieldProtection(
+        contentType.definition,
+        currentContext,
+        rawValues,
+        storedValues,
+      )
+
+      // Optimistic concurrency check: reject stale saves if the file changed since form load
+      const submittedRevision = typeof body.baseRevision === 'string' ? body.baseRevision : undefined
+      if (!isRevisionCurrent(submittedRevision, stored.rawContent)) {
+        ctx.set.status = 409
+        ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
+        return renderRecipeEditorView(renderPug, {
+          mode: 'edit',
+          stored,
+          currentState,
+          userRoles,
+          values,
+          newCategoryValue: newCategory,
+          errors: [
+            'This recipe was modified by someone else while you were editing. Please reload and re-apply your changes.',
+          ],
+        })
+      }
+
+      // Dual-scope check when moving a recipe into a different category
+      const targetCategorySlug = slugify(String(values.category))
+      if (!canMoveContentToCategory(user, 'recipes', stored.category, targetCategorySlug)) {
+        ctx.set.status = 403
+        return 'Forbidden: missing content:create permission for destination category'
+      }
 
       const validation = validateSubmission(contentType.definition, values, {
         currentState: transition.nextState,
@@ -374,6 +427,10 @@ export const webEditorRoutes = new Elysia()
       const config = getConfig()
       const newCategorySlug = slugify(String(values.category))
       const newRecipeSlug = slugify(String(values.title))
+      const imagesReadonly = evaluateFieldAccess(
+        contentType.definition.fields.images,
+        currentContext,
+      ).readonly
 
       try {
         // First move/save bundle if category or title changed so disk images reside at target path
@@ -382,12 +439,13 @@ export const webEditorRoutes = new Elysia()
           status: transition.nextState,
           author: stored.recipe.author || user?.username || '',
           description: String(values.description),
-          tags: String(values.tags),
+          tags: formatTagsForWriter(values.tags),
           servings: String(values.servings),
           defaultScales: String(values.defaultScales),
           ingredients: String(values.ingredients),
           instructions: String(values.instructions),
           images: stored.recipe.images,
+          originalRaw: stored.rawContent,
         })
         const gitAuthor = resolveGitAuthor(user)
         let updated = await moveAndSaveRecipe(
@@ -399,7 +457,7 @@ export const webEditorRoutes = new Elysia()
           gitAuthor,
         )
 
-        if (!isReadonlyState) {
+        if (!imagesReadonly) {
           const finalImages = await applyImageGalleryFormUpdate({
             baseDir: config.recipesDir,
             category: updated.category,
@@ -413,12 +471,13 @@ export const webEditorRoutes = new Elysia()
             status: transition.nextState,
             author: stored.recipe.author || user?.username || '',
             description: String(values.description),
-            tags: String(values.tags),
+            tags: formatTagsForWriter(values.tags),
             servings: String(values.servings),
             defaultScales: String(values.defaultScales),
             ingredients: String(values.ingredients),
             instructions: String(values.instructions),
             images: finalImages,
+            originalRaw: stored.rawContent,
           })
           if (syncedMd !== initialMd) {
             updated = await saveRecipe(updated.category, updated.slug, syncedMd, {
@@ -461,7 +520,18 @@ export const webEditorRoutes = new Elysia()
       const user = (ctx as unknown as { user?: AuthUser | null }).user
       const category = decodeURIComponent(ctx.params.category)
       const slug = decodeURIComponent(ctx.params.slug)
+      const itemScope = scopeFor('recipes', category, slug)
+      if (!userHasPermissionForScope(user, 'content:delete', itemScope)) {
+        ctx.set.status = 403
+        return 'Forbidden: missing content:delete permission for this recipe'
+      }
       await deleteRecipe(`${category}/${slug}`, undefined, resolveGitAuthor(user))
+      recordAuditEvent({
+        actorUserId: user && user.id > 0 ? user.id : null,
+        actorUsername: user?.username || 'system',
+        eventType: 'content_deleted',
+        target: `recipes/${category}/${slug}`,
+      })
       return redirectWithFlash(
         buildAppUrl('/recipes'),
         `Deleted recipe "${category}/${slug}".`,

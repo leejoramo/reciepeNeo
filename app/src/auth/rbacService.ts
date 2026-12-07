@@ -44,6 +44,13 @@ export interface GroupMembershipRecord {
   group_name: string
 }
 
+/** Pre-loaded effective role grant (direct or group-inherited) with its permission keys. */
+export interface EffectiveUserGrant {
+  roleName: string
+  scopePath: string
+  permissions: string[]
+}
+
 /**
  * SQLite RBAC group record.
  */
@@ -444,6 +451,79 @@ export function deleteSession(rawToken: string, db: Database = getDatabase()): v
 }
 
 /**
+ * Loads all direct and group-inherited role grants (with permission keys) for a user
+ * in a single pass so content-scoped authorization can be evaluated in memory without
+ * per-item SQL queries.
+ *
+ * @param userId - User ID
+ * @param db - Optional SQLite database
+ * @returns `{ groups, grants }`
+ */
+export function getUserGrants(
+  userId: number,
+  db: Database = getDatabase(),
+): { groups: string[]; grants: EffectiveUserGrant[] } {
+  const groupRows = db
+    .query<{ id: number; name: string }, [number]>(
+      `SELECT g.id, g.name
+       FROM groups g
+       JOIN user_groups ug ON ug.group_id = g.id
+       WHERE ug.user_id = ?`,
+    )
+    .all(userId)
+
+  const groupIds = groupRows.map((g) => g.id)
+  const groups = groupRows.map((g) => g.name)
+
+  const rawGrants = db
+    .query<{ role_id: number; role_name: string; scope_path: string }, [number]>(
+      `SELECT rg.role_id, r.name AS role_name, rg.scope_path
+       FROM role_grants rg
+       JOIN roles r ON r.id = rg.role_id
+       WHERE rg.principal_type = 'user' AND rg.principal_id = ?`,
+    )
+    .all(userId)
+
+  for (const gid of groupIds) {
+    const rows = db
+      .query<{ role_id: number; role_name: string; scope_path: string }, [number]>(
+        `SELECT rg.role_id, r.name AS role_name, rg.scope_path
+         FROM role_grants rg
+         JOIN roles r ON r.id = rg.role_id
+         WHERE rg.principal_type = 'group' AND rg.principal_id = ?`,
+      )
+      .all(gid)
+    rawGrants.push(...rows)
+  }
+
+  const permsByRole = new Map<number, string[]>()
+  for (const g of rawGrants) {
+    if (!permsByRole.has(g.role_id)) {
+      const permRows = db
+        .query<{ key: string }, [number]>(
+          `SELECT p.key
+           FROM permissions p
+           JOIN role_permissions rp ON rp.permission_id = p.id
+           WHERE rp.role_id = ?`,
+        )
+        .all(g.role_id)
+      permsByRole.set(
+        g.role_id,
+        permRows.map((p) => p.key),
+      )
+    }
+  }
+
+  const grants: EffectiveUserGrant[] = rawGrants.map((g) => ({
+    roleName: g.role_name,
+    scopePath: normalizeScopePath(g.scope_path),
+    permissions: permsByRole.get(g.role_id) ?? [],
+  }))
+
+  return { groups, grants }
+}
+
+/**
  * Resolves a user's groups, effective roles, and effective powers at a given `requestPath`
  * using Plone-Lite `scope_path` prefix inheritance.
  *
@@ -457,63 +537,16 @@ export function resolveScopedAccess(
   requestPath: string,
   db: Database = getDatabase(),
 ): { groups: string[]; roles: string[]; permissions: Set<string> } {
-  const groupRows = db
-    .query<{ id: number; name: string }, [number]>(
-      `SELECT g.id, g.name
-       FROM groups g
-       JOIN user_groups ug ON ug.group_id = g.id
-       WHERE ug.user_id = ?`,
-    )
-    .all(userId)
-
-  const groupIds = groupRows.map((g) => g.id)
-  const groups = groupRows.map((g) => g.name)
-
-  // Fetch direct user grants + any group grants
-  const userGrants = db
-    .query<{ role_id: number; role_name: string; scope_path: string }, [number]>(
-      `SELECT rg.role_id, r.name AS role_name, rg.scope_path
-       FROM role_grants rg
-       JOIN roles r ON r.id = rg.role_id
-       WHERE rg.principal_type = 'user' AND rg.principal_id = ?`,
-    )
-    .all(userId)
-
-  const groupGrants: Array<{ role_id: number; role_name: string; scope_path: string }> = []
-  for (const gid of groupIds) {
-    const rows = db
-      .query<{ role_id: number; role_name: string; scope_path: string }, [number]>(
-        `SELECT rg.role_id, r.name AS role_name, rg.scope_path
-         FROM role_grants rg
-         JOIN roles r ON r.id = rg.role_id
-         WHERE rg.principal_type = 'group' AND rg.principal_id = ?`,
-      )
-      .all(gid)
-    groupGrants.push(...rows)
-  }
-
-  const matchedRoleIds = new Set<number>()
+  const { groups, grants } = getUserGrants(userId, db)
   const roleNames = new Set<string>()
-
-  for (const grant of [...userGrants, ...groupGrants]) {
-    if (scopeMatchesPath(grant.scope_path, requestPath)) {
-      matchedRoleIds.add(grant.role_id)
-      roleNames.add(grant.role_name)
-    }
-  }
-
   const permissions = new Set<string>()
-  for (const roleId of matchedRoleIds) {
-    const permRows = db
-      .query<{ key: string }, [number]>(
-        `SELECT p.key
-         FROM permissions p
-         JOIN role_permissions rp ON rp.permission_id = p.id
-         WHERE rp.role_id = ?`,
-      )
-      .all(roleId)
-    for (const p of permRows) {
-      permissions.add(p.key)
+
+  for (const grant of grants) {
+    if (scopeMatchesPath(grant.scopePath, requestPath)) {
+      roleNames.add(grant.roleName)
+      for (const perm of grant.permissions) {
+        permissions.add(perm)
+      }
     }
   }
 

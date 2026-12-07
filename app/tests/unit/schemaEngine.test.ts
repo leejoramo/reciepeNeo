@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'bun:test'
+import {
+  applyReadonlyFieldProtection,
+  canReadContentItem,
+  isRevisionCurrent,
+  scopeFor,
+} from '@/content/contentService'
+import { withRepoLock } from '@/content/gitOperations'
+import {
+  computeDocumentRevision,
+  readMarkdownDocument,
+  writeMarkdownDocument,
+} from '@/content/markdownStore'
 import { parseRecipeStatus } from '@/modules/recipes/parser'
+import { serializeRecipeFromForm } from '@/modules/recipes/writer'
 import { evaluateFieldAccess } from '@/schemaEngine/fieldAccess'
 import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
@@ -7,6 +20,7 @@ import { getContentType, listContentTypes } from '@/schemaEngine/registry'
 import {
   getAllowedActions,
   normalizeWorkflowState,
+  parseWorkflowMarkdown,
   resolveWorkflowAction,
 } from '@/schemaEngine/workflowEngine'
 import { validateSubmission } from '@/shared/schema-builder'
@@ -151,9 +165,125 @@ describe('Schema Engine, workflow.md & Unified Zod Builder', () => {
     )
     expect(extracted.title).toBe('Sourdough Boule')
     expect(extracted.category).toBe('artisan-breads')
-    expect(extracted.tags).toBe('sourdough, baking')
+    expect(extracted.tags).toEqual(['sourdough', 'baking'])
     expect(extracted.servings).toBe('')
     expect(extracted.images).toBeUndefined()
     expect('extraIgnoredField' in extracted).toBe(false)
+  })
+
+  it('validates workflow.md role names and graph reachability at load time', () => {
+    const badRoleWorkflow = `---
+name: Bad Role Workflow
+initialState: Draft
+---
+| Current State | Action | Roles | Next State |
+| :--- | :--- | :--- | :--- |
+| Draft | Publish [primary] | Publsher | Published |
+`
+    expect(() => parseWorkflowMarkdown(badRoleWorkflow)).toThrow('unknown role "Publsher"')
+  })
+
+  it('preserves unknown frontmatter keys and extra ## sections losslessly on Markdown round-trip', () => {
+    const { definition } = getContentType('recipes')
+    const handEdited = `---
+status: published
+author: lee
+source: Grandma's Notebook
+prep_time: 20m
+tags:
+  - comfort
+servings: 4 portions
+---
+
+# Tomato Soup
+
+## Description
+
+Velvety roasted tomato soup.
+
+## Ingredients
+
+- *4* tomatoes
+
+## Instructions
+
+1. Simmer.
+
+## Notes
+
+Serve with grilled cheese!
+`
+    const read = readMarkdownDocument(definition, handEdited)
+    expect(read.extraFrontmatter.source).toBe("Grandma's Notebook")
+    expect(read.extraFrontmatter.prep_time).toBe('20m')
+    expect(read.extraSections.map((s) => s.heading)).toEqual(['Notes'])
+
+    const rewritten = writeMarkdownDocument(
+      definition,
+      { ...read.values, title: 'Roasted Tomato Soup' },
+      { originalRaw: handEdited, status: 'Published', author: 'lee' },
+    )
+    expect(rewritten).toContain('source: "Grandma\'s Notebook"')
+    expect(rewritten).toContain('prep_time: 20m')
+    expect(rewritten).toContain('## Notes')
+    expect(rewritten).toContain('Serve with grilled cheese!')
+
+    const recipeRewritten = serializeRecipeFromForm({
+      title: 'Roasted Tomato Soup',
+      status: 'Published',
+      author: 'lee',
+      description: 'Updated description.',
+      tags: 'comfort',
+      servings: '4 portions',
+      ingredients: '- *4* tomatoes',
+      instructions: '1. Simmer.',
+      originalRaw: handEdited,
+    })
+    expect(recipeRewritten).toContain('source: "Grandma\'s Notebook"')
+    expect(recipeRewritten).toContain('## Notes')
+    expect(recipeRewritten).toContain('Serve with grilled cheese!')
+
+    expect(isRevisionCurrent(computeDocumentRevision(handEdited), handEdited)).toBe(true)
+    expect(isRevisionCurrent('stale-rev', handEdited)).toBe(false)
+  })
+
+  it('enforces per-field readonlyIf protection, content-scoped visibility, and per-repo Git mutex', async () => {
+    const { definition } = getContentType('recipes')
+    const protectedVals = applyReadonlyFieldProtection(
+      definition,
+      { currentState: 'Archived', userRoles: ['Publisher'] },
+      { title: 'Tampered Title', description: 'Tampered' },
+      { title: 'Original Title', description: 'Original' },
+    )
+    expect(protectedVals.title).toBe('Original Title')
+    expect(protectedVals.description).toBe('Original')
+
+    const readerUser = {
+      id: 10,
+      username: 'reader1',
+      email: 'reader1@example.com',
+      displayName: 'Reader',
+      groups: [],
+      roles: ['Reader'],
+      permissions: new Set<'content:read'>(['content:read']),
+      grants: [{ roleName: 'Reader', scopePath: '/recipes/breakfast', permissions: ['content:read'] }],
+    }
+    expect(canReadContentItem(readerUser, scopeFor('recipes', 'breakfast', 'waffles'), 'Published', 'lee')).toBe(true)
+    expect(canReadContentItem(readerUser, scopeFor('recipes', 'breakfast', 'waffles'), 'Draft', 'lee')).toBe(false)
+    expect(canReadContentItem(readerUser, scopeFor('recipes', 'breakfast', 'waffles'), 'Archived', 'lee')).toBe(false)
+    expect(canReadContentItem(readerUser, scopeFor('recipes', 'dinner', 'steak'), 'Published', 'lee')).toBe(false)
+
+    // Verify withRepoLock serializes concurrent async tasks strictly in order
+    const order: number[] = []
+    await Promise.all([
+      withRepoLock('/tmp/fake-repo-lock-test', async () => {
+        await Bun.sleep(20)
+        order.push(1)
+      }),
+      withRepoLock('/tmp/fake-repo-lock-test', async () => {
+        order.push(2)
+      }),
+    ])
+    expect(order).toEqual([1, 2])
   })
 })

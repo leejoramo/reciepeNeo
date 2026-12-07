@@ -381,4 +381,89 @@ describe('Integration: /login, /logout & /admin/users RBAC CRUD', () => {
     )
     expect(staleGuestRes.status).toBe(403)
   })
+
+  it('hides Draft/Archived recipes from Readers and enforces workflow & baseRevision on REST PUT', async () => {
+    // Seed one Published and one Draft recipe inside tmpDir
+    fs.mkdirSync(path.join(tmpDir, 'breakfast', 'pancakes'), { recursive: true })
+    fs.writeFileSync(
+      path.join(tmpDir, 'breakfast', 'pancakes', 'pancakes.md'),
+      `---
+status: published
+author: superadmin
+---
+
+# Pancakes
+
+## Ingredients
+
+- *1 cup* flour
+
+## Instructions
+
+1. Griddle.
+`,
+      'utf-8',
+    )
+    fs.mkdirSync(path.join(tmpDir, 'breakfast', 'secret-draft'), { recursive: true })
+    fs.writeFileSync(
+      path.join(tmpDir, 'breakfast', 'secret-draft', 'secret-draft.md'),
+      `---
+status: draft
+author: superadmin
+---
+
+# Secret Draft
+
+## Ingredients
+
+- *1* secret
+
+## Instructions
+
+1. Wait.
+`,
+      'utf-8',
+    )
+    invalidateRecipeCache()
+
+    // Reader on /recipes sees Published but NOT Draft in /api/recipes or GET /recipes/...
+    const reader = await createUser({
+      username: 'reader-vis',
+      email: 'reader-vis@example.com',
+      password: 'ReaderPassword123!',
+    })
+    grantRole('user', reader.id, 'Reader', '/recipes')
+    const { createApiToken } = await import('@/auth/rbacService')
+    const { token: readerApiTok } = createApiToken(reader.id, 'Reader Token')
+
+    const listRes = await app.handle(
+      new Request('http://localhost/api/recipes', { headers: { 'x-api-key': readerApiTok } }),
+    )
+    expect(listRes.status).toBe(200)
+    const listJson = (await listRes.json()) as { recipes: Array<{ id: string }> }
+    expect(listJson.recipes.some((r) => r.id === 'breakfast/pancakes')).toBe(true)
+    expect(listJson.recipes.some((r) => r.id === 'breakfast/secret-draft')).toBe(false)
+
+    const draftViewRes = await app.handle(
+      new Request('http://localhost/api/recipes/breakfast/secret-draft', {
+        headers: { 'x-api-key': readerApiTok },
+      }),
+    )
+    expect(draftViewRes.status).toBe(404)
+
+    // Super User PUT with stale baseRevision returns 409 Conflict
+    const adminRow = listRbacOverview().users.find((u) => u.username === 'superadmin')!
+    const { token: adminApiTok } = createApiToken(adminRow.id, 'Admin Token')
+    const conflictRes = await app.handle(
+      new Request('http://localhost/api/recipes/breakfast/pancakes', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': adminApiTok },
+        body: JSON.stringify({
+          title: 'Stale Update',
+          baseRevision: '0000000000000000',
+        }),
+      }),
+    )
+    expect(conflictRes.status).toBe(409)
+  })
 })

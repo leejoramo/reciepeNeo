@@ -11,6 +11,102 @@ import type { WorkflowDefinition, WorkflowRule } from './types'
 
 const VALID_VARIANTS = new Set(['primary', 'outline', 'secondary', 'danger'])
 
+/** Canonical Plone-Lite role names valid in `workflow.md` and `schema.json` role conditions. */
+export const KNOWN_WORKFLOW_ROLES = new Set([
+  '*',
+  'reader',
+  'writer',
+  'editor',
+  'publisher',
+  'super user',
+  'owner',
+])
+
+/**
+ * Validates a parsed `WorkflowDefinition` for structural integrity:
+ * - At least one rule and valid `initialState`
+ * - Every referenced role matches `KNOWN_WORKFLOW_ROLES` (prevents silent typos like `Publsher`)
+ * - No duplicate action IDs within the same `currentState`
+ * - Every `nextState` is reachable from `initialState`
+ *
+ * @param workflow - Parsed WorkflowDefinition to validate
+ * @throws Error if any structural or role validation error is found
+ */
+export function validateWorkflowDefinition(workflow: WorkflowDefinition): void {
+  const errors: string[] = []
+
+  if (!workflow.initialState || !workflow.initialState.trim()) {
+    errors.push('Workflow is missing a valid initialState')
+  }
+  if (workflow.rules.length === 0) {
+    errors.push(`Workflow "${workflow.name}" defines zero transition rules`)
+  }
+  if (workflow.states.length > 0 && !workflow.states.includes(workflow.initialState)) {
+    errors.push(
+      `Workflow "${workflow.name}" initialState "${workflow.initialState}" does not appear in any transition rule`,
+    )
+  }
+
+  const seenActionsByState = new Map<string, Set<string>>()
+  for (const rule of workflow.rules) {
+    if (!rule.id) {
+      errors.push(`Workflow "${workflow.name}" has a rule with an empty action label`)
+    }
+    const stateKey = rule.currentState.toLowerCase()
+    let seen = seenActionsByState.get(stateKey)
+    if (!seen) {
+      seen = new Set<string>()
+      seenActionsByState.set(stateKey, seen)
+    }
+    if (seen.has(rule.id)) {
+      errors.push(
+        `Workflow "${workflow.name}" has duplicate action "${rule.id}" in state "${rule.currentState}"`,
+      )
+    }
+    seen.add(rule.id)
+
+    if (rule.roles.length === 0) {
+      errors.push(`Workflow "${workflow.name}" rule "${rule.action}" has no roles`)
+    }
+    for (const role of rule.roles) {
+      if (!KNOWN_WORKFLOW_ROLES.has(role.trim().toLowerCase())) {
+        errors.push(
+          `Workflow "${workflow.name}" rule "${rule.action}" references unknown role "${role}"`,
+        )
+      }
+    }
+  }
+
+  // BFS reachability check from initialState
+  if (workflow.initialState && workflow.rules.length > 0) {
+    const reachable = new Set<string>([workflow.initialState.toLowerCase()])
+    const queue = [workflow.initialState.toLowerCase()]
+    while (queue.length > 0) {
+      const current = queue.shift()!
+      for (const rule of workflow.rules) {
+        if (rule.currentState.toLowerCase() === current) {
+          const next = rule.nextState.toLowerCase()
+          if (!reachable.has(next)) {
+            reachable.add(next)
+            queue.push(next)
+          }
+        }
+      }
+    }
+    for (const state of workflow.states) {
+      if (!reachable.has(state.toLowerCase())) {
+        errors.push(
+          `Workflow "${workflow.name}" state "${state}" is unreachable from initialState "${workflow.initialState}"`,
+        )
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Invalid workflow.md:\n- ${errors.join('\n- ')}`)
+  }
+}
+
 /**
  * Generates a deterministic action ID slug from an action label and target state.
  *
@@ -101,13 +197,15 @@ export function parseWorkflowMarkdown(markdown: string): WorkflowDefinition {
       ? data.initialState.trim()
       : states[0] || 'Draft'
 
-  return {
+  const workflow: WorkflowDefinition = {
     name,
     initialState,
     statusField,
     states,
     rules,
   }
+  validateWorkflowDefinition(workflow)
+  return workflow
 }
 
 /**

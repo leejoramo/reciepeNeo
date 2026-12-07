@@ -4,7 +4,8 @@
 
 import { Elysia } from 'elysia'
 import { buildAppUrl } from '@/config'
-import { requirePermission } from '@/guards/auth'
+import { canReadContentItem, scopeFor } from '@/content/contentService'
+import { type AuthUser, requirePermission } from '@/guards/auth'
 import { listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
 
 /**
@@ -12,8 +13,11 @@ import { listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
  */
 export const searchApi = new Elysia({ prefix: '/api/search' }).get(
   '/index',
-  () => {
-    const recipes = listRecipeSummaries()
+  (ctx) => {
+    const user = (ctx as unknown as { user?: AuthUser | null }).user
+    const recipes = listRecipeSummaries().filter((r) =>
+      canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
+    )
     const categories = listCategories()
     const tagSet = new Set<string>()
 

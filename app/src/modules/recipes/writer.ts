@@ -4,8 +4,32 @@
 
 import { stringifyFrontmatter } from '@/content/frontmatter'
 import { type ImageEntry, serializeImagesMarkdownSection } from '@/content/imageGallery'
+import { parseMarkdownDocument } from '@/content/markdownStore'
 import type { RecipeFormInput } from './schemas'
 import type { Amount, Recipe } from './types'
+
+const RECIPE_KNOWN_FM_KEYS = new Set([
+  'status',
+  'author',
+  'tags',
+  'scale',
+  'scales',
+  'default_scales',
+  'servings',
+  'yields',
+  'yield',
+  'title',
+])
+
+const RECIPE_KNOWN_SECTIONS = new Set([
+  'description',
+  'ingredients',
+  'instructions',
+  'directions',
+  'steps',
+  'method',
+  'images',
+])
 
 /**
  * Formats an array of Amount yields back into a concise servings string (e.g. "6 portions").
@@ -32,14 +56,31 @@ export function serializeRecipeFromForm(
   input: Pick<
     RecipeFormInput,
     'title' | 'description' | 'tags' | 'servings' | 'ingredients' | 'instructions'
-  > & { defaultScales?: string; status?: string; author?: string; images?: ImageEntry[] },
+  > & {
+    defaultScales?: string
+    status?: string
+    author?: string
+    images?: ImageEntry[]
+    originalRaw?: string
+  },
 ): string {
+  const existingDoc = input.originalRaw ? parseMarkdownDocument(input.originalRaw) : null
+  const extraFrontmatter: Record<string, unknown> = {}
+  if (existingDoc) {
+    for (const [k, v] of Object.entries(existingDoc.frontmatter)) {
+      if (!RECIPE_KNOWN_FM_KEYS.has(k)) {
+        extraFrontmatter[k] = v
+      }
+    }
+  }
+
   const tagsList = input.tags
     .split(',')
     .map((t) => t.trim())
     .filter(Boolean)
 
   const frontmatterData: Record<string, unknown> = {
+    ...extraFrontmatter,
     status: (input.status || 'Draft').trim().toLowerCase(),
   }
   if (input.author && input.author.trim()) {
@@ -69,6 +110,15 @@ export function serializeRecipeFromForm(
 
   sections.push(`## Ingredients\n\n${input.ingredients.trim()}`)
   sections.push(`## Instructions\n\n${input.instructions.trim()}`)
+
+  // Preserve any hand-authored extra `##` sections (e.g. `## Notes`, `## Equipment`, `## Source`) verbatim
+  if (existingDoc) {
+    for (const sec of existingDoc.sections) {
+      if (!RECIPE_KNOWN_SECTIONS.has(sec.key) && sec.body) {
+        sections.push(`## ${sec.heading}\n\n${sec.body}`)
+      }
+    }
+  }
 
   const imagesMd = serializeImagesMarkdownSection(input.images || [])
   if (imagesMd) {
