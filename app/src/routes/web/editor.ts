@@ -20,7 +20,7 @@ import {
   type StoredRecipe,
 } from '@/modules/recipes/storage'
 import { formatYieldsText, serializeRecipeFromForm } from '@/modules/recipes/writer'
-import { renderSchemaFields } from '@/schemaEngine/htmlBuilder'
+import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import { getContentType } from '@/schemaEngine/registry'
 import {
   getAllowedActions,
@@ -110,6 +110,7 @@ function renderRecipeEditorView(
     stored: options.stored,
     existingTags,
     fields,
+    pageScripts: getSchemaWidgetScripts(contentType.definition, context),
     workflow: {
       name: contentType.workflow.name,
       currentState: options.currentState,

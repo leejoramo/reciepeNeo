@@ -54,11 +54,23 @@ export function renderPug(templatePath: string, locals: Record<string, unknown> 
   }
 
   const basePath = config.prefix
+  const pageScripts = new Set<string>(
+    Array.isArray(locals.pageScripts) ? (locals.pageScripts as string[]) : [],
+  )
+  const useScript = (scriptPath: string): void => {
+    if (typeof scriptPath === 'string' && scriptPath.trim()) {
+      pageScripts.add(scriptPath.trim())
+    }
+  }
+  const getPageScripts = (): string[] => Array.from(pageScripts)
+
   const mergedLocals: Record<string, unknown> = {
     appName: 'recipeNeo',
     basePath,
     assetVersion: config.appEnv === 'development' ? String(Date.now()) : ASSET_VERSION,
     url: (targetPath: string) => buildAppUrl(targetPath, basePath),
+    useScript,
+    getPageScripts,
     formatMountainDate,
     formatMountainDateTime,
     formatMountainTime,

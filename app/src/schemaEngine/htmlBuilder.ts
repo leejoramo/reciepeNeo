@@ -33,6 +33,40 @@ const WIDGET_TEMPLATE_MAP: Record<WidgetType, string> = {
   'scale-presets': 'scalePresets.pug',
 }
 
+const WIDGET_SCRIPT_MAP: Partial<Record<WidgetType, string>> = {
+  'tiptap': '/static/js/tiptap-editor.js',
+  'image-dropzone': '/static/js/image-gallery-editor.js',
+  'image-gallery': '/static/js/image-gallery-editor.js',
+  'scale-presets': '/static/js/scale-presets-editor.js',
+}
+
+/**
+ * Returns the deduplicated list of browser ES module scripts required by all visible
+ * widgets in `definition` (plus the shared `client-validation.js` controller).
+ *
+ * @param definition - ContentTypeDefinition from `schema.json`
+ * @param context - Workflow state & role evaluation context
+ * @returns Deduplicated array of static JS paths
+ */
+export function getSchemaWidgetScripts(
+  definition: ContentTypeDefinition,
+  context: EvaluationContext,
+): string[] {
+  const scripts = new Set<string>()
+  for (const field of Object.values(definition.fields)) {
+    const access = evaluateFieldAccess(field, context)
+    if (!access.visible) {
+      continue
+    }
+    const scriptPath = WIDGET_SCRIPT_MAP[field.widget]
+    if (scriptPath) {
+      scripts.add(scriptPath)
+    }
+  }
+  scripts.add('/static/js/client-validation.js')
+  return Array.from(scripts)
+}
+
 /**
  * Compiles and caches a widget Pug template from `src/templates/fields/`.
  *

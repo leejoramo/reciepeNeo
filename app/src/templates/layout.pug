@@ -136,4 +136,7 @@ html(lang="en", data-theme="neo2")
 
     script(type="module", src=url(`/static/js/core.js?v=${assetVersion}`), nonce=nonce)
     script(type="module", src=url(`/static/js/global-search.js?v=${assetVersion}`), nonce=nonce)
+    if getPageScripts
+      each scriptPath in getPageScripts()
+        script(type="module", src=url(`${scriptPath}?v=${assetVersion}`), nonce=nonce)
     block scripts

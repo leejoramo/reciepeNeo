@@ -59,6 +59,4 @@ block content
       small= `Last updated: ${formatMountainDateTime(stored.updatedAt)}`
 
 block scripts
-  script(type="module", src=url(`/static/js/number-stepper.js?v=${assetVersion}`), nonce=nonce)
-  script(type="module", src=url(`/static/js/scaling-control.js?v=${assetVersion}`), nonce=nonce)
   script(type="module", src=url(`/static/js/recipe-view.js?v=${assetVersion}`), nonce=nonce)

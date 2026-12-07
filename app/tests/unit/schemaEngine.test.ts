@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { parseRecipeStatus } from '@/modules/recipes/parser'
 import { evaluateFieldAccess } from '@/schemaEngine/fieldAccess'
-import { renderSchemaFields } from '@/schemaEngine/htmlBuilder'
+import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import { getContentType, listContentTypes } from '@/schemaEngine/registry'
 import {
   getAllowedActions,
@@ -113,5 +113,17 @@ describe('Schema Engine, workflow.md & Unified Zod Builder', () => {
     expect(fields.ingredients).toContain('data-preset="ingredients"')
     expect(fields.ingredients).toContain('aria-invalid="true"')
     expect(fields.ingredients).toContain('Ingredients is required')
+
+    // Auto-registered widget scripts are deduplicated even with 3 Tiptap fields
+    const scripts = getSchemaWidgetScripts(definition, {
+      currentState: 'Draft',
+      userRoles: ['Owner'],
+    })
+    expect(scripts).toEqual([
+      '/static/js/scale-presets-editor.js',
+      '/static/js/tiptap-editor.js',
+      '/static/js/image-gallery-editor.js',
+      '/static/js/client-validation.js',
+    ])
   })
 })

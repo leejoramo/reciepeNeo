@@ -4,6 +4,7 @@ include /templates/components/icon
 include /templates/components/numberStepper
 
 mixin scalingControl(opts)
+  - if (typeof useScript === 'function') useScript('/static/js/scaling-control.js')
   - const presets = (opts.scaleButtons && opts.scaleButtons.length > 0) ? opts.scaleButtons : [0.5, 1, 1.5, 2, 3]
   - const hasCustomDefaults = Boolean(opts.defaultScales && opts.defaultScales.length > 0)
   - const defaultScale = hasCustomDefaults ? opts.defaultScales[0] : 1

@@ -13,6 +13,7 @@ include /templates/components/icon
 //-   })
 
 mixin numberStepper(opts)
+  - if (typeof useScript === 'function') useScript('/static/js/number-stepper.js')
   - const stepVal = opts.step !== undefined ? opts.step : 1
   - const minVal = opts.min !== undefined ? opts.min : 0
   - const maxVal = opts.max !== undefined ? opts.max : 9999
