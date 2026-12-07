@@ -62,24 +62,48 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 
 ---
 
-## 5. Future CMS & Personal Hub Modules
-- [ ] **Blog / Plain Content Pages (`src/modules/blog/`)**
-  - Clean-slate implementation reusing `src/content/` (`frontmatter.ts`, `markdown.ts`, `imageService.ts`, `gitOperations.ts`) with optional draft/published status and date-based sorting.
-- [ ] **Comments on Content (`src/modules/comments/`)**
-  - Relational `comments` table in `bun:sqlite` linked to content type + slug + authenticated `user_id`, with lightweight HTMX or `ApiClient` partial updates.
-- [ ] **Simple Inventory System (`src/modules/inventory/`)**
-  - SQLite-backed pantry/household inventory with categories, quantities, low-stock thresholds, and quick +/- controls (ideal candidate for HTMX partial swaps).
-- [ ] **Task Lists (`src/modules/tasks/`)**
-  - SQLite-backed personal/shared checklists with due dates, assignments, and instant completion toggles.
-- [ ] **Calendar (`src/modules/calendar/`)**
-  - SQLite-backed events & meal-planning calendar with Mountain Time (`America/Denver`) rendering and optional iCal (`.ics`) feed export.
+## 5. Phase A — Security, OIDC & Core Architecture Hardening (Review #1)
+> Full audit & confirmed decisions: [`project_review_1.md`](project_review_1.md)
+
+- [ ] **A1. Fail-Closed Auth, Global Default-Deny & HTTP Hygiene (`S1`, `S5`, `S8`, `S11`, `S13`)**
+  - Default `AUTH_ENABLED=true` everywhere (local dev opts out via `.env`); refuse startup in `APP_ENV=production` if `AUTH_ENABLED !== true`.
+  - Add global default-deny `onBeforeHandle` with explicit public allow-list (`/login`, `/login/local`, `/auth/oidc/*`, `/heartbeat`, `/static/*`) + route-enumeration integration test.
+  - Drop `_csrf` query-string acceptance; bind authenticated CSRF strictly to session token; add `(IP, identifier)` login rate limiter with eviction; consistent `Secure` cookies in prod; block `\` in `sanitizeNextUrl()`; generic `500` errors in prod + escaped fallback HTML.
+- [ ] **A2. Sanitizer & Upload Hardening (`S9`, `S12`)**
+  - Replace regex `sanitizeHtml()` in `src/content/markdown.ts` with a strict allowlist sanitizer built on **Bun's native `HTMLRewriter`**.
+  - Disallow `.gif` uploads (remove `'gif'` from `allowedImageExtensions` alongside `.svg`) so 100% of uploads go through native `Bun.Image`.
+- [ ] **A3. Built-in OIDC + Break-Glass Admin + API Tokens + Audit Logs (`Q2/Q2b`, `S3`, `S4`, `S7`)**
+  - Migration `003`: add `oidc_identities`, `users.allow_local_password`, `api_tokens` (hashed, user-bound, revocable), `audit_logs`, and drop legacy migration-001 tables/roles/permissions (`user_roles`, `group_roles`, `viewer`/`editor`/`admin`, `recipes:*`).
+  - Implement Authorization Code + PKCE OIDC flow (compatible with Google/Apple directly or Clerk Hosted OIDC) with strict pre-provisioned allow-list (`is_active = 1`, zero auto-signup, zero auto-role).
+  - Enhance `/admin/users` with deactivate/reactivate user, remove-from-group, passwordless OIDC employee provisioning, and API token management.
+- [ ] **A4. Shared `ContentService`, Lossless `MarkdownDocumentStore`, Concurrency & WidgetManifest (`S2`, `S6`, `S7`, `S10`, `D1`–`D5`, `W1`–`W3`)**
+  - Resolve Plone-Lite `scope_path` against logical content scopes (`scopeFor(module, category, slug)`) using unified `content:*` powers; filter `Draft`/`Archived` across `/`, `/recipes`, `/search`, `/api/search/index`, REST API, and images; enforce `workflow.md` + per-field `readonlyIf` on both Web and REST mutations.
+  - Switch authenticated image GETs to `Cache-Control: private` and remove legacy standalone image POST/delete routes.
+  - Build lossless `MarkdownDocumentStore` (preserving unknown YAML frontmatter & `##` sections; restricting Tiptap section headings to `H3+`), per-repo async Git mutex, and optimistic concurrency (`baseRevision`).
+  - Add startup Zod/graph/role validation for `workflow.md`, unify widgets into `WidgetManifest` with `FieldDataType` coercion, memoize `getConfig()`, move `mainApp` behind `import.meta.main`, and add Git-HEAD/mtime index cache invalidation.
+- [ ] **A5. CSS Semantic Tokens, Palette/Scheme Split & Unconditional WCAG AA (`C1`, `C2`, `C3`)**
+  - Refactor `src/styles/themes.css` to a pure semantic token layer, split `data-palette` + `data-scheme` so Neo/Neo2 support Dark mode, and enforce WCAG 2.1 AA `color-contrast` on the default theme in E2E.
 
 ---
 
-## 6. Production Readiness & Deployment (Deferred Until Servers Exist)
+## 6. Phase B — Production Readiness & Deployment
 - [ ] **Create `Containerfile.prod` and `start-prod.fish`**
-  - Minimal production Bun image (no Playwright browsers or dev tools), non-root user, healthcheck on `/heartbeat`, and SOPS/secret injection for `SESSION_SECRET`.
+  - Minimal production Bun image (no Playwright browsers or dev tools), non-root user, healthcheck on `/heartbeat`, and SOPS/secret injection for `SESSION_SECRET` and OIDC credentials.
 - [ ] **Create Ansible deployment playbooks (`app/ansible/`)**
-  - Provision target host(s), systemd Podman service unit, Nginx TLS reverse proxy (with `APP_PREFIX=""` at root `/`), and automated SQLite + `recipes/` Git backups.
+  - Provision target host(s), systemd Podman service unit, Nginx TLS reverse proxy (with `APP_PREFIX=""` at root `/` and `/login` rate-limiting), and automated SQLite + `recipes/` Git backups.
 - [ ] **SQLite backup & performance review**
   - Add an `rs_tools backup-db` command (using SQLite online backup) and revisit indexing/caching if the recipe or CMS collection grows large.
+
+---
+
+## 7. Phase C — Future CMS & Personal Hub Modules
+- [ ] **Blog / Plain Content Pages (`src/modules/blog/`)**
+  - Built on the shared `MarkdownDocumentStore` + `ContentService` (`schema.json` + `workflow.md`) with date-based sorting.
+- [ ] **Comments on Content (`src/modules/comments/`)**
+  - Relational `comments` table in `bun:sqlite` linked to content type + slug + authenticated `user_id`, powered by native ESM + `ApiClient`.
+- [ ] **Simple Inventory System (`src/modules/inventory/`)**
+  - SQLite-backed pantry/household inventory with categories, quantities, low-stock thresholds, and quick +/- controls via native ESM + `ApiClient`.
+- [ ] **Task Lists (`src/modules/tasks/`)**
+  - SQLite-backed personal/shared checklists with due dates, assignments, and instant completion toggles via native ESM + `ApiClient`.
+- [ ] **Calendar (`src/modules/calendar/`)**
+  - SQLite-backed events & meal-planning calendar with Mountain Time (`America/Denver`) rendering and optional iCal (`.ics`) feed export.
