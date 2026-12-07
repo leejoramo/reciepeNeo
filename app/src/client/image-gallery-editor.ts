@@ -384,9 +384,13 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           img.alt = labelText
           const up = card.querySelector<HTMLButtonElement>('[data-gallery-move="up"]')
           const down = card.querySelector<HTMLButtonElement>('[data-gallery-move="down"]')
+          const auto = card.querySelector<HTMLButtonElement>('[data-gallery-auto-focal="true"]')
+          const view = card.querySelector<HTMLButtonElement>('[data-gallery-view="true"]')
           const del = card.querySelector<HTMLButtonElement>('[data-gallery-delete="true"]')
           up?.setAttribute('aria-label', `Move ${labelText} earlier`)
           down?.setAttribute('aria-label', `Move ${labelText} later`)
+          auto?.setAttribute('aria-label', `Auto-detect focal point for ${labelText}`)
+          view?.setAttribute('aria-label', `Preview ${labelText}`)
           if (del) {
             del.setAttribute(
               'aria-label',
@@ -438,9 +442,32 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           actions.appendChild(downBtn)
         }
 
+        const autoBtn = document.createElement('button')
+        autoBtn.type = 'button'
+        autoBtn.className = 'image-gallery-icon-btn'
+        autoBtn.dataset.galleryAutoFocal = 'true'
+        autoBtn.title = 'Auto-detect focal point'
+        autoBtn.setAttribute('aria-label', `Auto-detect focal point for ${item.title || item.filename}`)
+        autoBtn.textContent = 'Auto'
+        autoBtn.disabled = isDeleted
+        autoBtn.addEventListener('click', () => {
+          const smart = detectSmartFocalPoint(img)
+          item.focalPoint = smart
+          if (item.kind === 'new') {
+            item.autoDetectedFocal = true
+          }
+          img.style.objectPosition = smart
+          const [sx, sy] = parseFocalCoords(smart)
+          focalDot.style.left = `${sx}%`
+          focalDot.style.top = `${sy}%`
+          syncFormState()
+        })
+        actions.appendChild(autoBtn)
+
         const zoomBtn = document.createElement('button')
         zoomBtn.type = 'button'
         zoomBtn.className = 'image-gallery-icon-btn'
+        zoomBtn.dataset.galleryView = 'true'
         zoomBtn.title = 'Preview full photo'
         zoomBtn.setAttribute('aria-label', `Preview ${item.title || item.filename}`)
         zoomBtn.textContent = 'View'
