@@ -80,7 +80,7 @@ export function resolveSafeContentPath(baseDir: string, ...relativeSegments: str
  */
 export function isSafeImageFilename(
   filename: string,
-  allowedExtensions: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']),
+  allowedExtensions: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'webp']),
 ): boolean {
   try {
     const safe = sanitizePathSegment(filename)

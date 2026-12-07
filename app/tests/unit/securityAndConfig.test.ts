@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { buildAppUrl, normalizePrefix } from '@/config'
-import { registerAuthProvider, resolveRequestUser, userHasPermission } from '@/guards/auth'
+import { buildAppUrl, getConfig, normalizePrefix } from '@/config'
+import { sanitizeHtml } from '@/content/markdown'
+import { isPublicPath, registerAuthProvider, resolveRequestUser, userHasPermission } from '@/guards/auth'
 import { generateCsrfToken, safeCompare } from '@/guards/csrf'
+import { sanitizeNextUrl } from '@/routes/web/auth'
 import { isSafeImageFilename, resolveSafeContentPath, slugify } from '@/utils/pathSafety'
 
 describe('Config, Path Safety, CSRF & Auth Stubs', () => {
@@ -26,8 +28,65 @@ describe('Config, Path Safety, CSRF & Auth Stubs', () => {
     )
     expect(slugify("Mom's Café & Soup!")).toBe('moms-cafe-and-soup')
     expect(isSafeImageFilename('photo.jpg')).toBe(true)
+    expect(isSafeImageFilename('photo.webp')).toBe(true)
     expect(isSafeImageFilename('../evil.jpg')).toBe(false)
     expect(isSafeImageFilename('script.svg')).toBe(false)
+    expect(isSafeImageFilename('anim.gif')).toBe(false)
+  })
+
+  it('defaults AUTH_ENABLED=true and refuses production startup with AUTH_ENABLED=false', () => {
+    expect(getConfig({}).authEnabled).toBe(true)
+    expect(() =>
+      getConfig({
+        APP_ENV: 'production',
+        SESSION_SECRET: 'a-strong-production-secret-value-1234',
+        AUTH_ENABLED: 'false',
+      }),
+    ).toThrow('AUTH_ENABLED must be true in production.')
+  })
+
+  it('evaluates explicit public allow-list paths and blocks open redirects', () => {
+    expect(isPublicPath('/login')).toBe(true)
+    expect(isPublicPath('/login/local')).toBe(true)
+    expect(isPublicPath('/heartbeat')).toBe(true)
+    expect(isPublicPath('/static/css/recipeserver.css')).toBe(true)
+    expect(isPublicPath('/auth/oidc/callback')).toBe(true)
+    expect(isPublicPath('/')).toBe(false)
+    expect(isPublicPath('/recipes')).toBe(false)
+    expect(isPublicPath('/api/recipes')).toBe(false)
+
+    const fallback = buildAppUrl('/')
+    expect(sanitizeNextUrl('/recipes/dessert/cake')).toBe('/recipes/dessert/cake')
+    expect(sanitizeNextUrl('//evil.com')).toBe(fallback)
+    expect(sanitizeNextUrl('/\\evil.com')).toBe(fallback)
+    expect(sanitizeNextUrl('https://evil.com')).toBe(fallback)
+    expect(sanitizeNextUrl('/ok\r\nSet-Cookie: bad=1')).toBe(fallback)
+  })
+
+  it('sanitizes XSS vectors with Bun native HTMLRewriter while preserving safe Markdown & scaling spans', () => {
+    const dirty =
+      '<p>Hello <span class="scaled-measurement is-scaled" data-base-amount="600">1200g</span> ' +
+      '<em data-scalable="true">2 cups</em></p>' +
+      '<img src="ok.jpg" alt="Pie" onerror="alert(1)">' +
+      '<img/onerror=alert(2) src="x.png">' +
+      '<a href="&#x6a;avascript:alert(3)">bad</a>' +
+      '<a href="https://example.com/recipe">good</a>' +
+      '<script>alert(4)</script>' +
+      '<svg onload="alert(5)"><animate></animate></svg>' +
+      '<form action="https://evil.com"><input name="pw"></form>'
+
+    const clean = sanitizeHtml(dirty)
+    expect(clean).toContain('class="scaled-measurement is-scaled"')
+    expect(clean).toContain('data-base-amount="600"')
+    expect(clean).toContain('data-scalable="true"')
+    expect(clean).toContain('href="https://example.com/recipe"')
+    expect(clean).not.toContain('onerror')
+    expect(clean).not.toContain('javascript:')
+    expect(clean).not.toContain('<script')
+    expect(clean).not.toContain('<svg')
+    expect(clean).not.toContain('<form')
+    expect(clean).not.toContain('<input')
+    expect(clean).toContain('href="#"')
   })
 
   it('derives deterministic HMAC CSRF tokens and compares safely', () => {

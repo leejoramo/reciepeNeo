@@ -222,20 +222,71 @@ export function getEffectiveRolesForItem(
   return roles
 }
 
+const PUBLIC_EXACT_PATHS = new Set(['/login', '/login/local', '/heartbeat'])
+const PUBLIC_PREFIX_PATHS = ['/static/', '/auth/oidc/']
+
 /**
- * Elysia plugin that derives `user` and `hasPermission` onto every request context.
+ * Checks whether a normalized logical path (with `APP_PREFIX` stripped) is on the
+ * explicit public allow-list accessible without an authenticated session.
+ *
+ * @param logicalPath - Normalized request pathname (e.g. `'/login'`, `'/recipes'`)
+ * @returns True if the path is publicly accessible without authentication
+ */
+export function isPublicPath(logicalPath: string): boolean {
+  const normalized = logicalPath.length > 1 ? logicalPath.replace(/\/+$/, '') : logicalPath
+  if (PUBLIC_EXACT_PATHS.has(normalized)) {
+    return true
+  }
+  return PUBLIC_PREFIX_PATHS.some((prefix) => logicalPath.startsWith(prefix))
+}
+
+/**
+ * Elysia plugin that derives `user` and `hasPermission` onto every request context,
+ * and enforces global default-deny authentication when `AUTH_ENABLED=true` on all
+ * routes outside the explicit public allow-list (`isPublicPath`).
  *
  * @param app - Elysia instance
- * @returns Elysia instance with derived auth context
+ * @returns Elysia instance with derived auth context and default-deny guard
  */
 export const authPlugin = <T extends AnyElysia>(app: T) =>
-  app.derive({ as: 'global' }, async ({ request }) => {
-    const user = await resolveRequestUser(request)
-    return {
-      user,
-      hasPermission: (permission: Permission) => userHasPermission(user, permission),
-    }
-  })
+  app
+    .derive({ as: 'global' }, async ({ request }) => {
+      const user = await resolveRequestUser(request)
+      return {
+        user,
+        hasPermission: (permission: Permission) => userHasPermission(user, permission),
+      }
+    })
+    .onBeforeHandle({ as: 'global' }, (ctx) => {
+      const config = getConfig()
+      if (!config.authEnabled) {
+        return
+      }
+      const user = (ctx as { user?: AuthUser | null }).user
+      if (user) {
+        return
+      }
+      const logicalPath = getLogicalRequestPath(ctx.request.url)
+      if (isPublicPath(logicalPath)) {
+        return
+      }
+
+      const url = new URL(ctx.request.url)
+      const acceptsJson =
+        (ctx.request.headers.get('accept') || '').includes('application/json') ||
+        url.pathname.includes('/api/')
+
+      if (acceptsJson) {
+        ctx.set.status = 401
+        return { error: 'Authentication required' }
+      }
+      const nextTarget = `${url.pathname}${url.search}`
+      const loginUrl = buildAppUrl(`/login?next=${encodeURIComponent(nextTarget)}`)
+      return new Response(null, {
+        status: 302,
+        headers: { Location: loginUrl },
+      })
+    })
 
 /**
  * Creates a beforeHandle guard requiring an authenticated user and specific permission/power.

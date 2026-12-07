@@ -65,11 +65,11 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ## 5. Phase A — Security, OIDC & Core Architecture Hardening (Review #1)
 > Full audit & confirmed decisions: [`project_review_1.md`](project_review_1.md)
 
-- [ ] **A1. Fail-Closed Auth, Global Default-Deny & HTTP Hygiene (`S1`, `S5`, `S8`, `S11`, `S13`)**
+- [x] **A1. Fail-Closed Auth, Global Default-Deny & HTTP Hygiene (`S1`, `S5`, `S8`, `S11`, `S13`)**
   - Default `AUTH_ENABLED=true` everywhere (local dev opts out via `.env`); refuse startup in `APP_ENV=production` if `AUTH_ENABLED !== true`.
   - Add global default-deny `onBeforeHandle` with explicit public allow-list (`/login`, `/login/local`, `/auth/oidc/*`, `/heartbeat`, `/static/*`) + route-enumeration integration test.
   - Drop `_csrf` query-string acceptance; bind authenticated CSRF strictly to session token; add `(IP, identifier)` login rate limiter with eviction; consistent `Secure` cookies in prod; block `\` in `sanitizeNextUrl()`; generic `500` errors in prod + escaped fallback HTML.
-- [ ] **A2. Sanitizer & Upload Hardening (`S9`, `S12`)**
+- [x] **A2. Sanitizer & Upload Hardening (`S9`, `S12`)**
   - Replace regex `sanitizeHtml()` in `src/content/markdown.ts` with a strict allowlist sanitizer built on **Bun's native `HTMLRewriter`**.
   - Disallow `.gif` uploads (remove `'gif'` from `allowedImageExtensions` alongside `.svg`) so 100% of uploads go through native `Bun.Image`.
 - [ ] **A3. Built-in OIDC + Break-Glass Admin + API Tokens + Audit Logs (`Q2/Q2b`, `S3`, `S4`, `S7`)**

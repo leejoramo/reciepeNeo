@@ -129,7 +129,7 @@ export const csrfGuard = <T extends AnyElysia>(app: T) =>
       }
     })
     .onBeforeHandle({ as: 'global' }, (ctx) => {
-      const { request, body, query, headers, cookie, set } = ctx
+      const { request, body, headers, cookie, set } = ctx
       const user = (ctx as { user?: AuthUser | null }).user
 
       if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
@@ -145,22 +145,19 @@ export const csrfGuard = <T extends AnyElysia>(app: T) =>
           ? cookie.guestCsrfToken.value
           : readCookieValue(request.headers.get('cookie'), 'guestCsrfToken')
 
-      const validTokens = [
-        user?.sessionToken ? generateCsrfToken(user.sessionToken) : '',
-        guestSeed ? generateCsrfToken(guestSeed) : '',
-      ].filter(Boolean)
+      // Authenticated sessions must strictly use their session-bound CSRF token (never the pre-login guest seed)
+      const expectedToken = user?.sessionToken
+        ? generateCsrfToken(user.sessionToken)
+        : guestSeed
+          ? generateCsrfToken(guestSeed)
+          : ''
 
       const bodyObj = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
       const submittedToken =
         (typeof bodyObj._csrf === 'string' ? bodyObj._csrf : '') ||
-        (typeof (query as Record<string, unknown>)?._csrf === 'string'
-          ? String((query as Record<string, unknown>)._csrf)
-          : '') ||
         (headers['x-csrf-token'] ?? '')
 
-      const isValid =
-        Boolean(submittedToken) &&
-        validTokens.some((expected) => safeCompare(submittedToken, expected))
+      const isValid = Boolean(submittedToken) && Boolean(expectedToken) && safeCompare(submittedToken, expectedToken)
 
       if (!isValid) {
         const pathname = new URL(request.url).pathname

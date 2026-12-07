@@ -39,8 +39,18 @@ export function applySecurityHeaders(ctx: any): void {
   }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 /**
  * Global Elysia error handler rendering either clean semantic HTML or JSON errors.
+ * Masks raw internal exception messages on `500` errors in production.
  *
  * @param ctx - Elysia onError context
  * @returns HTML or JSON error response
@@ -56,7 +66,8 @@ export function handleServerErrors(ctx: any): unknown {
 
   let statusCode = 500
   let title = 'Server Error'
-  let message = errObj.message || 'An unexpected error occurred.'
+  const rawMessage = errObj.message || 'An unexpected error occurred.'
+  let message = rawMessage
 
   if (code === 'NOT_FOUND') {
     statusCode = 404
@@ -69,7 +80,10 @@ export function handleServerErrors(ctx: any): unknown {
 
   set.status = statusCode
   if (statusCode >= 500) {
-    log.ERROR(`${request.method} ${pathname} (${statusCode}): ${message}`, errObj)
+    log.ERROR(`${request.method} ${pathname} (${statusCode}): ${rawMessage}`, errObj)
+    if (getConfig().appEnv === 'production') {
+      message = 'An internal server error occurred.'
+    }
   }
 
   if (wantsJson) {
@@ -85,6 +99,6 @@ export function handleServerErrors(ctx: any): unknown {
       message,
     })
   } catch {
-    return `<!doctype html><html lang="en"><body><main><h1>${statusCode} — ${title}</h1><p>${message}</p></main></body></html>`
+    return `<!doctype html><html lang="en"><body><main><h1>${statusCode} — ${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`
   }
 }

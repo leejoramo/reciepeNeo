@@ -26,7 +26,6 @@ const MIME_BY_EXT: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
-  '.gif': 'image/gif',
   '.webp': 'image/webp',
 }
 
@@ -150,11 +149,6 @@ export async function processAndSaveImage(
   }
 
   const targetPath = resolveSafeContentPath(bundleDir, targetFilename)
-
-  if (ext === '.gif') {
-    await Bun.write(targetPath, inputBuffer)
-    return targetFilename
-  }
 
   try {
     let pipeline = new Bun.Image(inputBuffer).resize(config.maxImageWidth, config.maxImageHeight, {

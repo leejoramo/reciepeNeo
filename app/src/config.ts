@@ -40,7 +40,7 @@ const envSchema = z.object({
   APP_PREFIX: z.string().default(''),
   RECIPES_DIR: z.string().optional(),
   SQLITE_DB_PATH: z.string().optional(),
-  AUTH_ENABLED: z.string().default('false'),
+  AUTH_ENABLED: z.string().default('true'),
   SESSION_SECRET: z.string().default('dev-secret-change-in-production'),
   API_KEYS: z.string().default(''),
   GIT_ENABLED: z.string().default('true'),
@@ -99,6 +99,11 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     throw new Error('SESSION_SECRET must be set to a strong value in production.')
   }
 
+  const authEnabled = parseBool(parsed.AUTH_ENABLED)
+  if (appEnv === 'production' && !authEnabled) {
+    throw new Error('AUTH_ENABLED must be true in production.')
+  }
+
   const defaultRecipesDir = path.resolve(APP_ROOT, '..', 'recipes')
   const defaultSqlitePath = path.resolve(APP_ROOT, 'data', 'recipeserver.sqlite')
 
@@ -117,7 +122,7 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
         ? ':memory:'
         : path.resolve(APP_ROOT, parsed.SQLITE_DB_PATH)
       : defaultSqlitePath,
-    authEnabled: parseBool(parsed.AUTH_ENABLED),
+    authEnabled,
     sessionSecret: parsed.SESSION_SECRET,
     apiKeys,
     gitEnabled: appEnv === 'testing' ? false : parseBool(parsed.GIT_ENABLED),
@@ -129,7 +134,7 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     maxUploadBytes: parsed.MAX_UPLOAD_BYTES,
     recipesPerPage: parsed.RECIPES_PER_PAGE,
     searchMinLength: parsed.SEARCH_MIN_LENGTH,
-    allowedImageExtensions: new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']),
+    allowedImageExtensions: new Set(['png', 'jpg', 'jpeg', 'webp']),
     computerName: process.env.HOST_HOSTNAME || os.hostname(),
   }
 }

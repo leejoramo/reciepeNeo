@@ -235,4 +235,88 @@ describe('Integration: /login, /logout & /admin/users RBAC CRUD', () => {
     expect(afterLogout.status).toBe(302)
     expect(afterLogout.headers.get('location')).toContain('/login')
   })
+
+  it('enforces global default-deny across protected web/API routes while keeping allow-listed paths public', async () => {
+    // Public allow-list paths must be reachable without a session
+    for (const pub of ['/heartbeat', '/login', '/static/css/recipeserver.css']) {
+      const res = await app.handle(new Request(`http://localhost${pub}`))
+      expect(res.status).toBe(200)
+    }
+
+    // Protected web HTML routes must redirect to /login
+    for (const webPath of [
+      '/',
+      '/recipes',
+      '/recipes/new',
+      '/search',
+      '/stats',
+      '/validate-all',
+      '/export-all',
+      '/admin/users',
+    ]) {
+      const res = await app.handle(new Request(`http://localhost${webPath}`))
+      expect(res.status).toBe(302)
+      expect(res.headers.get('location')).toContain('/login')
+    }
+
+    // Protected API routes must return 401 JSON
+    for (const apiPath of ['/api/info', '/api/recipes', '/api/search/index']) {
+      const res = await app.handle(new Request(`http://localhost${apiPath}`))
+      expect(res.status).toBe(401)
+    }
+  })
+
+  it('rejects _csrf in query string and rejects pre-login guest CSRF token after sign-in', async () => {
+    const guestSeed = 'guest-seed-csrf-hardening'
+    const guestCsrf = generateCsrfToken(guestSeed)
+
+    // 1. Query-string ?_csrf= must be rejected on POST /login
+    const queryCsrfRes = await app.handle(
+      new Request(`http://localhost/login?_csrf=${guestCsrf}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': `guestCsrfToken=${guestSeed}`,
+        },
+        body: new URLSearchParams({
+          identifier: 'superadmin',
+          password: 'AdminPassword123!',
+        }),
+      }),
+    )
+    expect(queryCsrfRes.status).toBe(403)
+
+    // 2. Sign in legitimately and verify guestCsrf no longer works for authenticated POST
+    const loginRes = await app.handle(
+      new Request('http://localhost/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': `guestCsrfToken=${guestSeed}`,
+        },
+        body: new URLSearchParams({
+          identifier: 'superadmin',
+          password: 'AdminPassword123!',
+          _csrf: guestCsrf,
+        }),
+      }),
+    )
+    expect(loginRes.status).toBe(302)
+    const sessionToken = extractSessionToken(loginRes)
+
+    const staleGuestRes = await app.handle(
+      new Request('http://localhost/admin/groups', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': `rs_session=${sessionToken}; guestCsrfToken=${guestSeed}`,
+        },
+        body: new URLSearchParams({
+          name: 'ShouldFail',
+          _csrf: guestCsrf,
+        }),
+      }),
+    )
+    expect(staleGuestRes.status).toBe(403)
+  })
 })
