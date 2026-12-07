@@ -11,6 +11,8 @@ import {
   listMentionableUsers,
   listRenderedComments,
   resolveParentContent,
+  toggleCommentResolved,
+  toggleCommentThumb,
 } from '@/modules/comments/commentsService'
 
 /**
@@ -150,6 +152,78 @@ export const commentsApi = new Elysia({ prefix: '/api/comments' })
         return { deleted: true, commentId }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to delete comment'
+        ctx.set.status = msg.toLowerCase().includes('forbidden')
+          ? 403
+          : msg.toLowerCase().includes('not found')
+            ? 404
+            : msg.toLowerCase().includes('archived')
+              ? 409
+              : 400
+        return { error: msg }
+      }
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
+  .post(
+    '/:contentType/:category/:slug/:commentId/thumbs',
+    async (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      if (!user) {
+        ctx.set.status = 401
+        return { error: 'Authentication required' }
+      }
+      const contentType = decodeURIComponent(ctx.params.contentType)
+      const contentId = `${decodeURIComponent(ctx.params.category)}/${decodeURIComponent(ctx.params.slug)}`
+      const commentId = decodeURIComponent(ctx.params.commentId)
+      const parent = resolveParentContent(contentType, contentId)
+      if (
+        !parent ||
+        !canReadContentItem(user, parent.scopePath, parent.status, parent.author)
+      ) {
+        ctx.set.status = 404
+        return { error: 'Content item not found' }
+      }
+
+      try {
+        return await toggleCommentThumb(user, parent, commentId)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to toggle thumbs-up'
+        ctx.set.status = msg.toLowerCase().includes('forbidden')
+          ? 403
+          : msg.toLowerCase().includes('not found')
+            ? 404
+            : msg.toLowerCase().includes('archived')
+              ? 409
+              : 400
+        return { error: msg }
+      }
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
+  .post(
+    '/:contentType/:category/:slug/:commentId/resolve',
+    async (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      if (!user) {
+        ctx.set.status = 401
+        return { error: 'Authentication required' }
+      }
+      const contentType = decodeURIComponent(ctx.params.contentType)
+      const contentId = `${decodeURIComponent(ctx.params.category)}/${decodeURIComponent(ctx.params.slug)}`
+      const commentId = decodeURIComponent(ctx.params.commentId)
+      const parent = resolveParentContent(contentType, contentId)
+      if (
+        !parent ||
+        !canReadContentItem(user, parent.scopePath, parent.status, parent.author)
+      ) {
+        ctx.set.status = 404
+        return { error: 'Content item not found' }
+      }
+
+      try {
+        return await toggleCommentResolved(user, parent, commentId)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to toggle resolved state'
         ctx.set.status = msg.toLowerCase().includes('forbidden')
           ? 403
           : msg.toLowerCase().includes('not found')

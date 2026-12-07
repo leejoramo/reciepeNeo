@@ -68,6 +68,8 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                     hidden=(notifTotal === 0 ? true : undefined)
                   )= notifTotal > 0 ? notifTotal : ''
               li
+                a(href=url('/profile'), title="My Profile") Profile
+              li
                 form.inline-logout-form(action=url('/logout'), method="POST")
                   button.outline(type="submit")= `Sign Out (${user.username})`
 
@@ -115,6 +117,8 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
             - const mNotifTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
             li
               a(href=url('/notifications'))= mNotifTotal > 0 ? `Notifications (${mNotifTotal})` : 'Notifications'
+            li
+              a(href=url('/profile')) My Profile
             li
               form(action=url('/logout'), method="POST")
                 button.outline(type="submit")= `Sign Out (${user.username})`

@@ -398,6 +398,13 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     const commentsSection = page.locator('[data-comments-section="true"]')
     await expect(commentsSection).toBeVisible()
 
+    // Progressive-disclosure composer starts collapsed and expands on click
+    const composerTrigger = commentsSection.locator('[data-action="expand-composer"]')
+    await expect(composerTrigger).toBeVisible()
+    await expect(commentsSection.locator('[data-comment-form="true"]')).toBeHidden()
+    await composerTrigger.click()
+    await expect(commentsSection.locator('[data-comment-form="true"]')).toBeVisible()
+
     // Verify compact Tiptap comment preset toolbar (inline-only, no headings or lists)
     const commentToolbar = commentsSection.locator('.comment-composer .tiptap-toolbar')
     await expect(commentToolbar.getByRole('button', { name: 'Bold' })).toBeVisible()
@@ -407,38 +414,73 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(commentToolbar.getByRole('button', { name: 'Link' })).toBeVisible()
     await expect(commentToolbar.getByRole('button', { name: 'H3' })).toHaveCount(0)
 
-    // Post a new comment
+    // Post a new comment via Ctrl+Enter keyboard shortcut
+    const initialCount = await commentsSection.locator('.comment-card').count()
     const editor = commentsSection.locator('.comment-composer .ProseMirror')
     await editor.click()
     await editor.type('E2E comment with extra vanilla bean!')
-    await commentsSection.getByRole('button', { name: 'Post Comment' }).click()
+    await page.keyboard.press('Control+Enter')
+
+    // Composer collapses back after posting
+    await expect(composerTrigger).toBeVisible()
 
     const card = commentsSection.locator('.comment-card').last()
     await expect(card).toContainText('E2E comment with extra vanilla bean!')
-    await expect(commentsSection.locator('#comments-heading')).toContainText('Comments (1)')
+    await expect(commentsSection.locator('#comments-heading')).toContainText(
+      `Comments (${initialCount + 1})`,
+    )
 
-    // Strict WCAG 2.1 AA check with rendered comment card
+    // Toggle thumbs-up reaction on and verify tooltip + aria-pressed + WCAG AA
+    const thumbBtn = card.locator('[data-action="toggle-thumb"]')
+    await expect(thumbBtn).toHaveAttribute('aria-pressed', 'false')
+    await thumbBtn.click()
+    await expect(thumbBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(thumbBtn).toContainText('1')
+    await expect(thumbBtn).toHaveAttribute('title', /Thumbs up: @/)
+
+    // Strict WCAG 2.1 AA check with rendered comment card & active thumbs-up
     expect(await getAxeViolations(page)).toEqual([])
 
+    // Toggle thumbs-up back off
+    await thumbBtn.click()
+    await expect(thumbBtn).toHaveAttribute('aria-pressed', 'false')
+
+    // Resolve comment -> stays visible inline for 7 days with ✓ Resolved badge, then Reopen
+    await card.getByRole('button', { name: 'Resolve' }).click()
+    await expect(card).toHaveClass(/is-resolved/)
+    await expect(card.locator('[data-comment-resolved-badge="true"]')).toContainText('Resolved')
+    await expect(card.locator('[data-comment-resolved-meta="true"]')).toContainText('Resolved by @')
+    expect(await getAxeViolations(page)).toEqual([])
+    await card.getByRole('button', { name: 'Reopen' }).click()
+    await expect(card).not.toHaveClass(/is-resolved/)
+    await expect(card.locator('[data-comment-resolved-badge="true"]')).toHaveCount(0)
+
     // Inline Edit
-    await card.getByRole('button', { name: 'Edit' }).click()
-    const editEditor = card.locator('.comment-edit-form .ProseMirror')
+    const reopenedCard = commentsSection.locator('.comment-card').last()
+    await reopenedCard.getByRole('button', { name: 'Edit' }).click()
+    const editEditor = reopenedCard.locator('.comment-edit-form .ProseMirror')
     await expect(editEditor).toBeVisible()
     await editEditor.click()
     await page.keyboard.press('Control+a')
     await editEditor.type('Updated E2E comment text!')
-    await card.getByRole('button', { name: 'Save' }).click()
-    await expect(card).toContainText('Updated E2E comment text!')
-    await expect(card.locator('.comment-edited')).toBeVisible()
+    await reopenedCard.getByRole('button', { name: 'Save' }).click()
+    await expect(reopenedCard).toContainText('Updated E2E comment text!')
+    await expect(reopenedCard.locator('.comment-edited')).toBeVisible()
 
     // Delete comment (auto-accept confirm dialog) so repo stays clean
     page.once('dialog', (dialog) => dialog.accept())
-    await card.getByRole('button', { name: 'Delete' }).click()
-    await expect(commentsSection.locator('#comments-heading')).toContainText('Comments (0)')
+    await reopenedCard.getByRole('button', { name: 'Delete' }).click()
+    await expect(commentsSection.locator('#comments-heading')).toContainText(
+      `Comments (${initialCount})`,
+    )
 
-    // Visit /notifications hub and verify strict WCAG 2.1 AA
+    // Visit /notifications hub and /profile and verify strict WCAG 2.1 AA
     await page.goto('/notifications')
     await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
+    expect(await getAxeViolations(page)).toEqual([])
+
+    await page.goto('/profile')
+    await expect(page.getByRole('heading', { name: 'My Profile' })).toBeVisible()
     expect(await getAxeViolations(page)).toEqual([])
 
     expect(cspErrors).toEqual([])

@@ -1,0 +1,51 @@
+extends /templates/layout
+
+block content
+  section.profile-page
+    header.profile-header
+      h1 My Profile
+      p Update your display name and profile avatar shown on comments and notifications.
+
+    article
+      .profile-summary
+        if profileUser.avatarUrl
+          img.profile-avatar-preview(
+            src=profileUser.avatarUrl,
+            alt=`${profileUser.displayName} avatar`,
+            width="72",
+            height="72"
+          )
+        else
+          span.profile-avatar-fallback(aria-hidden="true")= profileUser.initials
+        div
+          strong= profileUser.displayName
+          p
+            small= `@${profileUser.username}${profileUser.email ? ` · ${profileUser.email}` : ''}`
+
+      if !profileUser.isRealAccount
+        p
+          small Sign in with a real user account to update your profile.
+      else
+        form(action=url('/profile'), method="POST", enctype="multipart/form-data")
+          label(for="profile-display-name") Full Name
+          input#profile-display-name(
+            type="text",
+            name="displayName",
+            value=profileUser.displayName,
+            required
+          )
+
+          label(for="profile-avatar") Avatar Photo (PNG, JPEG, or WebP — resized to 160×160 JPEG)
+          input#profile-avatar(
+            type="file",
+            name="avatar",
+            accept="image/png,image/jpeg,image/webp"
+          )
+
+          if profileUser.avatarUrl
+            label(for="profile-remove-avatar")
+              input#profile-remove-avatar(type="checkbox", name="removeAvatar", value="1")
+              |  Remove current avatar photo (revert to initials)
+
+          .workflow-actions
+            button(type="submit") Save Profile

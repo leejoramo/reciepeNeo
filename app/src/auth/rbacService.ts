@@ -18,6 +18,7 @@ export interface UserRecord {
   display_name: string
   is_active: number
   allow_local_password?: number
+  avatar_version?: number
   created_at: string
 }
 
@@ -216,6 +217,90 @@ export async function verifyUserCredentials(
 }
 
 /**
+ * Looks up a user account by numeric primary key ID (excluding avatar BLOB bytes).
+ *
+ * @param userId - User ID
+ * @param db - Optional SQLite database
+ * @returns UserRecord or null
+ */
+export function getUserById(userId: number, db: Database = getDatabase()): UserRecord | null {
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return null
+  }
+  return (
+    db
+      .query<UserRecord, [number]>(
+        `SELECT id, username, email, display_name, is_active, allow_local_password, avatar_version, created_at
+         FROM users
+         WHERE id = ?`,
+      )
+      .get(userId) ?? null
+  )
+}
+
+/** Input payload for updating a user's profile (Full Name, Email, optional Password, Avatar). */
+export interface UpdateUserProfileInput {
+  displayName?: string
+  email?: string
+  password?: string
+  avatarBlob?: Uint8Array | null
+  removeAvatar?: boolean
+}
+
+/**
+ * Updates a user's Full Name (`display_name`), optional email, optional Argon2id password,
+ * and optional JPEG avatar BLOB (incrementing `avatar_version` for cache busting).
+ *
+ * @param userId - Target user ID
+ * @param input - Fields to update
+ * @param db - Optional SQLite database
+ * @returns Updated UserRecord or null if user does not exist
+ */
+export async function updateUserProfile(
+  userId: number,
+  input: UpdateUserProfileInput,
+  db: Database = getDatabase(),
+): Promise<UserRecord | null> {
+  const existing = getUserById(userId, db)
+  if (!existing) {
+    return null
+  }
+
+  const nextDisplayName =
+    input.displayName !== undefined ? input.displayName.trim() || existing.username : existing.display_name
+  const nextEmail = input.email !== undefined ? input.email.trim().toLowerCase() : existing.email
+  if (!nextEmail) {
+    throw new Error('Email cannot be empty.')
+  }
+
+  db.query(
+    "UPDATE users SET display_name = ?, email = ?, updated_at = datetime('now') WHERE id = ?",
+  ).run(nextDisplayName, nextEmail, userId)
+
+  if (input.password !== undefined && input.password.length > 0) {
+    if (input.password.length < 8) {
+      throw new Error('Password must be at least 8 characters.')
+    }
+    const passwordHash = await Bun.password.hash(input.password, { algorithm: 'argon2id' })
+    db.query(
+      "UPDATE users SET password_hash = ?, allow_local_password = 1, updated_at = datetime('now') WHERE id = ?",
+    ).run(passwordHash, userId)
+  }
+
+  if (input.removeAvatar) {
+    db.query(
+      "UPDATE users SET avatar_blob = NULL, avatar_version = 0, updated_at = datetime('now') WHERE id = ?",
+    ).run(userId)
+  } else if (input.avatarBlob && input.avatarBlob.byteLength > 0) {
+    db.query(
+      "UPDATE users SET avatar_blob = ?, avatar_mime = 'image/jpeg', avatar_version = COALESCE(avatar_version, 0) + 1, updated_at = datetime('now') WHERE id = ?",
+    ).run(input.avatarBlob, userId)
+  }
+
+  return getUserById(userId, db)
+}
+
+/**
  * Activates or deactivates a user account. Deactivating immediately deletes all active sessions.
  *
  * @param userId - Target user ID
@@ -411,7 +496,7 @@ export function getUserBySessionToken(
   const tokenHash = hashSessionToken(rawToken)
   const row = db
     .query<UserRecord & { expires_at: string }, [string]>(
-      `SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.created_at, s.expires_at
+      `SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.avatar_version, u.created_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND u.is_active = 1`,
@@ -433,6 +518,7 @@ export function getUserBySessionToken(
     email: row.email,
     display_name: row.display_name,
     is_active: row.is_active,
+    avatar_version: row.avatar_version,
     created_at: row.created_at,
   }
 }
@@ -665,7 +751,7 @@ export function listRbacOverview(db: Database = getDatabase()): {
 } {
   const users = db
     .query<UserRecord, []>(
-      'SELECT id, username, email, display_name, is_active, allow_local_password, created_at FROM users ORDER BY username',
+      'SELECT id, username, email, display_name, is_active, allow_local_password, avatar_version, created_at FROM users ORDER BY username',
     )
     .all()
   const groups = db

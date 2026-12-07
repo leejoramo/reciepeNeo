@@ -8,13 +8,15 @@ block content
     article
       header
         h2 Create User
-      form(action=url('/admin/users'), method="POST")
+      form(action=url('/admin/users'), method="POST", enctype="multipart/form-data")
         label(for="new-username") Username
         input#new-username(type="text", name="username", required)
         label(for="new-email") Email
         input#new-email(type="email", name="email", required)
-        label(for="new-display-name") Display Name
-        input#new-display-name(type="text", name="displayName")
+        label(for="new-display-name") Full Name
+        input#new-display-name(type="text", name="displayName", placeholder="e.g. Betty Cooper")
+        label(for="new-avatar") Avatar Photo (optional, PNG/JPEG/WebP)
+        input#new-avatar(type="file", name="avatar", accept="image/png,image/jpeg,image/webp")
         label(for="new-password") Local Break-Glass Password (optional, min 8 chars)
         input#new-password(type="password", name="password", minlength="8", placeholder="Leave blank for OIDC-only")
         button(type="submit") Create User
@@ -51,22 +53,33 @@ block content
       table
         thead
           tr
-            th Username
+            th User
             th Email
             th Auth Mode
             th Status
-            th Action
+            th Actions
         tbody
           each u in users
             tr
-              td= u.username
+              td
+                .admin-user-cell
+                  if u.avatarUrl
+                    img.comment-avatar-img(src=u.avatarUrl, alt="", width="28", height="28")
+                  else
+                    span.comment-avatar(aria-hidden="true")= u.initials || u.username.slice(0, 2).toUpperCase()
+                  div
+                    strong= u.display_name || u.username
+                    div
+                      small= `@${u.username}`
               td= u.email
               td= u.allow_local_password ? 'OIDC + Local' : 'OIDC Only'
               td= u.is_active ? 'Active' : 'Deactivated'
               td
-                form(action=url(`/admin/users/${u.id}/toggle-active`), method="POST")
-                  input(type="hidden", name="active", value=u.is_active ? '0' : '1')
-                  button.outline(type="submit")= u.is_active ? 'Deactivate' : 'Reactivate'
+                .admin-user-actions
+                  a.outline(href=url(`/admin/users/${u.id}/edit`), role="button") Edit
+                  form(action=url(`/admin/users/${u.id}/toggle-active`), method="POST")
+                    input(type="hidden", name="active", value=u.is_active ? '0' : '1')
+                    button.outline(type="submit")= u.is_active ? 'Deactivate' : 'Reactivate'
 
   if memberships && memberships.length > 0
     section

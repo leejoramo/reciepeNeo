@@ -8,6 +8,7 @@
  */
 
 import type { AnyElysia } from 'elysia'
+import { buildUserAvatarUrl } from '@/auth/avatarService'
 import {
   type EffectiveUserGrant,
   getUserByApiToken,
@@ -59,6 +60,7 @@ export interface AuthUser {
   username: string
   email: string
   displayName: string
+  avatarUrl?: string | null
   groups: string[]
   roles: string[]
   permissions: ReadonlySet<Permission>
@@ -124,7 +126,13 @@ export function getLogicalRequestPath(requestUrl: string): string {
  * @returns Resolved AuthUser or null
  */
 function buildAuthUserFromGrants(
-  userRow: { id: number; username: string; email: string; display_name: string },
+  userRow: {
+    id: number
+    username: string
+    email: string
+    display_name: string
+    avatar_version?: number
+  },
   logicalPath: string,
   sessionToken?: string,
 ): AuthUser {
@@ -144,6 +152,7 @@ function buildAuthUserFromGrants(
     username: userRow.username,
     email: userRow.email,
     displayName: userRow.display_name || userRow.username,
+    avatarUrl: buildUserAvatarUrl(userRow.id, userRow.avatar_version),
     groups,
     roles: Array.from(roles),
     permissions,

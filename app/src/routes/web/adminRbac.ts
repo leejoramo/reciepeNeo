@@ -6,20 +6,25 @@
 
 import { Elysia } from 'elysia'
 import { listRecentAuditLogs, recordAuditEvent } from '@/auth/auditService'
+import { buildUserAvatarUrl, processAvatarBuffer } from '@/auth/avatarService'
 import {
   addUserToGroup,
   createApiToken,
   createGroup,
   createUser,
+  getUserById,
   grantRole,
   listRbacOverview,
   removeUserFromGroup,
   revokeApiToken,
   revokeRoleGrant,
   setUserActive,
+  updateUserProfile,
 } from '@/auth/rbacService'
 import { buildAppUrl } from '@/config'
 import { type AuthUser, requirePermission } from '@/guards/auth'
+import { getAuthorInitials } from '@/modules/comments/parser'
+import { extractUploadedFile } from '@/routes/web/profile'
 import { redirectWithFlash } from '@/utils/flash'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
@@ -42,12 +47,115 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
       const overview = listRbacOverview()
       const auditLogs = listRecentAuditLogs(25)
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      const usersWithAvatars = overview.users.map((u) => ({
+        ...u,
+        initials: getAuthorInitials(u.display_name || u.username, u.username),
+        avatarUrl: buildUserAvatarUrl(u.id, u.avatar_version),
+      }))
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('admin_rbac.pug', {
         title: 'Users, Groups, Scoped Roles & Tokens',
         ...overview,
+        users: usersWithAvatars,
         auditLogs,
       })
+    },
+    { beforeHandle: requirePermission('admin:users') },
+  )
+  .get(
+    '/users/:id/edit',
+    (ctx) => {
+      const targetId = Number(ctx.params.id)
+      const target = getUserById(targetId)
+      if (!target) {
+        return redirectWithFlash(buildAppUrl('/admin/users'), 'User not found.', 'error')
+      }
+      const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
+      return renderPug('admin_user_edit.pug', {
+        title: `Edit User: ${target.display_name || target.username}`,
+        targetUser: {
+          ...target,
+          initials: getAuthorInitials(target.display_name || target.username, target.username),
+          avatarUrl: buildUserAvatarUrl(target.id, target.avatar_version),
+        },
+      })
+    },
+    { beforeHandle: requirePermission('admin:users') },
+  )
+  .post(
+    '/users/:id/edit',
+    async (ctx) => {
+      const targetId = Number(ctx.params.id)
+      const actor = getActor(ctx)
+      const target = getUserById(targetId)
+      if (!target) {
+        return redirectWithFlash(buildAppUrl('/admin/users'), 'User not found.', 'error')
+      }
+
+      const data = (ctx.body ?? {}) as Record<string, unknown>
+      const displayName = String(data.displayName ?? '').trim()
+      const email = String(data.email ?? '').trim()
+      const password = String(data.password ?? '')
+      const removeAvatar = String(data.removeAvatar ?? '') === '1'
+      const avatarFile = extractUploadedFile(data.avatar)
+
+      if (!email) {
+        return redirectWithFlash(
+          buildAppUrl(`/admin/users/${targetId}/edit`),
+          'Email is required.',
+          'error',
+        )
+      }
+      if (password.length > 0 && password.length < 8) {
+        return redirectWithFlash(
+          buildAppUrl(`/admin/users/${targetId}/edit`),
+          'New password must be at least 8 characters.',
+          'error',
+        )
+      }
+
+      try {
+        let avatarBlob: Uint8Array | undefined
+        if (avatarFile && !removeAvatar) {
+          const bytes = new Uint8Array(await avatarFile.arrayBuffer())
+          avatarBlob = await processAvatarBuffer(bytes, avatarFile.name, avatarFile.type)
+        }
+
+        const updated = await updateUserProfile(targetId, {
+          displayName: displayName || target.username,
+          email,
+          password: password || undefined,
+          avatarBlob,
+          removeAvatar,
+        })
+        if (!updated) {
+          return redirectWithFlash(buildAppUrl('/admin/users'), 'User not found.', 'error')
+        }
+
+        recordAuditEvent({
+          actorUserId: actor.id,
+          actorUsername: actor.username,
+          eventType: 'user_updated',
+          target: updated.username,
+          details: {
+            updatedPassword: password.length >= 8,
+            updatedAvatar: Boolean(avatarBlob),
+            removedAvatar: removeAvatar,
+          },
+        })
+        return redirectWithFlash(
+          buildAppUrl('/admin/users'),
+          `Updated user "${updated.display_name}" (@${updated.username}).`,
+          'success',
+        )
+      } catch (err) {
+        return redirectWithFlash(
+          buildAppUrl(`/admin/users/${targetId}/edit`),
+          err instanceof Error ? err.message : 'Failed to update user.',
+          'error',
+        )
+      }
     },
     { beforeHandle: requirePermission('admin:users') },
   )
@@ -77,6 +185,7 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
       }
 
       try {
+        const avatarFile = extractUploadedFile(data.avatar)
         const created = await createUser({
           username,
           email,
@@ -84,6 +193,11 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
           password: password || undefined,
           allowLocalPassword: password.length >= 8,
         })
+        if (avatarFile) {
+          const bytes = new Uint8Array(await avatarFile.arrayBuffer())
+          const avatarBlob = await processAvatarBuffer(bytes, avatarFile.name, avatarFile.type)
+          await updateUserProfile(created.id, { avatarBlob })
+        }
         recordAuditEvent({
           actorUserId: actor.id,
           actorUsername: actor.username,

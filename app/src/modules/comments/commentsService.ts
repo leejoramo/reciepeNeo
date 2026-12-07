@@ -5,6 +5,7 @@
 
 import type { Database } from 'bun:sqlite'
 import { recordAuditEvent } from '@/auth/auditService'
+import { buildUserAvatarUrl } from '@/auth/avatarService'
 import { buildAppUrl } from '@/config'
 import { resolveGitAuthor } from '@/content/gitOperations'
 import { getDatabase } from '@/database/sqlite'
@@ -21,12 +22,17 @@ import {
   syncNotificationEventEdit,
 } from '@/modules/notifications/notificationService'
 import { getStoredRecipe, updateRecipeCommentCount } from '@/modules/recipes/storage'
-import { formatMountainTimestamp } from '@/utils/timeZone'
+import {
+  formatMountainTimestamp,
+  formatRelativeMountainTime,
+  isMountainTimestampOlderThanDays,
+} from '@/utils/timeZone'
 import { markdownCommentStore } from './markdownStore'
 import {
   buildCommentExcerpt,
   extractMentions,
   generateCommentId,
+  getAuthorInitials,
   renderCommentHtml,
   stripBlockMarkdown,
 } from './parser'
@@ -131,7 +137,33 @@ function isModeratorOnScope(user: AuthUser | null | undefined, scopePath: string
 }
 
 /**
- * Lists and renders all comments for a content item with per-comment edit/delete/ack flags.
+ * Loads a username -> `{ displayName, avatarUrl }` lookup map from SQLite for rendering comments.
+ */
+function loadUserProfileMap(
+  db: Database,
+): Map<string, { displayName: string; avatarUrl: string | null }> {
+  const map = new Map<string, { displayName: string; avatarUrl: string | null }>()
+  try {
+    const rows = db
+      .query<{ id: number; username: string; display_name: string; avatar_version: number }, []>(
+        'SELECT id, username, display_name, avatar_version FROM users',
+      )
+      .all()
+    for (const r of rows) {
+      map.set(r.username.toLowerCase(), {
+        displayName: (r.display_name || r.username).trim(),
+        avatarUrl: buildUserAvatarUrl(r.id, r.avatar_version),
+      })
+    }
+  } catch {
+    // Fallback to username if users table is unavailable
+  }
+  return map
+}
+
+/**
+ * Lists and renders all comments for a content item with display names, initials, avatars,
+ * relative timestamps, resolution state, and per-comment edit/delete/ack flags.
  *
  * @param user - Viewing AuthUser
  * @param parent - Resolved ParentContentInfo
@@ -145,14 +177,32 @@ export function listRenderedComments(
 ): RenderedComment[] {
   const entries = markdownCommentStore.list(parent.contentType, parent.contentId)
   const ackMap = getCommentAckMap(parent.contentType, parent.contentId, user?.id ?? null, db)
+  const profileMap = loadUserProfileMap(db)
   const canModerate = isModeratorOnScope(user, parent.scopePath)
   const viewerUsername = (user?.username || '').trim().toLowerCase()
 
   return entries.map((entry) => {
     const isAuthor = Boolean(viewerUsername) && entry.author.toLowerCase() === viewerUsername
     const ackInfo = ackMap.get(entry.id)
+    const thumbs = entry.thumbs ?? []
+    const profile = profileMap.get(entry.author.toLowerCase())
+    const authorDisplayName = profile?.displayName || entry.author
+    const isResolved = Boolean(entry.resolvedBy && entry.resolvedAt)
+    const isCollapsedResolved =
+      isResolved && isMountainTimestampOlderThanDays(entry.resolvedAt, 7)
     return {
       ...entry,
+      authorDisplayName,
+      authorInitials: getAuthorInitials(authorDisplayName, entry.author),
+      authorAvatarUrl: profile?.avatarUrl ?? null,
+      relativeTime: formatRelativeMountainTime(entry.timestamp),
+      isResolved,
+      isCollapsedResolved,
+      ...(entry.resolvedAt
+        ? { resolvedRelativeTime: formatRelativeMountainTime(entry.resolvedAt) }
+        : {}),
+      thumbs,
+      hasThumbedUp: Boolean(viewerUsername) && thumbs.includes(viewerUsername),
       bodyHtml: renderCommentHtml(entry.bodyMarkdown),
       canEdit: !parent.isArchived && isAuthor,
       canDelete: !parent.isArchived && (isAuthor || canModerate),
@@ -233,8 +283,17 @@ export async function addComment(
     db,
   )
 
+  const authorDisplayName = user.displayName || user.username
   return {
     ...newEntry,
+    authorDisplayName,
+    authorInitials: getAuthorInitials(authorDisplayName, newEntry.author),
+    authorAvatarUrl: user.avatarUrl ?? null,
+    relativeTime: formatRelativeMountainTime(newEntry.timestamp),
+    isResolved: false,
+    isCollapsedResolved: false,
+    thumbs: [],
+    hasThumbedUp: false,
     bodyHtml: renderCommentHtml(cleaned),
     canEdit: true,
     canDelete: true,
@@ -310,8 +369,25 @@ export async function editComment(
   const ackMap = getCommentAckMap(parent.contentType, parent.contentId, user.id, db)
   const ackInfo = ackMap.get(commentId)
 
+  const thumbs = updatedEntry.thumbs ?? []
+  const viewerUsername = user.username.toLowerCase()
+  const authorDisplayName = user.displayName || user.username
+
   return {
     ...updatedEntry,
+    authorDisplayName,
+    authorInitials: getAuthorInitials(authorDisplayName, updatedEntry.author),
+    authorAvatarUrl: user.avatarUrl ?? null,
+    relativeTime: formatRelativeMountainTime(updatedEntry.timestamp),
+    isResolved: Boolean(updatedEntry.resolvedBy && updatedEntry.resolvedAt),
+    isCollapsedResolved:
+      Boolean(updatedEntry.resolvedBy && updatedEntry.resolvedAt) &&
+      isMountainTimestampOlderThanDays(updatedEntry.resolvedAt, 7),
+    ...(updatedEntry.resolvedAt
+      ? { resolvedRelativeTime: formatRelativeMountainTime(updatedEntry.resolvedAt) }
+      : {}),
+    thumbs,
+    hasThumbedUp: thumbs.includes(viewerUsername),
     bodyHtml: renderCommentHtml(cleaned),
     canEdit: true,
     canDelete: true,
@@ -379,5 +455,127 @@ export async function deleteComment(
       },
       db,
     )
+  }
+}
+
+/**
+ * Toggles the authenticated user's thumbs-up reaction on a comment (`> thumbs: @user1, @user2`).
+ * Quiet reaction: does not emit a notification and stays separate from `@mention` acknowledgment.
+ * Blocked on Archived items.
+ *
+ * @param user - Authenticated user toggling their thumbs-up
+ * @param parent - Resolved ParentContentInfo
+ * @param commentId - Target comment ID
+ * @returns Updated `{ commentId, thumbs, hasThumbedUp }`
+ */
+export async function toggleCommentThumb(
+  user: AuthUser,
+  parent: ParentContentInfo,
+  commentId: string,
+): Promise<{ commentId: string; thumbs: string[]; hasThumbedUp: boolean }> {
+  if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
+    throw new Error('Forbidden: cannot react to unreadable content')
+  }
+  if (parent.isArchived) {
+    throw new Error('Archived content is read-only; reactions are locked.')
+  }
+
+  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
+  const idx = existing.findIndex((c) => c.id === commentId)
+  if (idx === -1) {
+    throw new Error('Comment not found.')
+  }
+
+  const handle = user.username.trim().toLowerCase()
+  const currentThumbs = [...(existing[idx].thumbs ?? [])]
+  const alreadyPos = currentThumbs.indexOf(handle)
+  let hasThumbedUp: boolean
+  if (alreadyPos >= 0) {
+    currentThumbs.splice(alreadyPos, 1)
+    hasThumbedUp = false
+  } else {
+    currentThumbs.push(handle)
+    hasThumbedUp = true
+  }
+
+  const updatedList = [...existing]
+  updatedList[idx] = {
+    ...existing[idx],
+    ...(currentThumbs.length > 0 ? { thumbs: currentThumbs } : { thumbs: undefined }),
+  }
+
+  await markdownCommentStore.saveAll(
+    parent.contentType,
+    parent.contentId,
+    updatedList,
+    `${hasThumbedUp ? 'Add' : 'Remove'} thumbs-up on comment ${commentId} (${parent.contentType}/${parent.contentId})`,
+    resolveGitAuthor(user),
+  )
+
+  return {
+    commentId,
+    thumbs: currentThumbs,
+    hasThumbedUp,
+  }
+}
+
+/**
+ * Toggles a comment's resolved state (`> resolved: @user · YYYY-MM-DD HH:MM:SS`).
+ * Any reader may resolve or reopen a comment (blocked on Archived items).
+ * Quiet action: does not emit a notification and stays separate from `@mention` ack.
+ *
+ * @param user - Authenticated user resolving or reopening the comment
+ * @param parent - Resolved ParentContentInfo
+ * @param commentId - Target comment ID
+ * @returns Updated `{ commentId, isResolved, resolvedBy, resolvedAt }`
+ */
+export async function toggleCommentResolved(
+  user: AuthUser,
+  parent: ParentContentInfo,
+  commentId: string,
+): Promise<{
+  commentId: string
+  isResolved: boolean
+  resolvedBy?: string
+  resolvedAt?: string
+}> {
+  if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
+    throw new Error('Forbidden: cannot resolve comments on unreadable content')
+  }
+  if (parent.isArchived) {
+    throw new Error('Archived content is read-only; comments cannot be resolved.')
+  }
+
+  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
+  const idx = existing.findIndex((c) => c.id === commentId)
+  if (idx === -1) {
+    throw new Error('Comment not found.')
+  }
+
+  const currentlyResolved = Boolean(existing[idx].resolvedBy && existing[idx].resolvedAt)
+  const isResolved = !currentlyResolved
+  const resolvedBy = isResolved ? user.username.trim().toLowerCase() : undefined
+  const resolvedAt = isResolved ? formatMountainTimestamp() : undefined
+
+  const updatedList = [...existing]
+  updatedList[idx] = {
+    ...existing[idx],
+    resolvedBy,
+    resolvedAt,
+  }
+
+  await markdownCommentStore.saveAll(
+    parent.contentType,
+    parent.contentId,
+    updatedList,
+    `${isResolved ? 'Resolve' : 'Reopen'} comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+    resolveGitAuthor(user),
+  )
+
+  return {
+    commentId,
+    isResolved,
+    resolvedBy,
+    resolvedAt,
   }
 }

@@ -10,10 +10,22 @@ export interface CommentEntry {
   editedAt?: string
   bodyMarkdown: string
   mentions: string[]
+  thumbs?: string[]
+  resolvedBy?: string
+  resolvedAt?: string
 }
 
 /** Enriched comment prepared for HTML rendering or REST JSON responses. */
 export interface RenderedComment extends CommentEntry {
+  authorDisplayName: string
+  authorInitials: string
+  authorAvatarUrl?: string | null
+  relativeTime: string
+  isResolved: boolean
+  isCollapsedResolved: boolean
+  resolvedRelativeTime?: string
+  thumbs: string[]
+  hasThumbedUp: boolean
   bodyHtml: string
   canEdit: boolean
   canDelete: boolean

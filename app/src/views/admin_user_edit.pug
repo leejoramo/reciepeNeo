@@ -1,0 +1,72 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+
+block content
+  +breadcrumbs([
+    { label: 'Home', href: url('/') },
+    { label: 'Users & RBAC', href: url('/admin/users') },
+    { label: `Edit @${targetUser.username}` },
+  ])
+
+  section.profile-page
+    header.profile-header
+      h1= `Edit User: ${targetUser.display_name || targetUser.username}`
+      p= `Username: @${targetUser.username} · Status: ${targetUser.is_active ? 'Active' : 'Deactivated'}`
+
+    article
+      .profile-summary
+        if targetUser.avatarUrl
+          img.profile-avatar-preview(
+            src=targetUser.avatarUrl,
+            alt=`${targetUser.display_name || targetUser.username} avatar`,
+            width="72",
+            height="72"
+          )
+        else
+          span.profile-avatar-fallback(aria-hidden="true")= targetUser.initials
+        div
+          strong= targetUser.display_name || targetUser.username
+          p
+            small= `@${targetUser.username} · ${targetUser.email}`
+
+      form(action=url(`/admin/users/${targetUser.id}/edit`), method="POST", enctype="multipart/form-data")
+        label(for="edit-display-name") Full Name
+        input#edit-display-name(
+          type="text",
+          name="displayName",
+          value=targetUser.display_name || '',
+          placeholder="e.g. Betty Cooper",
+          required
+        )
+
+        label(for="edit-email") Email
+        input#edit-email(
+          type="email",
+          name="email",
+          value=targetUser.email,
+          required
+        )
+
+        label(for="edit-password") New Local Password (optional, min 8 chars)
+        input#edit-password(
+          type="password",
+          name="password",
+          minlength="8",
+          placeholder="Leave blank to keep existing password"
+        )
+
+        label(for="edit-avatar") Avatar Photo (PNG, JPEG, or WebP — resized to 160×160 JPEG)
+        input#edit-avatar(
+          type="file",
+          name="avatar",
+          accept="image/png,image/jpeg,image/webp"
+        )
+
+        if targetUser.avatarUrl
+          label(for="edit-remove-avatar")
+            input#edit-remove-avatar(type="checkbox", name="removeAvatar", value="1")
+            |  Remove current avatar photo (revert to initials)
+
+        .workflow-actions
+          button(type="submit") Save Changes
+          a.outline(href=url('/admin/users'), role="button") Back to Users

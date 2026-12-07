@@ -28,6 +28,7 @@ import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
 import { webMainRoutes } from '@/routes/web/main'
 import { webNotificationRoutes } from '@/routes/web/notifications'
+import { webProfileRoutes } from '@/routes/web/profile'
 import { webRecipeRoutes } from '@/routes/web/recipes'
 import { resolveSafeContentPath } from '@/utils/pathSafety'
 
@@ -86,6 +87,7 @@ export function createApp() {
     .use(webAuthRoutes)
     .use(webAdminRbacRoutes)
     .use(webNotificationRoutes)
+    .use(webProfileRoutes)
     .use(webMainRoutes)
     .use(webEditorRoutes)
     .use(webImageRoutes)

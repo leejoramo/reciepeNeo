@@ -227,6 +227,127 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     expect(updated.comment.bodyHtml).toContain('<strong>nutmeg</strong>')
   })
 
+  it('toggles thumbs-up reactions on/off in comments.md quietly without emitting notifications', async () => {
+    const sarahCsrf = generateCsrfToken(readerSession)
+    const thumbOnRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/thumbs`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    expect(thumbOnRes.status).toBe(200)
+    const onData = (await thumbOnRes.json()) as { thumbs: string[]; hasThumbedUp: boolean }
+    expect(onData.thumbs).toEqual(['sarah'])
+    expect(onData.hasThumbedUp).toBe(true)
+
+    const rawFile = fs.readFileSync(
+      path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
+      'utf-8',
+    )
+    expect(rawFile).toContain('> thumbs: @sarah')
+
+    // Superadmin has 0 notifications from Sarah's quiet thumbs-up
+    const adminCountsRes = await app.handle(
+      new Request('http://localhost/api/notifications/count', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    const adminCounts = (await adminCountsRes.json()) as { totalBadgeCount: number }
+    expect(adminCounts.totalBadgeCount).toBe(0)
+
+    // Toggle off removes `> thumbs:` line
+    const thumbOffRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/thumbs`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    expect(thumbOffRes.status).toBe(200)
+    const offData = (await thumbOffRes.json()) as { thumbs: string[]; hasThumbedUp: boolean }
+    expect(offData.thumbs).toEqual([])
+    expect(offData.hasThumbedUp).toBe(false)
+
+    const rawAfter = fs.readFileSync(
+      path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
+      'utf-8',
+    )
+    expect(rawAfter).not.toContain('> thumbs:')
+  })
+
+  it('toggles comment Resolve/Reopen state in comments.md quietly', async () => {
+    const sarahCsrf = generateCsrfToken(readerSession)
+    const resolveRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    expect(resolveRes.status).toBe(200)
+    const resolvedData = (await resolveRes.json()) as {
+      isResolved: boolean
+      resolvedBy?: string
+      resolvedAt?: string
+    }
+    expect(resolvedData.isResolved).toBe(true)
+    expect(resolvedData.resolvedBy).toBe('sarah')
+    expect(resolvedData.resolvedAt).toBeDefined()
+
+    const rawResolved = fs.readFileSync(
+      path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
+      'utf-8',
+    )
+    expect(rawResolved).toContain('> resolved: @sarah · ')
+
+    // Reopen removes `> resolved:` line
+    const reopenRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    expect(reopenRes.status).toBe(200)
+    const reopenedData = (await reopenRes.json()) as { isResolved: boolean }
+    expect(reopenedData.isResolved).toBe(false)
+
+    const rawReopened = fs.readFileSync(
+      path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
+      'utf-8',
+    )
+    expect(rawReopened).not.toContain('> resolved:')
+  })
+
   it('renders /notifications hub, rotates private Atom feed token, serves Atom XML, and revokes cleanly', async () => {
     const pageRes = await app.handle(
       new Request('http://localhost/notifications?tab=needs_ack', {
@@ -314,5 +435,91 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     expect(res.status).toBe(200)
     const commentsFile = path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md')
     expect(fs.existsSync(commentsFile)).toBe(false)
+  })
+
+  it('updates user Full Name & JPEG avatar on /profile and /admin/users/:id/edit and serves /avatars/:id', async () => {
+    const profilePage = await app.handle(
+      new Request('http://localhost/profile', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(profilePage.status).toBe(200)
+    expect(await profilePage.text()).toContain('My Profile')
+
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    const sarahCsrf = generateCsrfToken(readerSession)
+    const form = new FormData()
+    form.set('_csrf', sarahCsrf)
+    form.set('displayName', 'Sarah Kitchen')
+    form.set('avatar', new File([tinyPng], 'sarah.png', { type: 'image/png' }))
+
+    const updateRes = await app.handle(
+      new Request('http://localhost/profile', {
+        method: 'POST',
+        headers: {
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: form,
+      }),
+    )
+    expect(updateRes.status).toBe(302)
+
+    // Verify avatar is served as private JPEG
+    const avatarRes = await app.handle(
+      new Request('http://localhost/avatars/2', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(avatarRes.status).toBe(200)
+    expect(avatarRes.headers.get('content-type')).toBe('image/jpeg')
+    expect(avatarRes.headers.get('cache-control')).toContain('private')
+
+    // Reader cannot access /admin/users/2/edit -> 403
+    const forbiddenEdit = await app.handle(
+      new Request('http://localhost/admin/users/2/edit', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(forbiddenEdit.status).toBe(403)
+
+    // Super User edits Sarah's Full Name and removes avatar
+    const adminEditPage = await app.handle(
+      new Request('http://localhost/admin/users/2/edit', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(adminEditPage.status).toBe(200)
+    expect(await adminEditPage.text()).toContain('Sarah Kitchen')
+
+    const adminCsrf = generateCsrfToken(adminSession)
+    const adminForm = new FormData()
+    adminForm.set('_csrf', adminCsrf)
+    adminForm.set('displayName', 'Sarah Head Chef')
+    adminForm.set('email', 'sarah@example.com')
+    adminForm.set('removeAvatar', '1')
+
+    const adminSaveRes = await app.handle(
+      new Request('http://localhost/admin/users/2/edit', {
+        method: 'POST',
+        headers: {
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: adminForm,
+      }),
+    )
+    expect(adminSaveRes.status).toBe(302)
+
+    // Removed avatar returns 404
+    const removedRes = await app.handle(
+      new Request('http://localhost/avatars/2', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(removedRes.status).toBe(404)
   })
 })

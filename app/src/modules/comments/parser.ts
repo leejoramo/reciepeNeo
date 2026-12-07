@@ -116,6 +116,48 @@ export function stripBlockMarkdown(rawMarkdown: string): string {
     .trim()
 }
 
+const THUMBS_LINE_RE = /^>\s*thumbs:\s*(.*)$/i
+const RESOLVED_LINE_RE =
+  /^>\s*resolved:\s*@([a-zA-Z0-9._-]+)\s+·\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s*$/i
+
+/**
+ * Computes 1-2 uppercase initials from a user's display name or username for circular avatars.
+ *
+ * @param displayName - User's full display name (e.g. `Betty Cooper`)
+ * @param fallbackUsername - Fallback username if displayName is blank
+ * @returns 1-2 character uppercase initials (e.g. `BC`)
+ */
+export function getAuthorInitials(displayName: string, fallbackUsername: string): string {
+  const source = (displayName || fallbackUsername || '?').trim()
+  const words = source.split(/[\s._-]+/).filter(Boolean)
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
+  }
+  return source.slice(0, 2).toUpperCase()
+}
+
+/**
+ * Parses a comma-separated list of `@username` tokens from a `> thumbs:` footer line.
+ *
+ * @param rawList - Raw text following `> thumbs:`
+ * @returns Deduplicated lowercase username array
+ */
+function parseThumbsList(rawList: string): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const token of rawList.split(/[,\s]+/)) {
+    const cleaned = token.trim().replace(/^@+/, '').toLowerCase()
+    if (!cleaned || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(cleaned)) {
+      continue
+    }
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned)
+      result.push(cleaned)
+    }
+  }
+  return result
+}
+
 /**
  * Parses a `comments.md` file into ordered `CommentEntry[]` records.
  *
@@ -134,6 +176,9 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
     author: string
     editedAt?: string
     lines: string[]
+    thumbs: string[]
+    resolvedBy?: string
+    resolvedAt?: string
   } | null = null
 
   const flush = (): void => {
@@ -148,6 +193,10 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
       ...(current.editedAt ? { editedAt: current.editedAt } : {}),
       bodyMarkdown,
       mentions: extractMentions(bodyMarkdown),
+      ...(current.thumbs.length > 0 ? { thumbs: current.thumbs } : {}),
+      ...(current.resolvedBy && current.resolvedAt
+        ? { resolvedBy: current.resolvedBy, resolvedAt: current.resolvedAt }
+        : {}),
     })
     current = null
   }
@@ -162,10 +211,27 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
         id: match[3],
         editedAt: match[4] || undefined,
         lines: [],
+        thumbs: [],
       }
       continue
     }
     if (current) {
+      const thumbsMatch = line.match(THUMBS_LINE_RE)
+      if (thumbsMatch) {
+        const parsed = parseThumbsList(thumbsMatch[1] || '')
+        for (const u of parsed) {
+          if (!current.thumbs.includes(u)) {
+            current.thumbs.push(u)
+          }
+        }
+        continue
+      }
+      const resolvedMatch = line.match(RESOLVED_LINE_RE)
+      if (resolvedMatch) {
+        current.resolvedBy = resolvedMatch[1].toLowerCase()
+        current.resolvedAt = resolvedMatch[2]
+        continue
+      }
       current.lines.push(line)
     }
   }
@@ -189,7 +255,19 @@ export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
   const blocks = comments.map((c) => {
     const editedPart = c.editedAt ? ` · edited:${c.editedAt}` : ''
     const header = `## ${c.timestamp} · @${c.author} · id:${c.id}${editedPart}`
-    return `${header}\n\n${c.bodyMarkdown.trim()}`
+    const body = c.bodyMarkdown.trim()
+    const thumbs = Array.from(
+      new Set((c.thumbs || []).map((u) => u.trim().replace(/^@+/, '').toLowerCase()).filter(Boolean)),
+    )
+    const footerLines: string[] = []
+    if (thumbs.length > 0) {
+      footerLines.push(`> thumbs: ${thumbs.map((u) => `@${u}`).join(', ')}`)
+    }
+    if (c.resolvedBy && c.resolvedAt) {
+      footerLines.push(`> resolved: @${c.resolvedBy.toLowerCase()} · ${c.resolvedAt}`)
+    }
+    const footer = footerLines.length > 0 ? `\n\n${footerLines.join('\n')}` : ''
+    return `${header}\n\n${body}${footer}`
   })
 
   return `# Comments\n\n${blocks.join('\n\n')}\n`

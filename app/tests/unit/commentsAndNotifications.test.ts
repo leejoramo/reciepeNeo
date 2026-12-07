@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createUser, getUserGrants, grantRole } from '@/auth/rbacService'
+import {
+  buildUserAvatarUrl,
+  getUserAvatarBlob,
+  processAvatarBuffer,
+} from '@/auth/avatarService'
+import { createUser, getUserGrants, grantRole, updateUserProfile } from '@/auth/rbacService'
 import { runMigrations } from '@/database/migrations'
 import { closeDatabase, getDatabase } from '@/database/sqlite'
 import type { AuthUser, Permission } from '@/guards/auth'
@@ -11,6 +16,7 @@ import {
   buildCommentExcerpt,
   extractMentions,
   generateCommentId,
+  getAuthorInitials,
   parseCommentsMarkdown,
   renderCommentHtml,
   serializeCommentsMarkdown,
@@ -28,7 +34,11 @@ import {
   rotateUserFeedToken,
   toggleMuteTarget,
 } from '@/modules/notifications/notificationService'
-import { formatMountainTimestamp } from '@/utils/timeZone'
+import {
+  formatMountainTimestamp,
+  formatRelativeMountainTime,
+  isMountainTimestampOlderThanDays,
+} from '@/utils/timeZone'
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipeneo-comments-unit-'))
 const prevEnv = {
@@ -43,12 +53,25 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
     process.env.GIT_ENABLED = 'false'
   })
 
-  it('formats Mountain Time timestamps as YYYY-MM-DD HH:MM:SS', () => {
+  it('formats Mountain Time timestamps as YYYY-MM-DD HH:MM:SS and relative labels', () => {
     const winter = new Date('2026-01-15T19:30:45.000Z')
     expect(formatMountainTimestamp(winter)).toBe('2026-01-15 12:30:45')
 
     const summer = new Date('2026-07-15T19:30:45.000Z')
     expect(formatMountainTimestamp(summer)).toBe('2026-07-15 13:30:45')
+
+    const refNow = new Date('2026-12-07T23:00:00.000Z') // 16:00:00 MST
+    expect(formatRelativeMountainTime('2026-12-07 15:59:30', refNow)).toBe('just now')
+    expect(formatRelativeMountainTime('2026-12-07 15:46:00', refNow)).toBe('14m ago')
+    expect(formatRelativeMountainTime('2026-12-07 13:00:00', refNow)).toBe('3h ago')
+    expect(formatRelativeMountainTime('2026-12-06 10:00:00', refNow)).toBe('Yesterday')
+    expect(formatRelativeMountainTime('2026-12-03 10:00:00', refNow)).toBe('4d ago')
+    expect(formatRelativeMountainTime('2026-10-15 10:00:00', refNow)).toBe('Oct 15')
+    expect(formatRelativeMountainTime('2025-10-15 10:00:00', refNow)).toBe('Oct 15, 2025')
+    expect(getAuthorInitials('Betty Cooper', 'betty')).toBe('BC')
+    expect(getAuthorInitials('', 'lee')).toBe('LE')
+    expect(isMountainTimestampOlderThanDays('2026-12-02 10:00:00', 7, refNow)).toBe(false)
+    expect(isMountainTimestampOlderThanDays('2026-11-29 10:00:00', 7, refNow)).toBe(true)
   })
 
   it('generates short c_<hex> comment IDs', () => {
@@ -116,10 +139,15 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
         editedAt: '2026-12-07 14:25:10',
         bodyMarkdown: 'Thanks @lee!',
         mentions: ['lee'],
+        thumbs: ['betty', 'veronica'],
+        resolvedBy: 'lee',
+        resolvedAt: '2026-12-07 16:00:00',
       },
     ]
 
     const md = serializeCommentsMarkdown(items)
+    expect(md).toContain('> thumbs: @betty, @veronica')
+    expect(md).toContain('> resolved: @lee · 2026-12-07 16:00:00')
     const parsed = parseCommentsMarkdown(md)
     expect(parsed).toEqual(items)
     expect(buildCommentExcerpt('Line **one**\n\nLine _two_')).toBe('Line one Line two')
@@ -362,5 +390,44 @@ describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom f
     // Revoking invalidates the current token
     revokeUserFeedToken(bobUser.id)
     expect(getUserByFeedToken(nextToken)).toBeNull()
+  })
+
+  it('processes PNG avatar uploads into 160x160 JPEG in SQLite, rejects SVG/GIF, and supports removal', async () => {
+    const tinyPng = new Uint8Array(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    )
+
+    const jpegBytes = await processAvatarBuffer(tinyPng, 'avatar.png', 'image/png')
+    // JPEG SOI magic bytes: 0xFF 0xD8
+    expect(jpegBytes[0]).toBe(0xff)
+    expect(jpegBytes[1]).toBe(0xd8)
+
+    await expect(
+      processAvatarBuffer(new TextEncoder().encode('<svg/>'), 'bad.svg', 'image/svg+xml'),
+    ).rejects.toThrow()
+    await expect(
+      processAvatarBuffer(tinyPng, 'bad.gif', 'image/gif'),
+    ).rejects.toThrow()
+
+    const updated = await updateUserProfile(sarahUser.id, {
+      displayName: 'Sarah Chef Updated',
+      avatarBlob: jpegBytes,
+    })
+    expect(updated?.display_name).toBe('Sarah Chef Updated')
+    expect(updated?.avatar_version).toBe(1)
+    expect(buildUserAvatarUrl(sarahUser.id, updated?.avatar_version)).toContain(
+      `/avatars/${sarahUser.id}?v=1`,
+    )
+
+    const stored = getUserAvatarBlob(sarahUser.id)
+    expect(stored?.mime).toBe('image/jpeg')
+    expect(stored?.blob[0]).toBe(0xff)
+
+    const cleared = await updateUserProfile(sarahUser.id, { removeAvatar: true })
+    expect(cleared?.avatar_version).toBe(0)
+    expect(getUserAvatarBlob(sarahUser.id)).toBeNull()
   })
 })
