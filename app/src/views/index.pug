@@ -1,4 +1,7 @@
 extends /templates/layout
+include /templates/components/chip
+include /templates/components/statGrid
+include /templates/components/emptyState
 include /views/partials/recipe_card
 
 block content
@@ -11,36 +14,24 @@ block content
       input#home-search(type="search", name="q", placeholder="Search recipes by title, category, or tag...")
       button(type="submit") Search
 
-  section.stats-grid(aria-label="Collection summary")
-    article.stat-card
-      .stat-value= stats.totalRecipes
-      small Recipes
-    article.stat-card
-      .stat-value= stats.totalCategories
-      small Categories
-    article.stat-card
-      .stat-value= stats.totalTags
-      small Tags
-    article.stat-card
-      .stat-value= stats.totalImages
-      small Photos
+  +statGrid([
+    { value: stats.totalRecipes, label: 'Recipes' },
+    { value: stats.totalCategories, label: 'Categories' },
+    { value: stats.totalTags, label: 'Tags' },
+    { value: stats.totalImages, label: 'Photos' },
+  ], 'Collection summary')
 
   if categoryCards && categoryCards.length > 0
     section
       h2 Categories
       .tag-chips-container
         each cat in categoryCards
-          a.chip(href=url(`/recipes?category=${encodeURIComponent(cat.slug)}`), title=cat.description || cat.title)
-            = `${cat.title} (${cat.count})`
+          +chip(`${cat.title} (${cat.count})`, { href: url(`/recipes?category=${encodeURIComponent(cat.slug)}`), title: cat.description || cat.title })
 
   section
     h2 Recently Updated Recipes
     if recentRecipes.length === 0
-      p
-        | No recipes found yet.
-        |
-        a(href=url('/recipes/new')) Create your first recipe
-        | .
+      +emptyState('No recipes found yet.', { label: 'Create your first recipe', href: url('/recipes/new') })
     else
       .recipe-grid
         each item in recentRecipes

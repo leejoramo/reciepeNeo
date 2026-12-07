@@ -1,24 +1,16 @@
 extends /templates/layout
+include /templates/components/statGrid
 
 block content
   h1 Collection Statistics
 
-  section.stats-grid(aria-label="Key metrics")
-    article.stat-card
-      .stat-value= stats.totalRecipes
-      small Total Recipes
-    article.stat-card
-      .stat-value= stats.totalCategories
-      small Categories
-    article.stat-card
-      .stat-value= stats.totalTags
-      small Unique Tags
-    article.stat-card
-      .stat-value= stats.recipesWithImages
-      small Recipes w/ Photos
-    article.stat-card
-      .stat-value= stats.averageIngredients
-      small Avg. Ingredients
+  +statGrid([
+    { value: stats.totalRecipes, label: 'Total Recipes' },
+    { value: stats.totalCategories, label: 'Categories' },
+    { value: stats.totalTags, label: 'Unique Tags' },
+    { value: stats.recipesWithImages, label: 'Recipes w/ Photos' },
+    { value: stats.averageIngredients, label: 'Avg. Ingredients' },
+  ], 'Key metrics')
 
   .grid
     section

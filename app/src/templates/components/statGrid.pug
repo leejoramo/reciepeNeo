@@ -1,0 +1,19 @@
+//- Reusable Stat Card & Stat Grid components for Home, Statistics, Audit, and future dashboards.
+//- Usage:
+//-   include /templates/components/statGrid
+//-   +statGrid([
+//-     { value: stats.totalRecipes, label: 'Recipes' },
+//-     { value: stats.totalImages, label: 'Photos' },
+//-   ], 'Collection summary')
+
+mixin statCard(value, label)
+  article.stat-card
+    .stat-value= value
+    small= label
+
+mixin statGrid(items, ariaLabel)
+  - const list = Array.isArray(items) ? items : []
+  if list.length > 0
+    section.stats-grid(aria-label=(ariaLabel || 'Summary metrics'))
+      each stat in list
+        +statCard(stat.value, stat.label)

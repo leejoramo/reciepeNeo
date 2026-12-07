@@ -1,5 +1,6 @@
 extends /templates/layout
 include /templates/components/workflow
+include /templates/components/alert
 
 block content
   header
@@ -9,12 +10,7 @@ block content
       if stored
         small= `Path: ${stored.id}`
 
-  if errors && errors.length > 0
-    .alert-error(role="alert")
-      strong Please fix the following:
-      ul
-        each err in errors
-          li= err
+  +alertBanner({ type: 'error', title: 'Please fix the following:', messages: errors })
 
   script#editor-config(type="application/json")!= JSON.stringify({ mode, excludePath: stored ? stored.id : '', existingTags: existingTags || [] })
   script#form-schema-data(type="application/json")!= JSON.stringify(clientSchemaPayload)

@@ -1,0 +1,28 @@
+//- Reusable Content Header composing `+breadcrumbs`, `+actionIconBar`, `+chip`, and `+workflowBadge`.
+//- Ready for Recipes, Blog posts, Plain Content Pages, and future CMS modules.
+include /templates/components/breadcrumbs
+include /templates/components/actionIconBar
+include /templates/components/chip
+include /templates/components/workflow
+
+mixin contentHeader(opts)
+  - const o = opts || {}
+  if o.breadcrumbs && o.breadcrumbs.length > 0
+    +breadcrumbs(o.breadcrumbs)
+
+  .recipe-title-row
+    h1= o.title
+    if o.actions && o.actions.length > 0
+      +actionIconBar(o.actions, o.actionsAriaLabel || 'Content actions')
+
+  if o.category || (o.tags && o.tags.length > 0) || o.status
+    .recipe-tags-row
+      .tag-chips-container
+        if o.category
+          +chip(o.category.label, { href: o.category.href, variant: 'accent' })
+        if o.tags && o.tags.length > 0
+          each t in o.tags
+            +chip(t.label, { href: t.href })
+      if o.status
+        .recipe-status-slot
+          +workflowBadge(o.status)

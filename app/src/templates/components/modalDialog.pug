@@ -1,0 +1,27 @@
+//- Reusable semantic HTML `<dialog>` modal shell using Pug `block`.
+//- Usage:
+//-   include /templates/components/modalDialog
+//-   +modalDialog({ id: 'image-lightbox-dialog', titleId: 'lightbox-caption', title: 'Photo Preview', closeAction: 'close-lightbox', closeLabel: 'Close preview' })
+//-     img#lightbox-img(src="", alt="")
+
+mixin modalDialog(opts)
+  - const o = opts || {}
+  dialog(
+    id=o.id,
+    class=o.className,
+    aria-labelledby=(o.titleId || undefined),
+    aria-label=(!o.titleId ? (o.ariaLabel || o.title) : undefined)
+  )
+    article
+      header
+        button(
+          type="button",
+          aria-label=(o.closeLabel || 'Close'),
+          rel="prev",
+          data-action=o.closeAction
+        )
+        if o.headingTag === 'h2'
+          h2(id=o.titleId)= o.title
+        else
+          strong(id=o.titleId)= o.title
+      block

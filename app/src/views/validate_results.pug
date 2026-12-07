@@ -1,21 +1,15 @@
 extends /templates/layout
+include /templates/components/statGrid
 
 block content
   h1 RecipeMD Compliance Audit
 
-  section.stats-grid(aria-label="Audit summary")
-    article.stat-card
-      .stat-value= results.length
-      small Checked
-    article.stat-card
-      .stat-value= validCount
-      small Valid
-    article.stat-card
-      .stat-value= invalidCount
-      small With Errors
-    article.stat-card
-      .stat-value= warningCount
-      small With Warnings
+  +statGrid([
+    { value: results.length, label: 'Checked' },
+    { value: validCount, label: 'Valid' },
+    { value: invalidCount, label: 'With Errors' },
+    { value: warningCount, label: 'With Warnings' },
+  ], 'Audit summary')
 
   section
     table

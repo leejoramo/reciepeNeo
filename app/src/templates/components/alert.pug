@@ -1,0 +1,24 @@
+//- Reusable accessible Alert / Validation Error Banner.
+//- Usage:
+//-   include /templates/components/alert
+//-   +alertBanner({ type: 'error', title: 'Please fix the following:', messages: errors })
+//-   +alertBanner({ type: 'error', message: error })
+
+mixin alertBanner(opts)
+  - const o = opts || {}
+  - const list = Array.isArray(o.messages) ? o.messages : (o.message ? [o.message] : [])
+  - const isError = !o.type || o.type === 'error'
+  if list.length > 0
+    div(
+      class=(isError ? 'alert-error' : `flash-banner flash-${o.type}`),
+      role=(isError ? 'alert' : 'status'),
+      aria-live=(isError ? undefined : 'polite')
+    )
+      if o.title
+        strong= o.title
+      if list.length === 1 && !o.title
+        span= list[0]
+      else
+        ul
+          each msg in list
+            li= msg

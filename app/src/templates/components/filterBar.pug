@@ -1,0 +1,46 @@
+//- Reusable declarative Search & Dropdown Filter Bar for content listing pages.
+//- Usage:
+//-   include /templates/components/filterBar
+//-   +filterBar({
+//-     action: url('/recipes'),
+//-     searchValue: searchQuery,
+//-     searchPlaceholder: 'Title, description, or tag...',
+//-     selects: [
+//-       { id: 'filter-category', name: 'category', label: 'Category', emptyLabel: 'All Categories', value: activeCategory, options: categories },
+//-       { id: 'filter-status', name: 'status', label: 'Status', emptyLabel: 'All Statuses', value: activeStatus, options: ['Published', 'Draft', 'Archived'] },
+//-     ],
+//-     hasActiveFilters: Boolean(activeCategory || activeTag || activeStatus || searchQuery),
+//-     clearUrl: url('/recipes'),
+//-   })
+
+mixin filterBar(opts)
+  - const o = opts || {}
+  - const selects = Array.isArray(o.selects) ? o.selects : []
+  form(action=o.action, method="GET", role="search")
+    .grid
+      div
+        label(for=(o.searchId || 'filter-q'))= o.searchLabel || 'Search'
+        input(
+          type="search",
+          id=(o.searchId || 'filter-q'),
+          name=(o.searchName || 'q'),
+          value=(o.searchValue || ''),
+          placeholder=(o.searchPlaceholder || 'Search...')
+        )
+      each sel in selects
+        div
+          label(for=sel.id)= sel.label
+          select(id=sel.id, name=sel.name)
+            option(value="")= sel.emptyLabel || 'All'
+            each opt in (sel.options || [])
+              - const optVal = typeof opt === 'object' ? String(opt.value) : String(opt)
+              - const optLabel = typeof opt === 'object' ? String(opt.label) : String(opt)
+              - const isSel = String(sel.value || '').toLowerCase() === optVal.toLowerCase()
+              option(value=(sel.lowercaseValue ? optVal.toLowerCase() : optVal), selected=isSel)= optLabel
+      div
+        label &nbsp;
+        button(type="submit")= o.submitLabel || 'Filter'
+
+  if o.hasActiveFilters && o.clearUrl
+    p
+      a(href=o.clearUrl)= o.clearLabel || 'Clear all filters'

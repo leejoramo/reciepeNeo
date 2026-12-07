@@ -1,0 +1,10 @@
+//- Reusable Empty State card with optional primary CTA link.
+//- Usage:
+//-   include /templates/components/emptyState
+//-   +emptyState('No recipes matched your filter criteria.', { label: 'Create a Recipe', href: url('/recipes/new') })
+
+mixin emptyState(message, cta)
+  article.empty-state
+    p= message
+    if cta && cta.href && cta.label
+      a(href=cta.href, role="button")= cta.label

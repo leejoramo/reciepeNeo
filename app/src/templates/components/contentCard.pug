@@ -1,0 +1,24 @@
+//- Reusable Content Card with 120px focal-cropped cover image, clamped summary, and `+chip` metadata.
+//- Works for Recipes, Blog posts, and future CMS content types.
+include /templates/components/chip
+
+mixin contentCard(opts)
+  - const o = opts || {}
+  article.recipe-card
+    if o.imageUrl
+      a(href=o.href, tabindex="-1", aria-hidden="true")
+        img.recipe-card-img(
+          src=o.imageUrl,
+          alt=(o.imageAlt || `Photo of ${o.title}`),
+          height="120",
+          style=(o.focalPoint ? `object-position: ${o.focalPoint}` : undefined),
+          loading="lazy"
+        )
+    h3
+      a(href=o.href)= o.title
+    if o.description
+      p= o.description.length > 140 ? `${o.description.slice(0, 140)}…` : o.description
+    if o.chips && o.chips.length > 0
+      .recipe-card-meta
+        each c in o.chips
+          +chip(c.label, { href: c.href, variant: c.variant, className: c.className })

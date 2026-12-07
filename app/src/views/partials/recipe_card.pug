@@ -1,25 +1,17 @@
-include /templates/components/chip
+include /templates/components/contentCard
 
 mixin recipeCard(item)
-  article.recipe-card
-    if item.hasImages
-      a(href=url(`/recipes/${item.id}`), tabindex="-1", aria-hidden="true")
-        img.recipe-card-img(
-          src=url(`/recipes/${item.id}/image`),
-          alt=`Photo of ${item.title}`,
-          height="120",
-          style=(item.coverFocalPoint ? `object-position: ${item.coverFocalPoint}` : undefined),
-          loading="lazy"
-        )
-    h3
-      a(href=url(`/recipes/${item.id}`))= item.title
-    if item.description
-      p= item.description.length > 140 ? `${item.description.slice(0, 140)}…` : item.description
-    .recipe-card-meta
-      if item.status && item.status !== 'Published'
-        +chip(item.status, { className: `status-${item.status.toLowerCase()}` })
-      +chip(item.category, { href: url(`/recipes?category=${encodeURIComponent(item.category)}`), variant: 'accent' })
-      if item.servingsText
-        +chip(item.servingsText)
-      each tag in item.tags.slice(0, 3)
-        +chip(`#${tag}`, { href: url(`/recipes/tag/${encodeURIComponent(tag)}`) })
+  - const chips = []
+  - if (item.status && item.status !== 'Published') chips.push({ label: item.status, className: `status-${item.status.toLowerCase()}` })
+  - chips.push({ label: item.category, href: url(`/recipes?category=${encodeURIComponent(item.category)}`), variant: 'accent' })
+  - if (item.servingsText) chips.push({ label: item.servingsText })
+  - for (const tag of item.tags.slice(0, 3)) chips.push({ label: `#${tag}`, href: url(`/recipes/tag/${encodeURIComponent(tag)}`) })
+  +contentCard({
+    href: url(`/recipes/${item.id}`),
+    title: item.title,
+    description: item.description,
+    imageUrl: item.hasImages ? url(`/recipes/${item.id}/image`) : undefined,
+    imageAlt: `Photo of ${item.title}`,
+    focalPoint: item.coverFocalPoint,
+    chips,
+  })

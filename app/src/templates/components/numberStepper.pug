@@ -1,5 +1,6 @@
 //- Reusable numeric stepper component (`− [ value ] +`) with native browser spin buttons hidden.
 //- Works for integers (default `step: 1`) or decimals (`step: 0.25`) and dispatches native `change` events.
+include /templates/components/icon
 //- Usage:
 //-   include /templates/components/numberStepper
 //-   +numberStepper({
@@ -42,7 +43,10 @@ mixin numberStepper(opts)
         inputmode=(Number.isInteger(Number(stepVal)) ? 'numeric' : 'decimal'),
         aria-label=ariaName
       )&attributes(opts.attrs || {})
-      if opts.suffixSvg
+      if opts.suffixIcon
+        span.number-stepper-suffix.is-icon(aria-hidden="true")
+          +icon(opts.suffixIcon, opts.suffixIconSize || 14)
+      else if opts.suffixSvg
         span.number-stepper-suffix.is-icon(aria-hidden="true")!= opts.suffixSvg
       else if opts.suffix
         span.number-stepper-suffix(aria-hidden="true")= opts.suffix

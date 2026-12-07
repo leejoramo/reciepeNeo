@@ -1,4 +1,7 @@
 extends /templates/layout
+include /templates/components/filterBar
+include /templates/components/emptyState
+include /templates/components/pagination
 include /views/partials/recipe_card
 
 block content
@@ -9,48 +12,44 @@ block content
     p
       small= `${totalCount} recipe${totalCount === 1 ? '' : 's'} found`
 
-    form(action=url('/recipes'), method="GET", role="search")
-      .grid
-        div
-          label(for="filter-q") Search
-          input#filter-q(type="search", name="q", value=searchQuery || '', placeholder="Title, description, or tag...")
-        div
-          label(for="filter-category") Category
-          select#filter-category(name="category")
-            option(value="") All Categories
-            each cat in categories
-              option(value=cat, selected=(activeCategory === cat.toLowerCase()))= cat
-        div
-          label(for="filter-status") Status
-          select#filter-status(name="status")
-            option(value="") All Statuses
-            each st in ['Published', 'Draft', 'Archived']
-              option(value=st.toLowerCase(), selected=(activeStatus === st.toLowerCase()))= st
-        div
-          label &nbsp;
-          button(type="submit") Filter
-
-    if activeCategory || activeTag || activeStatus || searchQuery
-      p
-        a(href=url('/recipes')) Clear all filters
+    +filterBar({
+      action: url('/recipes'),
+      searchValue: searchQuery,
+      searchPlaceholder: 'Title, description, or tag...',
+      selects: [
+        {
+          id: 'filter-category',
+          name: 'category',
+          label: 'Category',
+          emptyLabel: 'All Categories',
+          value: activeCategory,
+          options: categories,
+        },
+        {
+          id: 'filter-status',
+          name: 'status',
+          label: 'Status',
+          emptyLabel: 'All Statuses',
+          value: activeStatus,
+          options: ['Published', 'Draft', 'Archived'],
+          lowercaseValue: true,
+        },
+      ],
+      hasActiveFilters: Boolean(activeCategory || activeTag || activeStatus || searchQuery),
+      clearUrl: url('/recipes'),
+    })
 
   if recipes.length === 0
-    article
-      p No recipes matched your filter criteria.
-      a(href=url('/recipes/new'), role="button") Create a Recipe
+    +emptyState('No recipes matched your filter criteria.', { label: 'Create a Recipe', href: url('/recipes/new') })
   else
     .recipe-grid
       each item in recipes
         +recipeCard(item)
 
-  if totalPages > 1
-    nav(aria-label="Pagination")
-      ul
-        if page > 1
-          li
-            a(href=url(`/recipes?page=${page - 1}&category=${encodeURIComponent(activeCategory || '')}&status=${encodeURIComponent(activeStatus || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Previous
-        li
-          span= `Page ${page} of ${totalPages}`
-        if page < totalPages
-          li
-            a(href=url(`/recipes?page=${page + 1}&category=${encodeURIComponent(activeCategory || '')}&status=${encodeURIComponent(activeStatus || '')}&q=${encodeURIComponent(searchQuery || '')}`)) Next
+  - const querySuffix = `&category=${encodeURIComponent(activeCategory || '')}&status=${encodeURIComponent(activeStatus || '')}&q=${encodeURIComponent(searchQuery || '')}`
+  +pagination({
+    page,
+    totalPages,
+    prevUrl: page > 1 ? url(`/recipes?page=${page - 1}${querySuffix}`) : undefined,
+    nextUrl: page < totalPages ? url(`/recipes?page=${page + 1}${querySuffix}`) : undefined,
+  })

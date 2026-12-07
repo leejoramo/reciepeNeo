@@ -1,0 +1,30 @@
+//- Reusable right-aligned borderless SVG action icon group.
+//- Composes `+icon(name, size)`.
+//- Usage:
+//-   include /templates/components/actionIconBar
+//-   +actionIconBar([
+//-     { icon: 'edit', href: url('/recipes/a/b/edit'), label: 'Edit recipe', title: 'Edit recipe' },
+//-     { icon: 'print', action: 'print-recipe', label: 'Print recipe', title: 'Print recipe' },
+//-   ], 'Recipe actions')
+include /templates/components/icon
+
+mixin actionIconBar(actions, ariaLabel)
+  - const list = Array.isArray(actions) ? actions : []
+  if list.length > 0
+    .recipe-action-icons.no-print(role="group", aria-label=(ariaLabel || 'Actions'))
+      each act in list
+        if act.href
+          a.recipe-icon-btn(
+            href=act.href,
+            aria-label=act.label,
+            title=(act.title || act.label)
+          )
+            +icon(act.icon, act.size || 22)
+        else
+          button.recipe-icon-btn(
+            type="button",
+            data-action=act.action,
+            aria-label=act.label,
+            title=(act.title || act.label)
+          )
+            +icon(act.icon, act.size || 22)

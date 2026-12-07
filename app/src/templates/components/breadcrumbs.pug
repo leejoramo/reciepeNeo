@@ -1,0 +1,21 @@
+//- Reusable accessible Breadcrumb navigation trail.
+//- Usage:
+//-   include /templates/components/breadcrumbs
+//-   +breadcrumbs([
+//-     { label: 'Recipes', href: url('/recipes') },
+//-     { label: 'dessert', href: url('/recipes?category=dessert') },
+//-     { label: 'Creme Brulee' },
+//-   ])
+
+mixin breadcrumbs(items)
+  - const list = Array.isArray(items) ? items : []
+  if list.length > 0
+    nav(aria-label="Breadcrumb")
+      ul
+        each crumb, idx in list
+          - const isCurrent = idx === list.length - 1 || !crumb.href
+          if isCurrent
+            li(aria-current="page")= crumb.label
+          else
+            li
+              a(href=crumb.href)= crumb.label

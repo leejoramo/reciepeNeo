@@ -1,3 +1,5 @@
+include /templates/components/modalDialog
+
 doctype html
 html(lang="en", data-theme="neo2")
   head
@@ -58,59 +60,64 @@ html(lang="en", data-theme="neo2")
             aria-controls="mobile-nav-dialog"
           ) Menu
 
-    dialog#mobile-nav-dialog(aria-label="Mobile navigation")
-      article
-        header
-          button(type="button", aria-label="Close menu", rel="prev", data-action="close-mobile-nav")
-          strong Navigation
-        nav
-          ul
+    +modalDialog({
+      id: 'mobile-nav-dialog',
+      ariaLabel: 'Mobile navigation',
+      title: 'Navigation',
+      closeAction: 'close-mobile-nav',
+      closeLabel: 'Close menu',
+    })
+      nav
+        ul
+          li
+            a(href=url('/')) Home
+          li
+            a(href=url('/recipes')) Recipes
+          li
+            a(href=url('/recipes/new')) New Recipe
+          li
+            a(href=url('/stats')) Stats
+          li
+            a(href=url('/validate-all')) Audit
+          li
+            a(href=url('/api/docs')) API Docs
+          if hasPermission && hasPermission('admin:users')
             li
-              a(href=url('/')) Home
+              a(href=url('/admin/users')) Users
+          li
+            button.outline.theme-toggle-btn(
+              type="button",
+              data-action="cycle-theme",
+              aria-label="Color theme: Neo2"
+            )
+              span.theme-toggle-label Neo2
+          li
+            button.outline(type="button", data-action="open-search") Search (Ctrl+K)
+          if user && user.id > 0
             li
-              a(href=url('/recipes')) Recipes
-            li
-              a(href=url('/recipes/new')) New Recipe
-            li
-              a(href=url('/stats')) Stats
-            li
-              a(href=url('/validate-all')) Audit
-            li
-              a(href=url('/api/docs')) API Docs
-            if hasPermission && hasPermission('admin:users')
-              li
-                a(href=url('/admin/users')) Users
-            li
-              button.outline.theme-toggle-btn(
-                type="button",
-                data-action="cycle-theme",
-                aria-label="Color theme: Neo2"
-              )
-                span.theme-toggle-label Neo2
-            li
-              button.outline(type="button", data-action="open-search") Search (Ctrl+K)
-            if user && user.id > 0
-              li
-                form(action=url('/logout'), method="POST")
-                  button.outline(type="submit")= `Sign Out (${user.username})`
+              form(action=url('/logout'), method="POST")
+                button.outline(type="submit")= `Sign Out (${user.username})`
 
-    dialog#global-search-dialog(aria-labelledby="global-search-heading")
-      article
-        header
-          button(type="button", aria-label="Close search", rel="prev", data-action="close-search")
-          h2#global-search-heading Search Recipes, Categories & Tags
-        label.sr-only(for="global-search-input") Search query
-        input#global-search-input(
-          type="search",
-          role="combobox",
-          aria-expanded="true",
-          aria-controls="global-search-results",
-          aria-autocomplete="list",
-          placeholder="Type to filter recipes, categories, or #tags...",
-          autocomplete="off"
-        )
-        p#global-search-status.sr-only(role="status", aria-live="polite")
-        ul#global-search-results.cmd-palette-list(role="listbox", aria-label="Search results")
+    +modalDialog({
+      id: 'global-search-dialog',
+      titleId: 'global-search-heading',
+      headingTag: 'h2',
+      title: 'Search Recipes, Categories & Tags',
+      closeAction: 'close-search',
+      closeLabel: 'Close search',
+    })
+      label.sr-only(for="global-search-input") Search query
+      input#global-search-input(
+        type="search",
+        role="combobox",
+        aria-expanded="true",
+        aria-controls="global-search-results",
+        aria-autocomplete="list",
+        placeholder="Type to filter recipes, categories, or #tags...",
+        autocomplete="off"
+      )
+      p#global-search-status.sr-only(role="status", aria-live="polite")
+      ul#global-search-results.cmd-palette-list(role="listbox", aria-label="Search results")
 
     main#main-content.container
       if flash && flash.text

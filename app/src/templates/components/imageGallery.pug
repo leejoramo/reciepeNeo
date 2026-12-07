@@ -1,7 +1,6 @@
 //- Reusable semantic photo card gallery component (`<figure>` + `<figcaption>` + lightbox `<dialog>`).
-//- Usage:
-//-   include /templates/components/imageGallery
-//-   +imageGallery(images, { heading: 'Photos', ariaLabel: 'Recipe photos' })
+//- Composes `+modalDialog`.
+include /templates/components/modalDialog
 
 mixin imageGallery(images, options)
   - const opts = options || {}
@@ -24,9 +23,11 @@ mixin imageGallery(images, options)
             )
             figcaption= img.title || img.filename
 
-    dialog#image-lightbox-dialog(aria-labelledby="lightbox-caption")
-      article
-        header
-          button(type="button", aria-label="Close preview", rel="prev", data-action="close-lightbox")
-          strong#lightbox-caption Photo Preview
-        img#lightbox-img(src="", alt="")
+    +modalDialog({
+      id: 'image-lightbox-dialog',
+      titleId: 'lightbox-caption',
+      title: 'Photo Preview',
+      closeAction: 'close-lightbox',
+      closeLabel: 'Close preview',
+    })
+      img#lightbox-img(src="", alt="")

@@ -1,0 +1,18 @@
+//- Reusable accessible Prev / Next Pagination navigation bar.
+//- Usage:
+//-   include /templates/components/pagination
+//-   +pagination({ page, totalPages, prevUrl, nextUrl })
+
+mixin pagination(opts)
+  - const o = opts || {}
+  if o.totalPages > 1
+    nav(aria-label=(o.ariaLabel || 'Pagination'))
+      ul
+        if o.page > 1 && o.prevUrl
+          li
+            a(href=o.prevUrl) Previous
+        li
+          span= `Page ${o.page} of ${o.totalPages}`
+        if o.page < o.totalPages && o.nextUrl
+          li
+            a(href=o.nextUrl) Next
