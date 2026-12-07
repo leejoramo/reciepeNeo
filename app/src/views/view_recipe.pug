@@ -25,6 +25,7 @@ block content
           label: stored.category,
           href: url(`/recipes?category=${encodeURIComponent(stored.category)}`),
         },
+        metaChips: recipe.prepTime ? [{ label: `Prep: ${recipe.prepTime}` }] : [],
         tags: recipe.tags.map((t) => ({ label: `#${t}`, href: url(`/recipes/tag/${encodeURIComponent(t)}`) })),
         status: recipe.status,
       })

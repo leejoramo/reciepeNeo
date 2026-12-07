@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
-import { parseRecipeMarkdown, validateRecipeMarkdown } from '@/modules/recipes/parser'
+import {
+  normalizePrepTime,
+  parseRecipeMarkdown,
+  validateRecipeMarkdown,
+} from '@/modules/recipes/parser'
 import { serializeRecipe, serializeRecipeFromForm } from '@/modules/recipes/writer'
 
 const SAMPLE_MD = `---
@@ -62,20 +66,32 @@ describe('RecipeMD Parser & Writer', () => {
     expect(bad.errors.length).toBeGreaterThanOrEqual(2)
   })
 
-  it('serializes form input cleanly', () => {
+  it('serializes form input cleanly and normalizes prep_time', () => {
     const md = serializeRecipeFromForm({
       title: 'Garlic Toast',
       description: 'Crispy bread',
       tags: 'starter, quick',
       servings: '4 slices',
+      prepTime: '1h 5m',
       defaultScales: '8.0, 2.0, 1.0',
       ingredients: '- *4* slices bread\n- *2 tbsp* butter',
       instructions: '1. Toast bread.\n2. Spread butter.',
     })
+    expect(md).toContain('prep_time: 1H 05M')
     const parsed = parseRecipeMarkdown(md)
     expect(parsed.title).toBe('Garlic Toast')
     expect(parsed.tags).toEqual(['starter', 'quick'])
     expect(parsed.yields).toEqual([{ factor: 4, unit: 'slices' }])
+    expect(parsed.prepTime).toBe('1H 05M')
     expect(parsed.defaultScales).toEqual([8, 2, 1])
+
+    expect(normalizePrepTime('')).toBe('')
+    expect(normalizePrepTime('45m')).toBe('45M')
+    expect(normalizePrepTime('90m')).toBe('1H 30M')
+    expect(normalizePrepTime('02H 00M')).toBe('2H')
+    expect(normalizePrepTime('1.5h')).toBe('1H 30M')
+    expect(normalizePrepTime('1:15')).toBe('1H 15M')
+    expect(normalizePrepTime('0m')).toBeNull()
+    expect(normalizePrepTime('soon')).toBeNull()
   })
 })

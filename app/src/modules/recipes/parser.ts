@@ -244,6 +244,73 @@ export function parseRecipeStatus(rawStatus: unknown): string {
 }
 
 /**
+ * Parses flexible prep-time shorthand (`45m`, `1h 30m`, `01H 05M`, `90m`, `1.5h`, `1:30`)
+ * and normalizes it to canonical `H`/`M` format omitting zero components
+ * (e.g. `45M`, `1H`, `1H 30M`, `2H 05M`).
+ *
+ * Returns `''` for empty input, or `null` if a non-empty string cannot be parsed.
+ *
+ * @param raw - Raw prep time string from user input or frontmatter
+ * @returns Normalized prep time string, `''` if blank, or `null` if invalid
+ */
+export function normalizePrepTime(raw: unknown): string | null {
+  if (raw === undefined || raw === null) {
+    return ''
+  }
+  const trimmed = String(raw).trim()
+  if (!trimmed) {
+    return ''
+  }
+
+  let totalMinutes = -1
+
+  // Match "HH:MM" colon notation (e.g. "1:30", "0:45")
+  const colonMatch = trimmed.match(/^(\d{1,3}):(\d{1,2})$/)
+  if (colonMatch) {
+    const h = Number(colonMatch[1])
+    const m = Number(colonMatch[2])
+    if (m < 60) {
+      totalMinutes = h * 60 + m
+    }
+  }
+
+  // Match decimal hours (e.g. "1.5h", "1.5 hours")
+  if (totalMinutes < 0) {
+    const decHourMatch = trimmed.match(/^(\d+\.\d+)\s*(?:h|hr|hrs|hour|hours)$/i)
+    if (decHourMatch) {
+      totalMinutes = Math.round(Number(decHourMatch[1]) * 60)
+    }
+  }
+
+  // Match hours and/or minutes tokens (e.g. "01H 30M", "1h30m", "45m", "2 hours", "90 min")
+  if (totalMinutes < 0) {
+    const hmMatch = trimmed.match(
+      /^(?:(\d{1,3})\s*(?:h|hr|hrs|hour|hours))?\s*(?:(\d{1,4})\s*(?:m|min|mins|minute|minutes))?$/i,
+    )
+    if (hmMatch && (hmMatch[1] !== undefined || hmMatch[2] !== undefined)) {
+      const h = hmMatch[1] ? Number(hmMatch[1]) : 0
+      const m = hmMatch[2] ? Number(hmMatch[2]) : 0
+      totalMinutes = h * 60 + m
+    }
+  }
+
+  if (!Number.isFinite(totalMinutes) || totalMinutes <= 0 || totalMinutes > 999 * 60) {
+    return null
+  }
+
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+
+  if (hours > 0 && mins > 0) {
+    return `${hours}H ${String(mins).padStart(2, '0')}M`
+  }
+  if (hours > 0) {
+    return `${hours}H`
+  }
+  return `${mins}M`
+}
+
+/**
  * Parses a complete RecipeMD Markdown document (YAML frontmatter + sections) into a `Recipe`.
  *
  * @param rawContent - Raw `.md` file contents
@@ -302,6 +369,9 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
   const imagesMarkdown = (sections.get('images') ?? []).join('\n').trim()
   const images = parseImagesMarkdownSection(imagesMarkdown)
 
+  const rawPrepTime = data.prep_time ?? data.prepTime ?? ''
+  const prepTime = normalizePrepTime(rawPrepTime) ?? (typeof rawPrepTime === 'string' ? rawPrepTime.trim() : '')
+
   return {
     title: title || 'Untitled Recipe',
     status,
@@ -309,6 +379,7 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
     description,
     tags,
     yields,
+    prepTime,
     defaultScales,
     ingredients,
     instructions,

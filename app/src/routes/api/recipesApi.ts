@@ -168,6 +168,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
           description: data.description || '',
           tags: tagsStr,
           servings: data.servings || '',
+          prepTime: data.prepTime || '',
           ingredients: data.ingredients,
           instructions: data.instructions,
         })
@@ -293,6 +294,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
             description: incomingParsed.description,
             tags: incomingParsed.tags.join(', '),
             servings: formatYieldsText(incomingParsed.yields),
+            prepTime: incomingParsed.prepTime,
             defaultScales: incomingParsed.defaultScales.join(', '),
             ingredients: incomingParsed.rawIngredientsMarkdown,
             instructions: incomingParsed.instructions,
@@ -308,6 +310,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
             description: data.description ?? existing.recipe.description,
             tags: tagsStr || existing.recipe.tags.join(', '),
             servings: data.servings ?? formatYieldsText(existing.recipe.yields),
+            prepTime: data.prepTime ?? existing.recipe.prepTime,
             defaultScales: existing.recipe.defaultScales.join(', '),
             ingredients: data.ingredients || existing.recipe.rawIngredientsMarkdown,
             instructions: data.instructions || existing.recipe.instructions,

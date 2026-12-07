@@ -202,7 +202,7 @@ initialState: Draft
 status: published
 author: lee
 source: Grandma's Notebook
-prep_time: 20m
+cook_time: 20m
 tags:
   - comfort
 servings: 4 portions
@@ -228,7 +228,7 @@ Serve with grilled cheese!
 `
     const read = readMarkdownDocument(definition, handEdited)
     expect(read.extraFrontmatter.source).toBe("Grandma's Notebook")
-    expect(read.extraFrontmatter.prep_time).toBe('20m')
+    expect(read.extraFrontmatter.cook_time).toBe('20m')
     expect(read.extraSections.map((s) => s.heading)).toEqual(['Notes'])
 
     const rewritten = writeMarkdownDocument(
@@ -237,7 +237,7 @@ Serve with grilled cheese!
       { originalRaw: handEdited, status: 'Published', author: 'lee' },
     )
     expect(rewritten).toContain('source: "Grandma\'s Notebook"')
-    expect(rewritten).toContain('prep_time: 20m')
+    expect(rewritten).toContain('cook_time: 20m')
     expect(rewritten).toContain('## Notes')
     expect(rewritten).toContain('Serve with grilled cheese!')
 

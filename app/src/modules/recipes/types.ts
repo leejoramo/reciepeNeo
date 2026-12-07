@@ -32,6 +32,7 @@ export interface Recipe {
   description: string
   tags: string[]
   yields: Amount[]
+  prepTime: string
   defaultScales: number[]
   ingredients: IngredientGroup[]
   instructions: string

@@ -14,6 +14,7 @@ export const recipeFormSchema = z.object({
   description: z.string().optional().default(''),
   tags: z.string().optional().default(''),
   servings: z.string().optional().default(''),
+  prepTime: z.string().optional().default(''),
   defaultScales: z.string().optional().default(''),
   ingredients: z.string().trim().min(1, 'At least one ingredient is required'),
   instructions: z.string().trim().min(1, 'Instructions are required'),
@@ -34,6 +35,7 @@ export const recipeApiPayloadSchema = z.object({
   description: z.string().optional(),
   tags: z.union([z.array(z.string()), z.string()]).optional(),
   servings: z.string().optional(),
+  prepTime: z.string().optional(),
   ingredients: z.string().optional(),
   instructions: z.string().optional(),
 })

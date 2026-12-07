@@ -50,6 +50,21 @@
         "Archived": ["*"]
       }
     },
+    "prepTime": {
+      "label": "Prep Time",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "prep_time",
+      "placeholder": "e.g. 1H 30M or 45m",
+      "validation": {
+        "pattern": "^(?:\\s*|\\d{1,3}:\\d{1,2}|\\d+\\.\\d+\\s*[Hh](?:[Rr][Ss]?|[Oo][Uu][Rr][Ss]?)?|(?:\\d{1,3}\\s*[Hh](?:[Rr][Ss]?|[Oo][Uu][Rr][Ss]?)?)?\\s*(?:\\d{1,4}\\s*[Mm](?:[Ii][Nn][Ss]?|[Ii][Nn][Uu][Tt][Ee][Ss]?)?)?)$",
+        "patternMessage": "Enter prep time like 45m, 1H 30M, 1.5h, or 1:30"
+      },
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
     "defaultScales": {
       "label": "Default Scales",
       "type": "string",

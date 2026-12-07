@@ -30,7 +30,9 @@ block content
         input(type="hidden", name="baseRevision", value=baseRevision)
       .grid
         div!= fields['title']
-        div!= fields['servings']
+        .grid
+          div!= fields['servings']
+          div!= fields['prepTime']
 
       div!= fields['defaultScales']
       div!= fields['category']

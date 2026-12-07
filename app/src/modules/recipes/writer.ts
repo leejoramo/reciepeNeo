@@ -5,6 +5,7 @@
 import { stringifyFrontmatter } from '@/content/frontmatter'
 import { type ImageEntry, serializeImagesMarkdownSection } from '@/content/imageGallery'
 import { parseMarkdownDocument } from '@/content/markdownStore'
+import { normalizePrepTime } from './parser'
 import type { RecipeFormInput } from './schemas'
 import type { Amount, Recipe } from './types'
 
@@ -18,6 +19,8 @@ const RECIPE_KNOWN_FM_KEYS = new Set([
   'servings',
   'yields',
   'yield',
+  'prep_time',
+  'prepTime',
   'title',
 ])
 
@@ -57,6 +60,7 @@ export function serializeRecipeFromForm(
     RecipeFormInput,
     'title' | 'description' | 'tags' | 'servings' | 'ingredients' | 'instructions'
   > & {
+    prepTime?: string
     defaultScales?: string
     status?: string
     author?: string
@@ -100,6 +104,10 @@ export function serializeRecipeFromForm(
   }
   if (input.servings && input.servings.trim()) {
     frontmatterData.servings = input.servings.trim()
+  }
+  const normalizedPrep = normalizePrepTime(input.prepTime)
+  if (normalizedPrep) {
+    frontmatterData.prep_time = normalizedPrep
   }
 
   const sections: string[] = [`# ${input.title.trim()}`]
@@ -166,6 +174,7 @@ export function serializeRecipe(recipe: Recipe): string {
     description: recipe.description,
     tags: recipe.tags.join(', '),
     servings: formatYieldsText(recipe.yields),
+    prepTime: recipe.prepTime,
     defaultScales: recipe.defaultScales.length > 0 ? recipe.defaultScales.join(', ') : '',
     ingredients: ingredientsMd,
     instructions: recipe.instructions,
