@@ -82,19 +82,20 @@ function injectCsrfIntoForms(root: ParentNode): void {
 }
 
 const THEME_STORAGE_KEY = 'rs_theme'
-type ThemePreference = 'neo' | 'neo-dark' | 'neo2' | 'system' | 'light' | 'dark'
-const THEME_CYCLE: ThemePreference[] = ['neo', 'neo-dark', 'neo2', 'system', 'light', 'dark']
+type ThemePreference = 'neo' | 'neo-dark' | 'neo2' | 'neo2-dark' | 'system' | 'light' | 'dark'
+const THEME_CYCLE: ThemePreference[] = ['neo', 'neo-dark', 'neo2', 'neo2-dark', 'system', 'light', 'dark']
 const THEME_LABELS: Record<ThemePreference, string> = {
   'neo': 'Neo',
   'neo-dark': 'Neo Dark',
   'neo2': 'Neo2',
+  'neo2-dark': 'Neo2 Dark',
   'system': 'System',
   'light': 'Light',
   'dark': 'Dark',
 }
 
 /**
- * Reads the persisted color theme preference (`neo`, `neo-dark`, `neo2`, `system`, `light`, or `dark`).
+ * Reads the persisted color theme preference (`neo`, `neo-dark`, `neo2`, `neo2-dark`, `system`, `light`, or `dark`).
  * Defaults to WCAG 2.1 AA `'neo'` for new visitors.
  *
  * @returns Normalized ThemePreference
@@ -106,6 +107,7 @@ export function getSavedTheme(): ThemePreference {
       raw === 'neo' ||
       raw === 'neo-dark' ||
       raw === 'neo2' ||
+      raw === 'neo2-dark' ||
       raw === 'light' ||
       raw === 'dark' ||
       raw === 'system'
@@ -142,6 +144,11 @@ export function applyTheme(theme: ThemePreference): void {
     root.setAttribute('data-scheme', 'light')
     root.setAttribute('data-theme', 'light')
     root.style.colorScheme = 'light'
+  } else if (theme === 'neo2-dark') {
+    root.setAttribute('data-palette', 'neo2')
+    root.setAttribute('data-scheme', 'dark')
+    root.setAttribute('data-theme', 'dark')
+    root.style.colorScheme = 'dark'
   } else if (theme === 'light') {
     root.setAttribute('data-palette', 'default')
     root.setAttribute('data-scheme', 'light')

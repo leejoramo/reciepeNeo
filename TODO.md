@@ -80,30 +80,36 @@ A living checklist of remaining migration parity items, security/auth work, UI p
   - Resolve Plone-Lite `scope_path` against logical content scopes (`scopeFor(module, category, slug)`) using unified `content:*` powers; filter `Draft`/`Archived` across `/`, `/recipes`, `/search`, `/api/search/index`, REST API, and images; enforce `workflow.md` + per-field `readonlyIf` on both Web and REST mutations.
   - Switch authenticated image GETs to `Cache-Control: private` and remove legacy standalone image POST/delete routes.
   - Build lossless `MarkdownDocumentStore` (preserving unknown YAML frontmatter & `##` sections; restricting Tiptap section headings to `H3+`), per-repo async Git mutex, and optimistic concurrency (`baseRevision`).
-  - Add startup Zod/graph/role validation for `workflow.md`, unify widgets into `WidgetManifest` with `FieldDataType` coercion, memoize `getConfig()`, move `mainApp` behind `import.meta.main`, and add Git-HEAD/mtime index cache invalidation.
+  - Add startup Zod/graph/role validation for `workflow.md` and `schema.json` (`visibleIf`/`readonlyIf`/`requiredIf`), unify widgets into `WidgetManifest` with `FieldDataType` coercion, memoize `getConfig()`, move `mainApp` behind `import.meta.main`, and add Git-HEAD/mtime index cache invalidation.
 - [x] **A5. CSS Semantic Tokens, Palette/Scheme Split & Unconditional WCAG AA (`C1`, `C2`, `C3`)**
-  - Refactor `src/styles/themes.css` to a pure semantic token layer, split `data-palette` + `data-scheme` so Neo/Neo2 support Dark mode, and enforce WCAG 2.1 AA `color-contrast` on the default theme in E2E.
+  - Refactor `src/styles/themes.css` to a pure semantic token layer, split `data-palette` + `data-scheme` so both `Neo` (`Neo` / `Neo Dark`) and `Neo2` (`Neo2` / `Neo2 Dark`) support Dark mode, and enforce unconditional WCAG 2.1 AA `color-contrast` across all themes in E2E.
 
 ---
 
 ## 6. Phase B — Production Readiness & Deployment
-- [ ] **Create `Containerfile.prod` and `start-prod.fish`**
-  - Minimal production Bun image (no Playwright browsers or dev tools), non-root user, healthcheck on `/heartbeat`, and SOPS/secret injection for `SESSION_SECRET` and OIDC credentials.
-- [ ] **Create Ansible deployment playbooks (`app/ansible/`)**
-  - Provision target host(s), systemd Podman service unit, Nginx TLS reverse proxy (with `APP_PREFIX=""` at root `/` and `/login` rate-limiting), and automated SQLite + `recipes/` Git backups.
-- [ ] **SQLite backup & performance review**
-  - Add an `rs_tools backup-db` command (using SQLite online backup) and revisit indexing/caching if the recipe or CMS collection grows large.
+> Full deployment specification: [`docs/phase_b_production_deployment.md`](docs/phase_b_production_deployment.md)
+
+- [ ] **B1. Production Container (`Containerfile.prod` & `start-prod.fish`)**
+  - Multi-stage minimal Bun image (no Playwright/dev tools), non-root user, `TZ=America/Denver`, `/heartbeat` healthcheck, and fail-closed `APP_ENV=production` / `AUTH_ENABLED=true` / `SESSION_SECRET` / OIDC env injection.
+- [ ] **B2. Reverse Proxy (`nginx/recipeNeo.prod.conf`)**
+  - TLS termination, `APP_PREFIX=""` at `/`, `X-Real-IP` / `X-Forwarded-For` forwarding, `/login` Nginx `limit_req_zone`, and proxying all image routes through Elysia (no static bypass).
+- [ ] **B3. Online SQLite & Git Backups (`rs_tools backup-db`)**
+  - Implement `VACUUM INTO` online SQLite backup CLI with Mountain Time filenames, `PRAGMA integrity_check`, rolling retention, and scheduled `recipes/` Git backup push.
+- [ ] **B4. Ansible Deployment Playbooks (`app/ansible/`)**
+  - Provision host directories, rootless Podman Quadlet (`systemd`), Nginx TLS config, daily backup timers, and post-deploy smoke test.
 
 ---
 
 ## 7. Phase C — Future CMS & Personal Hub Modules
-- [ ] **Blog / Plain Content Pages (`src/modules/blog/`)**
-  - Built on the shared `MarkdownDocumentStore` + `ContentService` (`schema.json` + `workflow.md`) with date-based sorting.
-- [ ] **Comments on Content (`src/modules/comments/`)**
-  - Relational `comments` table in `bun:sqlite` linked to content type + slug + authenticated `user_id`, powered by native ESM + `ApiClient`.
-- [ ] **Simple Inventory System (`src/modules/inventory/`)**
-  - SQLite-backed pantry/household inventory with categories, quantities, low-stock thresholds, and quick +/- controls via native ESM + `ApiClient`.
-- [ ] **Task Lists (`src/modules/tasks/`)**
-  - SQLite-backed personal/shared checklists with due dates, assignments, and instant completion toggles via native ESM + `ApiClient`.
-- [ ] **Calendar (`src/modules/calendar/`)**
-  - SQLite-backed events & meal-planning calendar with Mountain Time (`America/Denver`) rendering and optional iCal (`.ics`) feed export.
+> Full module specifications: [`docs/phase_c_cms_modules.md`](docs/phase_c_cms_modules.md)
+
+- [ ] **C1. Blog / Plain Content Pages (`src/modules/blog/`)**
+  - Built on the generic lossless `MarkdownDocumentStore` + `ContentService` (`schema.json` + `workflow.md`, `/blog` scope) with reverse-chronological `published_at` sorting.
+- [ ] **C2. Comments on Content (`src/modules/comments/`)**
+  - SQLite migration `004_comments.sql`, parent-document `canReadContentItem()` authorization, `+commentsSection` Pug mixin, and native ESM `ApiClient` updates with `HTMLRewriter` sanitization.
+- [ ] **C3. Simple Inventory System (`src/modules/inventory/`)**
+  - SQLite migration `005_inventory.sql`, `/inventory` scope, low-stock threshold alerts, inline `+numberStepper` quantity updates via `ApiClient`, and `schema.json` create/edit forms.
+- [ ] **C4. Task Lists (`src/modules/tasks/`)**
+  - SQLite migration `006_tasks.sql`, `/tasks` scope, instant checkbox completion toggle via `ApiClient`, assignee filter, and Mountain Time due-date highlighting.
+- [ ] **C5. Calendar (`src/modules/calendar/`)**
+  - SQLite migration `007_calendar.sql`, `/calendar` scope, Mountain Time monthly/agenda views, optional recipe meal-planning links, and authenticated `.ics` feed export.

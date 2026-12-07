@@ -16,7 +16,7 @@ import { serializeRecipeFromForm } from '@/modules/recipes/writer'
 import { evaluateFieldAccess } from '@/schemaEngine/fieldAccess'
 import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
-import { getContentType, listContentTypes } from '@/schemaEngine/registry'
+import { getContentType, listContentTypes, validateSchemaConditions } from '@/schemaEngine/registry'
 import {
   getAllowedActions,
   normalizeWorkflowState,
@@ -181,6 +181,19 @@ initialState: Draft
 | Draft | Publish [primary] | Publsher | Published |
 `
     expect(() => parseWorkflowMarkdown(badRoleWorkflow)).toThrow('unknown role "Publsher"')
+
+    const { definition, workflow } = getContentType('recipes')
+    const badSchemaDef = {
+      ...definition,
+      fields: {
+        ...definition.fields,
+        title: {
+          ...definition.fields.title,
+          requiredIf: { Published: ['Publsher'] },
+        },
+      },
+    }
+    expect(() => validateSchemaConditions(badSchemaDef, workflow)).toThrow('unknown role "Publsher"')
   })
 
   it('preserves unknown frontmatter keys and extra ## sections losslessly on Markdown round-trip', () => {

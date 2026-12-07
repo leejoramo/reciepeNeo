@@ -324,6 +324,93 @@
   --rs-danger-border: #a62639;
 }
 
+/* "Neo2" High-Energy Atomic Mid-Century Palette — Dark (WCAG 2.1 AA) */
+[data-palette='neo2'][data-scheme='dark'] {
+  color-scheme: dark;
+  --pico-background-color: #191310;
+  --pico-card-background-color: #241b16;
+  --pico-card-sectioning-background-color: #2f231c;
+  --pico-card-border-color: #40b6ad;
+  --pico-color: #f5ecd2;
+  --pico-h1-color: #f5d442;
+  --pico-h2-color: #6fd3cb;
+  --pico-h3-color: #f8f0dc;
+  --pico-h4-color: #f8f0dc;
+  --pico-h5-color: #f8f0dc;
+  --pico-h6-color: #f8f0dc;
+  --pico-muted-color: #d6c3a8;
+  --pico-muted-border-color: #544337;
+
+  /* WCAG 2.1 AA (>= 5.2:1) High-contrast Turquoise links + Deep Atomic Orange buttons */
+  --pico-primary: #6fd3cb;
+  --pico-primary-hover: #f5d442;
+  --pico-primary-background: #b84210;
+  --pico-primary-hover-background: #96340b;
+  --pico-primary-border: #e8723a;
+  --pico-primary-inverse: #ffffff;
+  --pico-primary-underline: color-mix(in srgb, #6fd3cb 60%, transparent);
+
+  --pico-form-element-background-color: #1d1612;
+  --pico-form-element-active-background-color: #1d1612;
+  --pico-form-element-border-color: #6b5647;
+  --pico-form-element-active-border-color: #6fd3cb;
+  --pico-form-element-color: #f5ecd2;
+  --pico-form-element-placeholder-color: #c2ae93;
+
+  --rs-accent: #f39562;
+  --rs-accent-soft: color-mix(in srgb, #f5d442 22%, transparent);
+  --rs-border: #544337;
+  --rs-surface-muted: #2f231c;
+
+  --rs-header-bg: #241b16;
+  --rs-header-fg: #f5ecd2;
+  --rs-header-border: 4px solid #e8723a;
+  --rs-header-brand-fg: #f5d442;
+  --rs-header-link-fg: #f5ecd2;
+  --rs-header-link-hover: #6fd3cb;
+  --rs-header-btn-fg: #f5ecd2;
+  --rs-header-btn-border: #6fd3cb;
+  --rs-header-btn-hover-bg: #1f6873;
+  --rs-header-btn-hover-fg: #ffffff;
+
+  --rs-card-border-top: 4px solid #40b6ad;
+
+  --rs-chip-bg: color-mix(in srgb, #40b6ad 20%, #241b16);
+  --rs-chip-border: #6fd3cb;
+  --rs-chip-fg: #f5ecd2;
+  --rs-chip-accent-bg: color-mix(in srgb, #f5d442 24%, #241b16);
+  --rs-chip-accent-border: #f5d442;
+  --rs-chip-accent-fg: #f8f0dc;
+
+  --rs-scale-highlight-bg: color-mix(in srgb, #f5d442 28%, #241b16);
+  --rs-scale-highlight-fg: #f8f0dc;
+
+  --rs-status-draft-bg: color-mix(in srgb, #f5d442 22%, transparent);
+  --rs-status-draft-border: #f5d442;
+  --rs-status-draft-fg: #f8f0dc;
+  --rs-status-published-bg: color-mix(in srgb, #8dc63f 22%, transparent);
+  --rs-status-published-border: #a3e635;
+  --rs-status-published-fg: #ecfccb;
+  --rs-status-archived-bg: color-mix(in srgb, #94a3b8 22%, transparent);
+  --rs-status-archived-border: #94a3b8;
+
+  --rs-toolbar-bg: #2f231c;
+  --rs-toolbar-border: #544337;
+  --rs-toolbar-active-bg: #b84210;
+  --rs-toolbar-active-border: #e8723a;
+  --rs-toolbar-active-fg: #ffffff;
+
+  --rs-badge-cover-bg: #1f6873;
+  --rs-badge-cover-fg: #ffffff;
+  --rs-badge-new-bg: #3f6a16;
+  --rs-badge-new-fg: #ffffff;
+  --rs-badge-deleted-bg: #b91c1c;
+  --rs-badge-deleted-fg: #ffffff;
+
+  --rs-danger-fg: #fca5a5;
+  --rs-danger-border: color-mix(in srgb, #fca5a5 45%, transparent);
+}
+
 /* ===== src/styles/layout.css ===== */
 /* Page shell, navigation, accessibility helpers, and responsive grids */
 
@@ -797,13 +884,13 @@ button.scaling-toggle-btn:focus-visible {
 .scaling-body {
   display: grid;
   grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.24s ease, opacity 0.2s ease;
+  visibility: hidden;
+  transition: grid-template-rows 0.24s ease;
 }
 
 .scaling-widget.is-open .scaling-body {
   grid-template-rows: 1fr;
-  opacity: 1;
+  visibility: visible;
 }
 
 .scaling-body-inner {

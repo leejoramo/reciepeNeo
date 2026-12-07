@@ -228,13 +228,13 @@ button.scaling-toggle-btn:focus-visible {
 .scaling-body {
   display: grid;
   grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.24s ease, opacity 0.2s ease;
+  visibility: hidden;
+  transition: grid-template-rows 0.24s ease;
 }
 
 .scaling-widget.is-open .scaling-body {
   grid-template-rows: 1fr;
-  opacity: 1;
+  visibility: visible;
 }
 
 .scaling-body-inner {

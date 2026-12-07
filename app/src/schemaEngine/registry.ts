@@ -8,7 +8,55 @@ import { getConfig } from '@/config'
 import { createLogger, relativePath } from '@/logger'
 import { contentTypeDefinitionSchema } from './definitionSchema'
 import type { ContentTypeDefinition, WorkflowDefinition } from './types'
-import { parseWorkflowMarkdown } from './workflowEngine'
+import { KNOWN_WORKFLOW_ROLES, parseWorkflowMarkdown } from './workflowEngine'
+
+/**
+ * Cross-validates all `visibleIf`, `readonlyIf`, and `requiredIf` state/role references in
+ * `schema.json` against `workflow.states` and `KNOWN_WORKFLOW_ROLES` so typos fail fast at load.
+ *
+ * @param definition - Parsed ContentTypeDefinition from `schema.json`
+ * @param workflow - Parsed WorkflowDefinition from `workflow.md`
+ * @throws Error if any unknown state or role is referenced
+ */
+export function validateSchemaConditions(
+  definition: ContentTypeDefinition,
+  workflow: WorkflowDefinition,
+): void {
+  const validStates = new Set(workflow.states.map((s) => s.toLowerCase()))
+  const errors: string[] = []
+
+  for (const [fieldName, field] of Object.entries(definition.fields)) {
+    const condMaps = [
+      ['visibleIf', field.visibleIf],
+      ['readonlyIf', field.readonlyIf],
+      ['requiredIf', field.requiredIf],
+    ] as const
+
+    for (const [condName, map] of condMaps) {
+      if (!map) {
+        continue
+      }
+      for (const [state, roles] of Object.entries(map)) {
+        if (state !== '*' && !validStates.has(state.trim().toLowerCase())) {
+          errors.push(
+            `Field "${fieldName}".${condName} references unknown workflow state "${state}"`,
+          )
+        }
+        for (const role of roles) {
+          if (!KNOWN_WORKFLOW_ROLES.has(role.trim().toLowerCase())) {
+            errors.push(
+              `Field "${fieldName}".${condName}["${state}"] references unknown role "${role}"`,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Invalid schema.json "${definition.id}" conditions:\n- ${errors.join('\n- ')}`)
+  }
+}
 
 const log = createLogger(relativePath(import.meta.url))
 const MODULES_DIR = path.resolve(import.meta.dir, '..', 'modules')
@@ -64,6 +112,7 @@ export function getContentType(id: string): LoadedContentType {
   }
 
   const workflow = parseWorkflowMarkdown(fs.readFileSync(workflowPath, 'utf-8'))
+  validateSchemaConditions(definition, workflow)
   const editorTemplatePath = path.join(moduleDir, 'editor.pug')
 
   const loaded: LoadedContentType = {

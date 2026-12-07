@@ -327,6 +327,12 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
       await mobileThemeBtn.click()
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo2')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'light')
+      expect(await getAxeViolations(page)).toEqual([])
+
+      await mobileThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo2')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
       expect(await getAxeViolations(page)).toEqual([])
 
       await mobileThemeBtn.click()
@@ -346,6 +352,12 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
       await desktopThemeBtn.click()
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo2')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'light')
+      expect(await getAxeViolations(page)).toEqual([])
+
+      await desktopThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo2')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
       expect(await getAxeViolations(page)).toEqual([])
 
       await desktopThemeBtn.click()
