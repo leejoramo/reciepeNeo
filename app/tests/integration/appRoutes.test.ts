@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createSession, createUser, grantRole } from '@/auth/rbacService'
+import { createApiToken, createSession, createUser, grantRole } from '@/auth/rbacService'
 import { closeDatabase } from '@/database/sqlite'
 import { SESSION_COOKIE_NAME } from '@/guards/auth'
 import { invalidateRecipeCache } from '@/modules/recipes/storage'
@@ -46,7 +46,6 @@ Vanilla custard.
   process.env.RECIPES_DIR = tmpDir
   process.env.SQLITE_DB_PATH = ':memory:'
   process.env.GIT_ENABLED = 'false'
-  process.env.API_KEYS = 'test-api-key'
   process.env.APP_PREFIX = '/recipeNeo'
   invalidateRecipeCache()
   app = createApp()
@@ -153,11 +152,19 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
     )
     expect(blocked.status).toBe(403)
 
-    // Create via API key
+    // Create via SQLite user-bound API token
+    const apiOwner = await createUser({
+      username: 'api-owner',
+      email: 'api-owner@example.com',
+      displayName: 'API Owner',
+    })
+    grantRole('user', apiOwner.id, 'Super User', '/')
+    const { token: userApiToken } = createApiToken(apiOwner.id, 'Integration Test Token')
+
     const created = await app.handle(
       new Request('http://localhost/recipeNeo/api/recipes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': 'test-api-key' },
+        headers: { 'Content-Type': 'application/json', 'x-api-key': userApiToken },
         body: JSON.stringify({
           title: 'Fruit Salad',
           category: 'salad',
@@ -184,11 +191,11 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
     const searchJson = (await searchRes.json()) as { items: Array<{ id: string }> }
     expect(searchJson.items.some((i) => i.id === 'salad/fruit-salad')).toBe(true)
 
-    // Delete via API key
+    // Delete via user-bound API token
     const deleted = await app.handle(
       new Request('http://localhost/recipeNeo/api/recipes/salad/fruit-salad', {
         method: 'DELETE',
-        headers: { 'x-api-key': 'test-api-key' },
+        headers: { 'x-api-key': userApiToken },
       }),
     )
     expect(deleted.status).toBe(200)
@@ -261,7 +268,7 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
         }),
       )
       expect(okAdmin.status).toBe(200)
-      expect(await okAdmin.text()).toContain('Users, Groups & Scoped Role Grants')
+      expect(await okAdmin.text()).toContain('Users, Groups, Scoped Roles & API Tokens')
     } finally {
       process.env.AUTH_ENABLED = 'false'
     }

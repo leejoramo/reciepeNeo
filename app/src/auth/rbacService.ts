@@ -17,7 +17,31 @@ export interface UserRecord {
   email: string
   display_name: string
   is_active: number
+  allow_local_password?: number
   created_at: string
+}
+
+/**
+ * SQLite hashed user-bound API token metadata (never includes plaintext secret).
+ */
+export interface ApiTokenRecord {
+  id: number
+  user_id: number
+  username: string
+  name: string
+  expires_at: string | null
+  last_used_at: string | null
+  created_at: string
+}
+
+/**
+ * Resolved group membership pairing user and group identifiers for the Admin UI.
+ */
+export interface GroupMembershipRecord {
+  user_id: number
+  username: string
+  group_id: number
+  group_name: string
 }
 
 /**
@@ -97,28 +121,40 @@ export function hashSessionToken(rawToken: string): string {
 }
 
 /**
- * Creates a new user with an Argon2id password hash (`Bun.password.hash`).
+ * Creates a new user. When `password` is provided and `allowLocalPassword` is not explicitly false,
+ * hashes the password with Argon2id and marks the account eligible for break-glass local login.
+ * When `password` is omitted/empty, creates a passwordless OIDC-only employee account.
  *
  * @param input - User details
  * @param db - Optional SQLite database
  * @returns Newly created UserRecord
  */
 export async function createUser(
-  input: { username: string; email: string; displayName?: string; password: string },
+  input: {
+    username: string
+    email: string
+    displayName?: string
+    password?: string
+    allowLocalPassword?: boolean
+  },
   db: Database = getDatabase(),
 ): Promise<UserRecord> {
   const username = input.username.trim().toLowerCase()
   const email = input.email.trim().toLowerCase()
   const displayName = (input.displayName || input.username).trim()
-  const passwordHash = await Bun.password.hash(input.password, { algorithm: 'argon2id' })
+  const hasPassword = Boolean(input.password && input.password.length > 0)
+  const allowLocal = input.allowLocalPassword !== undefined ? Boolean(input.allowLocalPassword && hasPassword) : hasPassword
+  const passwordHash = allowLocal
+    ? await Bun.password.hash(input.password!, { algorithm: 'argon2id' })
+    : ''
 
   const row = db
-    .query<UserRecord, [string, string, string, string]>(
-      `INSERT INTO users (username, email, display_name, password_hash, is_active)
-       VALUES (?, ?, ?, ?, 1)
-       RETURNING id, username, email, display_name, is_active, created_at`,
+    .query<UserRecord, [string, string, string, string, number]>(
+      `INSERT INTO users (username, email, display_name, password_hash, is_active, allow_local_password)
+       VALUES (?, ?, ?, ?, 1, ?)
+       RETURNING id, username, email, display_name, is_active, allow_local_password, created_at`,
     )
-    .get(username, email, displayName, passwordHash)
+    .get(username, email, displayName, passwordHash, allowLocal ? 1 : 0)
 
   if (!row) {
     throw new Error(`Failed to create user "${username}"`)
@@ -127,7 +163,7 @@ export async function createUser(
 }
 
 /**
- * Verifies username/email + password against active users in SQLite.
+ * Verifies username/email + password against active users explicitly permitted for local login.
  *
  * @param identifier - Username or email
  * @param password - Plaintext password
@@ -145,9 +181,11 @@ export async function verifyUserCredentials(
   }
   const row = db
     .query<UserRecord & { password_hash: string }, [string, string]>(
-      `SELECT id, username, email, display_name, is_active, created_at, password_hash
+      `SELECT id, username, email, display_name, is_active, allow_local_password, created_at, password_hash
        FROM users
-       WHERE (lower(username) = ? OR lower(email) = ?) AND is_active = 1`,
+       WHERE (lower(username) = ? OR lower(email) = ?)
+         AND is_active = 1
+         AND allow_local_password = 1`,
     )
     .get(norm, norm)
 
@@ -165,8 +203,168 @@ export async function verifyUserCredentials(
     email: row.email,
     display_name: row.display_name,
     is_active: row.is_active,
+    allow_local_password: row.allow_local_password,
     created_at: row.created_at,
   }
+}
+
+/**
+ * Activates or deactivates a user account. Deactivating immediately deletes all active sessions.
+ *
+ * @param userId - Target user ID
+ * @param active - True to activate, false to deactivate (offboard)
+ * @param db - Optional SQLite database
+ */
+export function setUserActive(
+  userId: number,
+  active: boolean,
+  db: Database = getDatabase(),
+): void {
+  db.query("UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?").run(
+    active ? 1 : 0,
+    userId,
+  )
+  if (!active) {
+    db.query('DELETE FROM sessions WHERE user_id = ?').run(userId)
+  }
+}
+
+/**
+ * Updates an existing user's Argon2id password hash and enables `allow_local_password = 1`
+ * (used for break-glass admin password resets via CLI).
+ *
+ * @param identifier - Existing username or email
+ * @param newPassword - New plaintext password
+ * @param db - Optional SQLite database
+ * @returns Updated UserRecord or null if not found
+ */
+export async function resetUserPassword(
+  identifier: string,
+  newPassword: string,
+  db: Database = getDatabase(),
+): Promise<UserRecord | null> {
+  const norm = identifier.trim().toLowerCase()
+  const existing = db
+    .query<UserRecord, [string, string]>(
+      `SELECT id, username, email, display_name, is_active, allow_local_password, created_at
+       FROM users
+       WHERE lower(username) = ? OR lower(email) = ?`,
+    )
+    .get(norm, norm)
+  if (!existing) {
+    return null
+  }
+  const passwordHash = await Bun.password.hash(newPassword, { algorithm: 'argon2id' })
+  db.query(
+    `UPDATE users
+     SET password_hash = ?, allow_local_password = 1, is_active = 1, updated_at = datetime('now')
+     WHERE id = ?`,
+  ).run(passwordHash, existing.id)
+  return { ...existing, is_active: 1, allow_local_password: 1 }
+}
+
+/**
+ * Creates a hashed, user-bound API token and returns its one-time plaintext value (`rs_tok_<hex>`).
+ *
+ * @param userId - Owning user ID whose grants this token inherits
+ * @param name - Descriptive token label (e.g. "CI Sync")
+ * @param expiresAt - Optional ISO 8601 expiration timestamp
+ * @param db - Optional SQLite database
+ * @returns Created token ID and one-time plaintext secret
+ */
+export function createApiToken(
+  userId: number,
+  name: string,
+  expiresAt?: string | null,
+  db: Database = getDatabase(),
+): { id: number; token: string } {
+  const token = `rs_tok_${randomBytes(32).toString('hex')}`
+  const tokenHash = hashSessionToken(token)
+  const cleanName = name.trim() || 'API Token'
+  const row = db
+    .query<{ id: number }, [number, string, string, string | null]>(
+      `INSERT INTO api_tokens (user_id, name, token_hash, expires_at)
+       VALUES (?, ?, ?, ?)
+       RETURNING id`,
+    )
+    .get(userId, cleanName, tokenHash, expiresAt ?? null)
+
+  if (!row) {
+    throw new Error(`Failed to create API token "${cleanName}"`)
+  }
+  return { id: row.id, token }
+}
+
+/**
+ * Resolves an active user from a plaintext API token (`x-api-key` or `Authorization: Bearer ...`),
+ * validating expiration and updating `last_used_at`.
+ *
+ * @param rawToken - Plaintext API token from request header
+ * @param db - Optional SQLite database
+ * @returns Owning active UserRecord or null
+ */
+export function getUserByApiToken(
+  rawToken: string,
+  db: Database = getDatabase(),
+): UserRecord | null {
+  if (!rawToken) {
+    return null
+  }
+  const tokenHash = hashSessionToken(rawToken.trim())
+  const row = db
+    .query<UserRecord & { token_id: number; expires_at: string | null }, [string]>(
+      `SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.allow_local_password, u.created_at,
+              t.id AS token_id, t.expires_at
+       FROM api_tokens t
+       JOIN users u ON u.id = t.user_id
+       WHERE t.token_hash = ? AND u.is_active = 1`,
+    )
+    .get(tokenHash)
+
+  if (!row) {
+    return null
+  }
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+    return null
+  }
+
+  db.query("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.token_id)
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    display_name: row.display_name,
+    is_active: row.is_active,
+    allow_local_password: row.allow_local_password,
+    created_at: row.created_at,
+  }
+}
+
+/**
+ * Permanently revokes an API token by ID.
+ *
+ * @param tokenId - API token primary key ID
+ * @param db - Optional SQLite database
+ */
+export function revokeApiToken(tokenId: number, db: Database = getDatabase()): void {
+  db.query('DELETE FROM api_tokens WHERE id = ?').run(tokenId)
+}
+
+/**
+ * Lists all user-bound API tokens (metadata only; hashes are never exposed).
+ *
+ * @param db - Optional SQLite database
+ * @returns Array of ApiTokenRecord items
+ */
+export function listApiTokens(db: Database = getDatabase()): ApiTokenRecord[] {
+  return db
+    .query<ApiTokenRecord, []>(
+      `SELECT t.id, t.user_id, u.username, t.name, t.expires_at, t.last_used_at, t.created_at
+       FROM api_tokens t
+       JOIN users u ON u.id = t.user_id
+       ORDER BY t.id DESC`,
+    )
+    .all()
 }
 
 /**
@@ -404,24 +602,50 @@ export function addUserToGroup(
 }
 
 /**
- * Lists all users, groups, roles, and scoped grants for the Admin RBAC UI.
+ * Removes a user from a group.
+ *
+ * @param userId - User ID
+ * @param groupId - Group ID
+ * @param db - Optional SQLite Database instance
+ */
+export function removeUserFromGroup(
+  userId: number,
+  groupId: number,
+  db: Database = getDatabase(),
+): void {
+  db.query('DELETE FROM user_groups WHERE user_id = ? AND group_id = ?').run(userId, groupId)
+}
+
+/**
+ * Lists all users, groups, memberships, roles, scoped grants, and API tokens for the Admin RBAC UI.
  *
  * @param db - Optional SQLite Database instance
- * @returns Overview object with users, groups, roles, and resolved grants
+ * @returns Overview object with users, groups, memberships, roles, grants, and tokens
  */
 export function listRbacOverview(db: Database = getDatabase()): {
   users: UserRecord[]
   groups: GroupRecord[]
+  memberships: GroupMembershipRecord[]
   roles: RoleRecord[]
   grants: RoleGrantRecord[]
+  tokens: ApiTokenRecord[]
 } {
   const users = db
     .query<UserRecord, []>(
-      'SELECT id, username, email, display_name, is_active, created_at FROM users ORDER BY username',
+      'SELECT id, username, email, display_name, is_active, allow_local_password, created_at FROM users ORDER BY username',
     )
     .all()
   const groups = db
     .query<GroupRecord, []>('SELECT id, name, description FROM groups ORDER BY name')
+    .all()
+  const memberships = db
+    .query<GroupMembershipRecord, []>(
+      `SELECT ug.user_id, u.username, ug.group_id, g.name AS group_name
+       FROM user_groups ug
+       JOIN users u ON u.id = ug.user_id
+       JOIN groups g ON g.id = ug.group_id
+       ORDER BY g.name, u.username`,
+    )
     .all()
   const roles = db
     .query<RoleRecord, []>('SELECT id, name, description FROM roles ORDER BY id')
@@ -457,5 +681,7 @@ export function listRbacOverview(db: Database = getDatabase()): {
         : groupMap.get(g.principal_id) || `group#${g.principal_id}`,
   }))
 
-  return { users, groups, roles, grants }
+  const tokens = listApiTokens(db)
+
+  return { users, groups, memberships, roles, grants, tokens }
 }

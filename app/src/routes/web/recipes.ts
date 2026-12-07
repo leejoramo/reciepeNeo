@@ -80,7 +80,7 @@ export const webRecipeRoutes = new Elysia()
         totalCount,
       })
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .get(
     '/recipes/tag/:tag',
@@ -103,7 +103,7 @@ export const webRecipeRoutes = new Elysia()
         totalCount: filtered.length,
       })
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .get(
     '/recipes/:category/:slug',
@@ -198,5 +198,5 @@ export const webRecipeRoutes = new Elysia()
         images,
       })
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )

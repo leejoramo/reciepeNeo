@@ -55,5 +55,5 @@ export const searchApi = new Elysia({ prefix: '/api/search' }).get(
 
     return { items }
   },
-  { beforeHandle: requirePermission('recipes:read') },
+  { beforeHandle: requirePermission('content:read') },
 )

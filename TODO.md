@@ -72,7 +72,7 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 - [x] **A2. Sanitizer & Upload Hardening (`S9`, `S12`)**
   - Replace regex `sanitizeHtml()` in `src/content/markdown.ts` with a strict allowlist sanitizer built on **Bun's native `HTMLRewriter`**.
   - Disallow `.gif` uploads (remove `'gif'` from `allowedImageExtensions` alongside `.svg`) so 100% of uploads go through native `Bun.Image`.
-- [ ] **A3. Built-in OIDC + Break-Glass Admin + API Tokens + Audit Logs (`Q2/Q2b`, `S3`, `S4`, `S7`)**
+- [x] **A3. Built-in OIDC + Break-Glass Admin + API Tokens + Audit Logs (`Q2/Q2b`, `S3`, `S4`, `S7`)**
   - Migration `003`: add `oidc_identities`, `users.allow_local_password`, `api_tokens` (hashed, user-bound, revocable), `audit_logs`, and drop legacy migration-001 tables/roles/permissions (`user_roles`, `group_roles`, `viewer`/`editor`/`admin`, `recipes:*`).
   - Implement Authorization Code + PKCE OIDC flow (compatible with Google/Apple directly or Clerk Hosted OIDC) with strict pre-provisioned allow-list (`is_active = 1`, zero auto-signup, zero auto-role).
   - Enhance `/admin/users` with deactivate/reactivate user, remove-from-group, passwordless OIDC employee provisioning, and API token management.

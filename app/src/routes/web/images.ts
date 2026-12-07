@@ -45,7 +45,7 @@ export const webImageRoutes = new Elysia()
       set.headers['Cache-Control'] = 'public, max-age=3600'
       return Bun.file(filePath)
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .get(
     '/recipes/:category/:slug/image/:index',
@@ -73,7 +73,7 @@ export const webImageRoutes = new Elysia()
       set.headers['Cache-Control'] = 'public, max-age=3600'
       return Bun.file(filePath)
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .get(
     '/recipes/:category/:slug/images',
@@ -82,7 +82,7 @@ export const webImageRoutes = new Elysia()
       const slug = encodeURIComponent(decodeURIComponent(params.slug))
       return redirect(buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`))
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .post(
     '/recipes/:category/:slug/images',
@@ -119,7 +119,7 @@ export const webImageRoutes = new Elysia()
 
       return redirect(buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`))
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .get(
     '/recipes/:category/:slug/images/:filename',
@@ -136,7 +136,7 @@ export const webImageRoutes = new Elysia()
       set.headers['Cache-Control'] = 'public, max-age=3600'
       return Bun.file(filePath)
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .post(
     '/recipes/:category/:slug/images/:filename/delete',
@@ -167,5 +167,5 @@ export const webImageRoutes = new Elysia()
       }
       return redirect(buildAppUrl(`/recipes/${category}/${slug}/edit#recipe-images-section`))
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )

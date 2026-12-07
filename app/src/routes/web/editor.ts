@@ -166,7 +166,7 @@ export const webEditorRoutes = new Elysia()
         values: createEmptySchemaValues(contentType.definition),
       })
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .post(
     '/recipes/new',
@@ -270,7 +270,7 @@ export const webEditorRoutes = new Elysia()
         'success',
       )
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .get(
     '/recipes/:category/:slug/edit',
@@ -303,7 +303,7 @@ export const webEditorRoutes = new Elysia()
         values: recipeToFormValues(stored),
       })
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .post(
     '/recipes/:category/:slug/edit',
@@ -453,7 +453,7 @@ export const webEditorRoutes = new Elysia()
         })
       }
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .post(
     '/recipes/:category/:slug/delete',
@@ -468,5 +468,5 @@ export const webEditorRoutes = new Elysia()
         'info',
       )
     },
-    { beforeHandle: requirePermission('recipes:delete') },
+    { beforeHandle: requirePermission('content:delete') },
   )

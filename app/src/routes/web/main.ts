@@ -36,7 +36,7 @@ export const webMainRoutes = new Elysia()
         categoryCards,
       })
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .get(
     '/search',
@@ -68,5 +68,5 @@ export const webMainRoutes = new Elysia()
         totalCount: results.length,
       })
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )

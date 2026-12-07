@@ -19,7 +19,13 @@ export interface AppConfig {
   sqliteDbPath: string
   authEnabled: boolean
   sessionSecret: string
-  apiKeys: string[]
+  oidcEnabled: boolean
+  oidcProviderName: string
+  oidcIssuerUrl: string
+  oidcClientId: string
+  oidcClientSecret: string
+  oidcRedirectUri: string
+  oidcScopes: string
   gitEnabled: boolean
   gitUserName: string
   gitUserEmail: string
@@ -42,7 +48,12 @@ const envSchema = z.object({
   SQLITE_DB_PATH: z.string().optional(),
   AUTH_ENABLED: z.string().default('true'),
   SESSION_SECRET: z.string().default('dev-secret-change-in-production'),
-  API_KEYS: z.string().default(''),
+  OIDC_PROVIDER_NAME: z.string().default('SSO'),
+  OIDC_ISSUER_URL: z.string().default(''),
+  OIDC_CLIENT_ID: z.string().default(''),
+  OIDC_CLIENT_SECRET: z.string().default(''),
+  OIDC_REDIRECT_URI: z.string().default(''),
+  OIDC_SCOPES: z.string().default('openid email profile'),
   GIT_ENABLED: z.string().default('true'),
   GIT_USER_NAME: z.string().default('recipeNeo'),
   GIT_USER_EMAIL: z.string().default('recipeneo@localhost'),
@@ -107,9 +118,9 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
   const defaultRecipesDir = path.resolve(APP_ROOT, '..', 'recipes')
   const defaultSqlitePath = path.resolve(APP_ROOT, 'data', 'recipeserver.sqlite')
 
-  const apiKeys = parsed.API_KEYS.split(',')
-    .map((k) => k.trim())
-    .filter(Boolean)
+  const oidcIssuerUrl = parsed.OIDC_ISSUER_URL.trim().replace(/\/+$/, '')
+  const oidcClientId = parsed.OIDC_CLIENT_ID.trim()
+  const oidcEnabled = Boolean(oidcIssuerUrl && oidcClientId)
 
   return {
     port: parsed.PORT,
@@ -124,7 +135,13 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
       : defaultSqlitePath,
     authEnabled,
     sessionSecret: parsed.SESSION_SECRET,
-    apiKeys,
+    oidcEnabled,
+    oidcProviderName: parsed.OIDC_PROVIDER_NAME.trim() || 'SSO',
+    oidcIssuerUrl,
+    oidcClientId,
+    oidcClientSecret: parsed.OIDC_CLIENT_SECRET.trim(),
+    oidcRedirectUri: parsed.OIDC_REDIRECT_URI.trim(),
+    oidcScopes: parsed.OIDC_SCOPES.trim() || 'openid email profile',
     gitEnabled: appEnv === 'testing' ? false : parseBool(parsed.GIT_ENABLED),
     gitUserName: parsed.GIT_USER_NAME,
     gitUserEmail: parsed.GIT_USER_EMAIL,

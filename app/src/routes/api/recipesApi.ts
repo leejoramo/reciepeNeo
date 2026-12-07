@@ -53,7 +53,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         ],
       }
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .get(
     '/recipes',
@@ -97,7 +97,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         },
       }
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .post(
     '/recipes',
@@ -147,7 +147,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         recipe: saved.recipe,
       }
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .get(
     '/recipes/*',
@@ -178,7 +178,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         return { error: err instanceof Error ? err.message : 'Invalid recipe path' }
       }
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .put(
     '/recipes/*',
@@ -225,7 +225,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         return { error: err instanceof Error ? err.message : 'Failed to update recipe' }
       }
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )
   .delete(
     '/recipes/*',
@@ -243,7 +243,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         return { error: err instanceof Error ? err.message : 'Failed to delete recipe' }
       }
     },
-    { beforeHandle: requirePermission('recipes:delete') },
+    { beforeHandle: requirePermission('content:delete') },
   )
   .post(
     '/parse',
@@ -264,7 +264,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         },
       }
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .post(
     '/validate',
@@ -276,7 +276,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
       }
       return validateRecipeMarkdown(parsed.data.content)
     },
-    { beforeHandle: requirePermission('recipes:read') },
+    { beforeHandle: requirePermission('content:read') },
   )
   .post(
     '/check-recipe-path',
@@ -298,5 +298,5 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         exists: !isSelf && recipeExists(targetId),
       }
     },
-    { beforeHandle: requirePermission('recipes:write') },
+    { beforeHandle: requirePermission('content:create') },
   )

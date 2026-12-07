@@ -8,9 +8,9 @@
  */
 
 import type { AnyElysia } from 'elysia'
-import { getUserBySessionToken, resolveScopedAccess } from '@/auth/rbacService'
+import { getUserByApiToken, getUserBySessionToken, resolveScopedAccess } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
-import { hasValidApiKey, readCookieValue } from './csrf'
+import { extractApiToken, readCookieValue } from './csrf'
 
 /** HTTP-only session cookie name used when `AUTH_ENABLED=true`. */
 export const SESSION_COOKIE_NAME = 'rs_session'
@@ -24,9 +24,6 @@ export type Permission =
   | 'content:edit'
   | 'content:publish'
   | 'content:delete'
-  | 'recipes:read'
-  | 'recipes:write'
-  | 'recipes:delete'
   | 'admin:stats'
   | 'admin:validate'
   | 'admin:export'
@@ -40,9 +37,6 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
   'content:edit',
   'content:publish',
   'content:delete',
-  'recipes:read',
-  'recipes:write',
-  'recipes:delete',
   'admin:stats',
   'admin:validate',
   'admin:export',
@@ -77,17 +71,7 @@ const DEV_PASSTHROUGH_USER: AuthUser = {
   email: 'dev@localhost',
   displayName: 'Local Developer',
   groups: ['Administrators'],
-  roles: ['Super User', 'Publisher', 'Editor', 'Writer', 'Reader', 'admin'],
-  permissions: new Set<Permission>(ALL_PERMISSIONS),
-}
-
-const API_KEY_USER: AuthUser = {
-  id: -1,
-  username: 'api-client',
-  email: 'api@localhost',
-  displayName: 'API Key Client',
-  groups: ['API'],
-  roles: ['Super User'],
+  roles: ['Super User', 'Publisher', 'Editor', 'Writer', 'Reader'],
   permissions: new Set<Permission>(ALL_PERMISSIONS),
 }
 
@@ -125,15 +109,31 @@ export function getLogicalRequestPath(requestUrl: string): string {
  * @returns Resolved AuthUser or null
  */
 async function resolveSqliteSessionUser(request: Request): Promise<AuthUser | null> {
-  // Machine-to-machine API key authentication
-  const headerObj: Record<string, string | undefined> = {
+  const logicalPath = getLogicalRequestPath(request.url)
+
+  // 1. Machine-to-machine user-bound API token authentication (inherits owning user's scoped grants)
+  const rawApiToken = extractApiToken({
     'x-api-key': request.headers.get('x-api-key') ?? undefined,
     'authorization': request.headers.get('authorization') ?? undefined,
-  }
-  if (hasValidApiKey(headerObj)) {
-    return API_KEY_USER
+  })
+  if (rawApiToken) {
+    const tokenUser = getUserByApiToken(rawApiToken)
+    if (!tokenUser) {
+      return null
+    }
+    const scoped = resolveScopedAccess(tokenUser.id, logicalPath)
+    return {
+      id: tokenUser.id,
+      username: tokenUser.username,
+      email: tokenUser.email,
+      displayName: tokenUser.display_name || tokenUser.username,
+      groups: scoped.groups,
+      roles: scoped.roles,
+      permissions: scoped.permissions as ReadonlySet<Permission>,
+    }
   }
 
+  // 2. Browser HTTP-only SQLite session cookie
   const rawToken = readCookieValue(request.headers.get('cookie'), SESSION_COOKIE_NAME)
   if (!rawToken) {
     return null
@@ -144,7 +144,6 @@ async function resolveSqliteSessionUser(request: Request): Promise<AuthUser | nu
     return null
   }
 
-  const logicalPath = getLogicalRequestPath(request.url)
   const scoped = resolveScopedAccess(userRow.id, logicalPath)
 
   return {
@@ -188,7 +187,7 @@ export function userHasPermission(user: AuthUser | null | undefined, permission:
   if (!user) {
     return false
   }
-  if (user.roles.includes('Super User') || user.roles.includes('admin')) {
+  if (user.roles.includes('Super User')) {
     return true
   }
   return user.permissions.has(permission)

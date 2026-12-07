@@ -5,6 +5,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { AnyElysia } from 'elysia'
+import { getUserByApiToken } from '@/auth/rbacService'
 import { getConfig } from '@/config'
 import { createLogger, relativePath } from '@/logger'
 import type { AuthUser } from './auth'
@@ -31,22 +32,29 @@ export function safeCompare(a: string, b: string): boolean {
 }
 
 /**
- * Validates an optional `x-api-key` or `Authorization: Bearer <key>` header against `API_KEYS`.
+ * Extracts a raw API token from `x-api-key` or `Authorization: Bearer <token>`.
  *
  * @param headers - Request headers map
- * @returns True if a configured API key matches
+ * @returns Trimmed token string or empty string
+ */
+export function extractApiToken(headers: Record<string, string | undefined>): string {
+  const rawHeader = headers['x-api-key'] || headers.authorization || ''
+  return rawHeader.startsWith('Bearer ') ? rawHeader.slice(7).trim() : rawHeader.trim()
+}
+
+/**
+ * Validates an optional `x-api-key` or `Authorization: Bearer <key>` header against
+ * SQLite hashed user-bound `api_tokens`.
+ *
+ * @param headers - Request headers map
+ * @returns True if an active, non-expired user-bound API token matches
  */
 export function hasValidApiKey(headers: Record<string, string | undefined>): boolean {
-  const keys = getConfig().apiKeys
-  if (keys.length === 0) {
-    return false
-  }
-  const rawHeader = headers['x-api-key'] || headers.authorization || ''
-  const candidate = rawHeader.startsWith('Bearer ') ? rawHeader.slice(7).trim() : rawHeader.trim()
+  const candidate = extractApiToken(headers)
   if (!candidate) {
     return false
   }
-  return keys.some((valid) => safeCompare(candidate, valid))
+  return Boolean(getUserByApiToken(candidate))
 }
 
 /**

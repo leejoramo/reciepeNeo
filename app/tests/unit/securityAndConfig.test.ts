@@ -103,11 +103,11 @@ describe('Config, Path Safety, CSRF & Auth Stubs', () => {
     process.env.AUTH_ENABLED = 'false'
     const devUser = await resolveRequestUser(req)
     expect(devUser).not.toBeNull()
-    expect(userHasPermission(devUser, 'recipes:write')).toBe(true)
+    expect(userHasPermission(devUser, 'content:edit')).toBe(true)
 
     process.env.AUTH_ENABLED = 'true'
     const anonUser = await resolveRequestUser(req)
     expect(anonUser).toBeNull()
-    expect(userHasPermission(anonUser, 'recipes:read')).toBe(false)
+    expect(userHasPermission(anonUser, 'content:read')).toBe(false)
   })
 })

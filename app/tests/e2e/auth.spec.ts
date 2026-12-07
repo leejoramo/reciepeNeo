@@ -31,7 +31,7 @@ test.describe('Authentication & Admin RBAC E2E (AUTH_ENABLED=true)', () => {
 
     // 4. Navigate to /admin/users and verify WCAG 2.1 AA
     await page.goto(`${AUTH_BASE_URL}/admin/users`)
-    await expect(page.getByRole('heading', { name: /Users, Groups & Scoped Role Grants/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Users, Groups, Scoped Roles & API Tokens/i })).toBeVisible()
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .disableRules(['color-contrast'])
@@ -44,7 +44,7 @@ test.describe('Authentication & Admin RBAC E2E (AUTH_ENABLED=true)', () => {
     await page.locator('#new-display-name').fill('Chef E2E')
     await page.locator('#new-password').fill('ChefPassword123!')
     await page.getByRole('button', { name: 'Create User' }).click()
-    await expect(page.locator('.flash-banner')).toContainText('Created user "chef-e2e".')
+    await expect(page.locator('.flash-banner')).toContainText('Created local break-glass user "chef-e2e".')
 
     await page.locator('#new-group-name').fill('KitchenE2E')
     await page.locator('#new-group-desc').fill('Kitchen team')
@@ -57,10 +57,10 @@ test.describe('Authentication & Admin RBAC E2E (AUTH_ENABLED=true)', () => {
     await page.locator('#grant-scope').fill('/recipes')
     await page.getByRole('button', { name: 'Grant Role' }).click()
     await expect(page.locator('.flash-banner')).toContainText('Granted "Reader" on "/recipes".')
-    await expect(page.locator('table')).toContainText('chef-e2e')
+    await expect(page.locator('#grants-table')).toContainText('chef-e2e')
 
     // Revoke the chef-e2e grant
-    const chefRow = page.locator('tbody tr', { hasText: 'chef-e2e' })
+    const chefRow = page.locator('#grants-table tbody tr', { hasText: 'chef-e2e' })
     await chefRow.getByRole('button', { name: 'Revoke' }).click()
     await expect(page.locator('.flash-banner')).toContainText('Revoked role grant.')
 

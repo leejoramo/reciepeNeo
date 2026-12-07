@@ -6,22 +6,52 @@ block content
     header
       h1 Sign In to recipeNeo
     +alertBanner({ type: 'error', message: error })
-    form(action=url('/login'), method="POST")
-      input(type="hidden", name="next", value=nextUrl || url('/'))
-      label(for="login-identifier") Username or Email
-      input#login-identifier(
-        type="text",
-        name="identifier",
-        value=identifier || '',
-        autocomplete="username",
-        required,
-        autofocus
-      )
-      label(for="login-password") Password
-      input#login-password(
-        type="password",
-        name="password",
-        autocomplete="current-password",
-        required
-      )
-      button(type="submit") Sign In
+
+    if oidcEnabled
+      p
+        a(
+          href=url(`/auth/oidc/login?next=${encodeURIComponent(nextUrl || url('/'))}`),
+          role="button",
+          style="width: 100%; text-align: center;"
+        )= `Sign in with ${oidcProviderName || 'SSO'}`
+      hr
+      details(open=showLocalExpanded ? true : undefined)
+        summary Break-Glass Local Admin Sign In
+        form(action=url('/login'), method="POST")
+          input(type="hidden", name="next", value=nextUrl || url('/'))
+          label(for="login-identifier") Username or Email
+          input#login-identifier(
+            type="text",
+            name="identifier",
+            value=identifier || '',
+            autocomplete="username",
+            required
+          )
+          label(for="login-password") Password
+          input#login-password(
+            type="password",
+            name="password",
+            autocomplete="current-password",
+            required
+          )
+          button.outline(type="submit") Sign In Locally
+    else
+      form(action=url('/login'), method="POST")
+        input(type="hidden", name="next", value=nextUrl || url('/'))
+        label(for="login-identifier") Username or Email
+        input#login-identifier(
+          type="text",
+          name="identifier",
+          value=identifier || '',
+          autocomplete="username",
+          required,
+          autofocus
+        )
+        label(for="login-password") Password
+        input#login-password(
+          type="password",
+          name="password",
+          autocomplete="current-password",
+          required
+        )
+        button(type="submit") Sign In

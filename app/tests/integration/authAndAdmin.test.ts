@@ -215,6 +215,68 @@ describe('Integration: /login, /logout & /admin/users RBAC CRUD', () => {
     expect(revokeRes.status).toBe(302)
     expect(listRbacOverview().grants.some((g) => g.id === createdGrant!.id)).toBe(false)
 
+    // 5b. Create passwordless OIDC employee, deactivate/reactivate, remove from group, create & revoke API token
+    const oidcEmpRes = await app.handle(
+      new Request('http://localhost/admin/users', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({
+          username: 'oidc-emp',
+          email: 'oidc-emp@gmail.com',
+          displayName: 'OIDC Employee',
+          password: '',
+          _csrf: sessionCsrf,
+        }),
+      }),
+    )
+    expect(oidcEmpRes.status).toBe(302)
+    const oidcEmp = listRbacOverview().users.find((u) => u.username === 'oidc-emp')
+    expect(oidcEmp).toBeDefined()
+    expect(oidcEmp!.allow_local_password).toBe(0)
+
+    const deactivateRes = await app.handle(
+      new Request(`http://localhost/admin/users/${oidcEmp!.id}/toggle-active`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({ active: '0', _csrf: sessionCsrf }),
+      }),
+    )
+    expect(deactivateRes.status).toBe(302)
+    expect(listRbacOverview().users.find((u) => u.id === oidcEmp!.id)?.is_active).toBe(0)
+
+    const removeMemberRes = await app.handle(
+      new Request(`http://localhost/admin/groups/${group!.id}/members/${baker!.id}/remove`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({ _csrf: sessionCsrf }),
+      }),
+    )
+    expect(removeMemberRes.status).toBe(302)
+    expect(
+      listRbacOverview().memberships.some((m) => m.user_id === baker!.id && m.group_id === group!.id),
+    ).toBe(false)
+
+    const tokenRes = await app.handle(
+      new Request('http://localhost/admin/tokens', {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({ userId: String(baker!.id), name: 'Baker CI', _csrf: sessionCsrf }),
+      }),
+    )
+    expect(tokenRes.status).toBe(302)
+    const createdToken = listRbacOverview().tokens.find((t) => t.name === 'Baker CI')
+    expect(createdToken).toBeDefined()
+
+    const revokeTokRes = await app.handle(
+      new Request(`http://localhost/admin/tokens/${createdToken!.id}/revoke`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: new URLSearchParams({ _csrf: sessionCsrf }),
+      }),
+    )
+    expect(revokeTokRes.status).toBe(302)
+    expect(listRbacOverview().tokens.some((t) => t.id === createdToken!.id)).toBe(false)
+
     // 6. Logout invalidates session
     const logoutRes = await app.handle(
       new Request('http://localhost/logout', {
