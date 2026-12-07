@@ -5,6 +5,7 @@ mixin recipeCard(item)
   - if (item.status && item.status !== 'Published') chips.push({ label: item.status, className: `status-${item.status.toLowerCase()}` })
   - chips.push({ label: item.category, href: url(`/recipes?category=${encodeURIComponent(item.category)}`), variant: 'accent' })
   - if (item.servingsText) chips.push({ label: item.servingsText })
+  - if (item.commentCount > 0) chips.push({ label: `${item.commentCount} comment${item.commentCount === 1 ? '' : 's'}`, href: url(`/recipes/${item.id}#comments-section`) })
   - for (const tag of item.tags.slice(0, 3)) chips.push({ label: `#${tag}`, href: url(`/recipes/tag/${encodeURIComponent(tag)}`) })
   +contentCard({
     href: url(`/recipes/${item.id}`),

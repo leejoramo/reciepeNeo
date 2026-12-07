@@ -1,0 +1,89 @@
+extends /templates/layout
+include /templates/components/icon
+include /templates/components/emptyState
+
+block content
+  - if (typeof useScript === 'function') useScript('/static/js/comments.js')
+  section.notifications-page
+    header.notifications-header
+      div
+        h1 Notifications
+        p Track team comments, direct @mentions requiring acknowledgment, and future workspace alerts.
+      if counts && counts.unreadCount > 0
+        form(action=url('/notifications/mark-read'), method="POST")
+          button.outline(type="submit") Mark All Comments Read
+
+    nav.tab-list(aria-label="Notification views")
+      a(
+        href=url(`/notifications?tab=needs_ack&type=${encodeURIComponent(filterType)}`),
+        aria-current=(tab === 'needs_ack' ? 'page' : undefined),
+        class=(tab === 'needs_ack' ? '' : 'outline')
+      )= `Needs Acknowledgment (${counts ? counts.needsAckCount : 0})`
+      a(
+        href=url(`/notifications?tab=unread&type=${encodeURIComponent(filterType)}`),
+        aria-current=(tab === 'unread' ? 'page' : undefined),
+        class=(tab === 'unread' ? '' : 'outline')
+      )= `Unread (${counts ? counts.totalBadgeCount : 0})`
+      a(
+        href=url(`/notifications?tab=read&type=${encodeURIComponent(filterType)}`),
+        aria-current=(tab === 'read' ? 'page' : undefined),
+        class=(tab === 'read' ? '' : 'outline')
+      ) Read
+      a(
+        href=url(`/notifications?tab=all&type=${encodeURIComponent(filterType)}`),
+        aria-current=(tab === 'all' ? 'page' : undefined),
+        class=(tab === 'all' ? '' : 'outline')
+      ) All
+
+    .tag-chips-container(role="group", aria-label="Filter by notification type")
+      a.chip(
+        href=url(`/notifications?tab=${encodeURIComponent(tab)}&type=all`),
+        class=(filterType === 'all' ? 'chip-accent' : '')
+      ) All Types
+      a.chip(
+        href=url(`/notifications?tab=${encodeURIComponent(tab)}&type=mention`),
+        class=(filterType === 'mention' ? 'chip-accent' : '')
+      ) Direct @Mentions
+      a.chip(
+        href=url(`/notifications?tab=${encodeURIComponent(tab)}&type=comment`),
+        class=(filterType === 'comment' ? 'chip-accent' : '')
+      ) Comments
+
+    if items.length === 0
+      +emptyState('You are all caught up! No notifications in this view.')
+    else
+      .notifications-list
+        each item in items
+          article.notification-card(class=(item.requiresAck && !item.isAcked ? 'is-needs-ack' : (item.isUnread ? 'is-unread' : '')))
+            header.notification-card-header
+              div
+                if item.requiresAck && !item.isAcked
+                  span.chip.chip-accent @Mention · Action Needed
+                else if item.requiresAck && item.isAcked
+                  span.chip ✓ Acknowledged
+                else
+                  span.chip= item.event_type
+                |
+                strong= ` @${item.actor_username}`
+                |  on
+                a(href=item.target_url)= ` ${item.content_title || item.content_id}`
+              small= formatMountainDateTime(item.created_at)
+            if item.excerpt
+              p.notification-excerpt= item.excerpt
+            footer.notification-card-actions
+              a.outline(href=item.target_url, role="button") Open
+              if item.requiresAck && !item.isAcked
+                form(action=url(`/notifications/${item.id}/ack`), method="POST")
+                  button(type="submit") Acknowledge
+
+    hr
+    article
+      header
+        h2 Subscribe via Private RSS / Atom Feed
+      p Use a private, revocable Atom 1.0 feed URL in your favorite RSS app (NetNewsWire, Reeder, Feedly). Append <code>?type=mention</code> to receive only direct @mentions.
+      .workflow-actions
+        form(action=url('/notifications/feed-token/rotate'), method="POST")
+          button(type="submit")= hasFeedToken ? 'Rotate Feed URL' : 'Generate Feed URL'
+        if hasFeedToken
+          form(action=url('/notifications/feed-token/revoke'), method="POST")
+            button.outline(type="submit") Revoke Feed URL

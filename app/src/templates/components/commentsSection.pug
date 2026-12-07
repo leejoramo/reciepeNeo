@@ -1,0 +1,83 @@
+//- Reusable Comments Section component (`+commentsSection`).
+//- Self-registers Tiptap WYSIWYG (`comment` preset) and `comments.js` via `useScript()`.
+include /templates/components/icon
+
+mixin commentsSection(opts)
+  - const o = opts || {}
+  - const list = Array.isArray(o.comments) ? o.comments : []
+  - if (typeof useScript === 'function') { useScript('/static/js/tiptap-editor.js'); useScript('/static/js/comments.js'); }
+  section#comments-section.comments-section.no-print(
+    aria-labelledby="comments-heading",
+    data-comments-section="true",
+    data-content-type=o.contentType,
+    data-content-id=o.contentId,
+    data-is-archived=(o.isArchived ? 'true' : 'false')
+  )
+    .comments-header
+      h2#comments-heading
+        +icon('comment', 20)
+        span= ` Comments (${list.length})`
+      if o.canMute
+        button.outline.comment-mute-btn(
+          type="button",
+          data-action="toggle-mute-thread",
+          aria-pressed=(o.isMuted ? 'true' : 'false')
+        )= o.isMuted ? 'Unmute Thread' : 'Mute Thread'
+
+    p.comments-status.sr-only(role="status", aria-live="polite", data-comments-status="true")
+
+    .comments-list(data-comments-list="true")
+      if list.length === 0
+        p.comments-empty(data-comments-empty="true") No comments yet. Start the conversation below!
+      else
+        each c in list
+          article.comment-card(
+            id=`comment-${c.id}`,
+            data-comment-id=c.id,
+            data-comment-markdown=c.bodyMarkdown,
+            class=(c.needsAck ? 'is-needs-ack' : '')
+          )
+            header.comment-card-header
+              strong.comment-author= `@${c.author}`
+              time.comment-time= c.timestamp
+              if c.editedAt
+                small.comment-edited= `(edited ${c.editedAt})`
+              .comment-actions
+                if c.needsAck && c.eventId
+                  button.comment-ack-btn(
+                    type="button",
+                    data-action="ack-comment",
+                    data-event-id=c.eventId
+                  ) Acknowledge @mention
+                if c.canEdit
+                  button.outline.comment-action-btn(type="button", data-action="edit-comment") Edit
+                if c.canDelete
+                  button.outline.comment-action-btn(type="button", data-action="delete-comment") Delete
+            .comment-body(data-comment-body="true")!= c.bodyHtml
+            if c.acknowledgedBy && c.acknowledgedBy.length > 0
+              footer.comment-ack-receipts
+                small= `✓ Seen by ${c.acknowledgedBy.map((u) => `@${u}`).join(', ')}`
+
+    if o.isArchived
+      p.comments-locked
+        small Comments are locked because this item is archived.
+    else if o.canPost
+      form.comment-composer(data-comment-form="true")
+        label#field_new_comment_label(for="field_new_comment") Add a comment
+        .tiptap-shell(
+          data-tiptap-editor="true",
+          data-field-id="field_new_comment",
+          data-preset="comment",
+          data-readonly="false",
+          data-tiptap-config=JSON.stringify({ preset: 'comment' })
+        )
+          .tiptap-toolbar(role="toolbar", aria-label="Comment formatting")
+          .tiptap-surface
+          textarea#field_new_comment.tiptap-source(
+            name="body",
+            rows="3",
+            placeholder="Write a comment... Type @ to mention a teammate"
+          )
+        .comment-composer-actions
+          small Use formatting buttons or type @ to mention a teammate.
+          button(type="submit") Post Comment

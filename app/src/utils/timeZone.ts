@@ -81,3 +81,27 @@ export function formatMountainTime(input: Date | string | number | null | undefi
     timeZoneName: 'short',
   }).format(d)
 }
+
+/**
+ * Formats a date/time as canonical Mountain Time `YYYY-MM-DD HH:MM:SS` (24-hour, zero-padded)
+ * for Markdown files such as `comments.md`.
+ *
+ * @param input - Date, ISO string, or epoch ms (defaults to current time)
+ * @returns Mountain Time `YYYY-MM-DD HH:MM:SS` string
+ */
+export function formatMountainTimestamp(input: Date | string | number = new Date()): string {
+  const d = toValidDate(input) ?? new Date()
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: MOUNTAIN_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d)
+
+  const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? '00'
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`
+}

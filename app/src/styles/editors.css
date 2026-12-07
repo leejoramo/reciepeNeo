@@ -187,10 +187,57 @@ button.scale-quick-btn:focus-visible {
 
 /* Tiptap Schema-Driven WYSIWYG Editor (Blades CSS Light DOM) */
 .tiptap-shell {
+  position: relative;
   border: 1px solid var(--rs-border);
   border-radius: 0.4rem;
-  overflow: hidden;
+  overflow: visible;
   background: var(--pico-form-element-background-color, transparent);
+}
+
+.tiptap-shell[data-preset='comment'] .tiptap-surface .ProseMirror {
+  min-height: 84px;
+}
+
+.mention-popover {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.5rem;
+  transform: translateY(100%);
+  z-index: 30;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 0.25rem;
+  border: 1px solid var(--rs-border);
+  border-radius: 0.45rem;
+  background: var(--pico-background-color, #ffffff);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.mention-popover[hidden] {
+  display: none;
+}
+
+button.mention-option {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.3rem;
+  font-size: 0.85rem;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.mention-option:hover,
+button.mention-option.is-active {
+  background: var(--rs-toolbar-active-bg);
+  color: var(--rs-toolbar-active-fg);
 }
 
 .tiptap-shell.is-mounted textarea.tiptap-source,

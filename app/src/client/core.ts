@@ -191,11 +191,85 @@ export function applyTheme(theme: ThemePreference): void {
 }
 
 /**
- * Initializes global CSRF form injection, theme switcher, and mobile navigation `<dialog>` handlers.
+ * Updates the header notification Bell badge and ARIA label from fresh unread counts.
+ *
+ * @param counts - Unread and pending-acknowledgment counters
+ */
+export function updateNotificationBadge(counts: { totalBadgeCount: number; needsAckCount: number }): void {
+  const link = document.querySelector<HTMLAnchorElement>('[data-notif-link="true"]')
+  const badge = document.querySelector<HTMLElement>('[data-notif-badge="true"]')
+  if (!link || !badge) {
+    return
+  }
+  const total = Math.max(0, Number(counts.totalBadgeCount || 0))
+  const urgent = Math.max(0, Number(counts.needsAckCount || 0))
+  link.setAttribute(
+    'aria-label',
+    `Notifications (${total} unread, ${urgent} mentions needing acknowledgment)`,
+  )
+  badge.textContent = total > 0 ? String(total) : ''
+  badge.classList.toggle('is-urgent', urgent > 0)
+  badge.hidden = total === 0
+}
+
+/**
+ * Fetches fresh notification counts from `/api/notifications/count` and updates the Bell badge.
+ */
+async function refreshNotificationBadge(): Promise<void> {
+  if (!document.querySelector('[data-notif-link="true"]')) {
+    return
+  }
+  try {
+    const res = await fetch(buildClientUrl('/api/notifications/count'), {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+    })
+    if (!res.ok) {
+      return
+    }
+    const data = (await res.json()) as { totalBadgeCount?: number; needsAckCount?: number }
+    updateNotificationBadge({
+      totalBadgeCount: Number(data.totalBadgeCount || 0),
+      needsAckCount: Number(data.needsAckCount || 0),
+    })
+  } catch {
+    // Ignore transient network errors when refreshing the badge
+  }
+}
+
+/**
+ * Registers the lightweight network-first PWA service worker when supported by the browser.
+ */
+function registerServiceWorker(): void {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return
+  }
+  navigator.serviceWorker.register(buildClientUrl('/static/sw.js')).catch(() => {
+    // Service worker registration is progressive enhancement only
+  })
+}
+
+/**
+ * Initializes global CSRF form injection, theme switcher, mobile navigation `<dialog>`,
+ * PWA service worker registration, and notification badge refresh.
  */
 function initCore(): void {
   applyTheme(getSavedTheme())
   injectCsrfIntoForms(document)
+  registerServiceWorker()
+
+  if (document.querySelector('[data-notif-link="true"]')) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void refreshNotificationBadge()
+      }
+    })
+    window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshNotificationBadge()
+      }
+    }, 60_000)
+  }
 
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {

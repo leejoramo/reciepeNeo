@@ -41,6 +41,33 @@ export class ApiClient {
     })
   }
 
+  /**
+   * Performs a JSON PUT request with automatic CSRF header injection.
+   *
+   * @param endpoint - Root-relative endpoint path
+   * @param body - JSON payload
+   * @returns Normalized ApiResponse
+   */
+  async put<T = unknown>(endpoint: string, body: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  /**
+   * Performs a DELETE request with automatic CSRF header injection.
+   *
+   * @param endpoint - Root-relative endpoint path
+   * @returns Normalized ApiResponse
+   */
+  async delete<T = unknown>(endpoint: string): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'DELETE',
+    })
+  }
+
   private async request<T>(endpoint: string, init: RequestInit): Promise<ApiResponse<T>> {
     const headers = new Headers(init.headers)
     headers.set('Accept', 'application/json')

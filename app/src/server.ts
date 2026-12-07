@@ -16,6 +16,8 @@ import { csrfGuard } from '@/guards/csrf'
 import { createLogger, relativePath } from '@/logger'
 import { applySecurityHeaders, handleServerErrors } from '@/middleware/securityHeaders'
 import { pugPlugin } from '@/rendering/pugEngine'
+import { commentsApi } from '@/routes/api/commentsApi'
+import { notificationsApi } from '@/routes/api/notificationsApi'
 import { recipesApi } from '@/routes/api/recipesApi'
 import { searchApi } from '@/routes/api/searchApi'
 import { apiDocsRoute } from '@/routes/apiDocsRoute'
@@ -25,6 +27,7 @@ import { webAuthRoutes } from '@/routes/web/auth'
 import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
 import { webMainRoutes } from '@/routes/web/main'
+import { webNotificationRoutes } from '@/routes/web/notifications'
 import { webRecipeRoutes } from '@/routes/web/recipes'
 import { resolveSafeContentPath } from '@/utils/pathSafety'
 
@@ -76,10 +79,13 @@ export function createApp() {
     .onError(handleServerErrors)
     .get('/heartbeat', () => ({ status: 'ok', service: 'recipeNeo', prefix: config.prefix || '/' }))
     .use(recipesApi)
+    .use(commentsApi)
+    .use(notificationsApi)
     .use(searchApi)
     .use(apiDocsRoute)
     .use(webAuthRoutes)
     .use(webAdminRbacRoutes)
+    .use(webNotificationRoutes)
     .use(webMainRoutes)
     .use(webEditorRoutes)
     .use(webImageRoutes)

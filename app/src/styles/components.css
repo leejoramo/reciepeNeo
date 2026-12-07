@@ -569,3 +569,254 @@ button.number-stepper-btn:focus-visible {
   color: var(--rs-status-archived-fg);
 }
 
+/* Header Notification Bell & Badge */
+.notif-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 0.35rem;
+  text-decoration: none;
+}
+
+.notif-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--rs-badge-cover-bg);
+  color: var(--rs-badge-cover-fg);
+}
+
+.notif-badge.is-urgent {
+  background: var(--rs-badge-deleted-bg);
+  color: var(--rs-badge-deleted-fg);
+}
+
+/* Comments Section & Cards */
+.comments-section {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rs-border);
+}
+
+.comments-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.comments-header h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.comment-mute-btn {
+  width: auto;
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.comments-empty,
+.comments-locked {
+  margin: 0.5rem 0 1rem;
+  opacity: 0.82;
+}
+
+.comment-card {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rs-border);
+  border-radius: 0.5rem;
+  background: var(--pico-card-background-color, transparent);
+}
+
+.comment-card.is-needs-ack {
+  border-left: 4px solid var(--rs-accent);
+  background: var(--rs-accent-soft);
+}
+
+.comment-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.comment-author {
+  font-weight: 700;
+}
+
+.comment-time,
+.comment-edited {
+  font-size: 0.82rem;
+  opacity: 0.8;
+}
+
+.comment-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.comment-action-btn,
+.comment-ack-btn {
+  width: auto;
+  margin: 0;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.comment-body p:last-child {
+  margin-bottom: 0;
+}
+
+.comment-ack-receipts {
+  margin-top: 0.5rem;
+  padding: 0.35rem 0 0;
+  border-top: 1px solid var(--rs-border);
+  background: transparent;
+  opacity: 0.85;
+}
+
+.comment-composer {
+  margin-top: 1rem;
+}
+
+.comment-composer-actions,
+.comment-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+
+.comment-edit-actions {
+  justify-content: flex-start;
+}
+
+.comment-composer-actions button,
+.comment-edit-actions button {
+  width: auto;
+  margin: 0;
+}
+
+.mention {
+  display: inline-block;
+  padding: 0.02rem 0.35rem;
+  border-radius: 0.3rem;
+  background: var(--rs-chip-accent-bg);
+  border: 1px solid var(--rs-chip-accent-border);
+  color: var(--rs-chip-accent-fg);
+  font-weight: 600;
+}
+
+/* Notifications Hub Page */
+.notifications-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.notifications-header form {
+  margin: 0;
+}
+
+.notifications-header button {
+  width: auto;
+  margin: 0;
+}
+
+.notifications-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.notification-card {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rs-border);
+  border-radius: 0.5rem;
+}
+
+.notification-card.is-unread {
+  border-left: 4px solid var(--pico-primary);
+}
+
+.notification-card.is-needs-ack {
+  border-left: 4px solid var(--rs-accent);
+  background: var(--rs-accent-soft);
+}
+
+.notification-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0;
+  margin-bottom: 0.45rem;
+  background: transparent;
+  border: 0;
+}
+
+.notification-excerpt {
+  margin: 0.35rem 0 0.75rem;
+}
+
+.notification-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.notification-card-actions form {
+  margin: 0;
+}
+
+.notification-card-actions button,
+.notification-card-actions a[role='button'] {
+  width: auto;
+  margin: 0;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+

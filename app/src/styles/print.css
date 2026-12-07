@@ -16,6 +16,9 @@
   .no-print,
   .scaling-widget,
   .flash-banner,
+  .comment-composer,
+  .comment-actions,
+  .comment-mute-btn,
   dialog {
     display: none !important;
   }

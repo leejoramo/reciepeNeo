@@ -1,0 +1,35 @@
+/**
+ * @file TypeScript domain models for recipeNeo's Markdown-backed Comments System.
+ */
+
+/** Canonical persisted comment parsed from (or serialized to) `comments.md`. */
+export interface CommentEntry {
+  id: string
+  timestamp: string
+  author: string
+  editedAt?: string
+  bodyMarkdown: string
+  mentions: string[]
+}
+
+/** Enriched comment prepared for HTML rendering or REST JSON responses. */
+export interface RenderedComment extends CommentEntry {
+  bodyHtml: string
+  canEdit: boolean
+  canDelete: boolean
+  needsAck: boolean
+  eventId?: number
+  acknowledgedBy: string[]
+}
+
+/** Pluggable storage adapter contract (`MarkdownCommentStore` today, `SqliteCommentStore` for future SQLite modules). */
+export interface CommentStoreAdapter {
+  list: (contentType: string, contentId: string) => CommentEntry[]
+  saveAll: (
+    contentType: string,
+    contentId: string,
+    comments: CommentEntry[],
+    commitMessage: string,
+    author?: { authorName?: string; authorEmail?: string },
+  ) => Promise<void>
+}

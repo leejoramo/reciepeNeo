@@ -10,7 +10,7 @@ All shared UI components are implemented as Pug mixins in `app/src/templates/com
 
 | File | Mixin(s) | Purpose | Auto-Loaded Scripts |
 | :--- | :--- | :--- | :--- |
-| `icon.pug` | `+icon(name, size, cls)` | Accessible inline SVG icons (`edit`, `print`, `history`, `plus`, `search`, `trash`, `portions`, `close`, etc.) | — |
+| `icon.pug` | `+icon(name, size, cls)` | Accessible inline SVG icons (`edit`, `print`, `history`, `plus`, `search`, `trash`, `portions`, `close`, `bell`, `comment`, etc.) | — |
 | `chip.pug` | `+chip(text, opts)` | Semantic pill/tag chip (static, linked, accented, or removable with right-aligned `×`) | — |
 | `breadcrumbs.pug` | `+breadcrumbs(items)` | Semantic `<nav aria-label="Breadcrumb">` trail | — |
 | `actionIconBar.pug` | `+actionIconBar(actions)` | Compact inline icon action bar (`width: auto`) for headers | — |
@@ -26,6 +26,7 @@ All shared UI components are implemented as Pug mixins in `app/src/templates/com
 | `numberStepper.pug` | `+numberStepper(opts)` | Accessible `− [ value ] +` numeric stepper with hidden native spin arrows | `/static/js/number-stepper.js` |
 | `scalingControl.pug` | `+scalingControl(opts)` | Collapsible segmented kitchen scaling bar (scale presets, custom multiplier, portion stepper) | `/static/js/scaling-control.js` (and `number-stepper.js` via `+numberStepper`) |
 | `workflow.pug` | `+workflowBadge(state)`, `+workflowActions(actions)` | Workflow state pill badge and role-scoped transition submit buttons | — |
+| `commentsSection.pug` | `+commentsSection(opts)` | Co-located Markdown comments thread with inline-only Tiptap composer, `@mention` autocomplete, inline edit/delete, `@mention` acknowledgment, and thread mute toggle | `/static/js/tiptap-editor.js`, `/static/js/comments.js` |
 
 ### Self-Registering Component Scripts (`useScript`)
 

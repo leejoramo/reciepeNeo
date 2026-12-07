@@ -1,0 +1,9 @@
+{
+  "name": "recipeNeo",
+  "short_name": "recipeNeo",
+  "description": "RecipeMD & Team Kitchen CMS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5ecd2",
+  "theme_color": "#efe4c6"
+}

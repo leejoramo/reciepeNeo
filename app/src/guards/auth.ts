@@ -399,7 +399,7 @@ export function getEffectiveRolesForItem(
 }
 
 const PUBLIC_EXACT_PATHS = new Set(['/login', '/login/local', '/heartbeat'])
-const PUBLIC_PREFIX_PATHS = ['/static/', '/auth/oidc/']
+const PUBLIC_PREFIX_PATHS = ['/static/', '/auth/oidc/', '/feeds/notifications/']
 
 /**
  * Checks whether a normalized logical path (with `APP_PREFIX` stripped) is on the

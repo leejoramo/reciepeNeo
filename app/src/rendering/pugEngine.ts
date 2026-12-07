@@ -10,6 +10,7 @@ import type { AnyElysia } from 'elysia'
 import pug from 'pug'
 import { buildAppUrl, getConfig } from '@/config'
 import type { AuthUser, Permission } from '@/guards/auth'
+import { getUnreadCounts } from '@/modules/notifications/notificationService'
 import { consumeFlash } from '@/utils/flash'
 import { formatMountainDate, formatMountainDateTime, formatMountainTime } from '@/utils/timeZone'
 
@@ -101,12 +102,17 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
           (ctx as { request?: Request }).request,
           (ctx as { cookie?: Record<string, unknown> }).cookie || {},
         )
+        const notificationCounts =
+          user && user.id > 0
+            ? getUnreadCounts(user)
+            : { needsAckCount: 0, unreadCount: 0, totalBadgeCount: 0 }
         return renderPug(view, {
           nonce,
           csrfToken,
           user,
           hasPermission,
           flash,
+          notificationCounts,
           ...data,
         })
       },

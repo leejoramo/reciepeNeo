@@ -14,14 +14,51 @@ import Italic from '@tiptap/extension-italic'
 import { TableKit } from '@tiptap/extension-table'
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
+import { buildClientUrl } from './core'
 
 interface TiptapWidgetConfig {
-  preset?: 'ingredients' | 'standard' | 'rich'
+  preset?: 'ingredients' | 'standard' | 'rich' | 'comment'
   italicLabel?: string
   enableScalableAmount?: boolean
   enableTables?: boolean
   enableCodeFence?: boolean
   enableCallouts?: boolean
+}
+
+interface MentionableUser {
+  username: string
+  displayName: string
+}
+
+const editorRegistry = new WeakMap<HTMLElement, Editor>()
+let mentionUsersCache: MentionableUser[] | null = null
+let mentionUsersPromise: Promise<MentionableUser[]> | null = null
+
+/**
+ * Fetches and caches active users eligible for `@mention` autocomplete in comment editors.
+ *
+ * @returns Promise resolving to active mentionable users
+ */
+async function loadMentionableUsers(): Promise<MentionableUser[]> {
+  if (mentionUsersCache) {
+    return mentionUsersCache
+  }
+  if (!mentionUsersPromise) {
+    mentionUsersPromise = fetch(buildClientUrl('/api/comments/mentionable-users'), {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+    })
+      .then((res) => (res.ok ? res.json() : { users: [] }))
+      .then((data: { users?: MentionableUser[] }) => {
+        mentionUsersCache = Array.isArray(data.users) ? data.users : []
+        return mentionUsersCache
+      })
+      .catch(() => {
+        mentionUsersPromise = null
+        return []
+      })
+  }
+  return mentionUsersPromise
 }
 
 interface ToolbarButtonDef {
@@ -38,6 +75,8 @@ interface ToolbarButtonDef {
 const ICONS = {
   bold: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg>',
   italic: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>',
+  strike: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" y1="12" x2="20" y2="12"/></svg>',
+  link: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
   scale: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-2 7a3 3 0 0 0 6 0L7 7"/><path d="M19 7l-2 7a3 3 0 0 0 6 0l-2-7"/></svg>',
   bulletList: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor"/><circle cx="4" cy="12" r="1.2" fill="currentColor"/><circle cx="4" cy="18" r="1.2" fill="currentColor"/></svg>',
   orderedList: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>',
@@ -131,6 +170,84 @@ function buildToolbarButtons(config: TiptapWidgetConfig): ToolbarButtonDef[] {
   const preset = config.preset || 'standard'
   const italicLabel = config.italicLabel || 'Italic'
   const groups: ToolbarButtonDef[][] = []
+
+  // Inline-only compact comment preset: Bold, Italic, Strikethrough, Inline Code, Link | Undo, Redo
+  if (preset === 'comment') {
+    groups.push([
+      {
+        label: 'Bold',
+        iconSvg: ICONS.bold,
+        title: 'Bold (Ctrl+B)',
+        isActive: (e) => e.isActive('bold'),
+        run: (e) => e.chain().focus().toggleBold().run(),
+      },
+      {
+        label: 'Italic',
+        iconSvg: ICONS.italic,
+        title: 'Italic (Ctrl+I)',
+        isActive: (e) => e.isActive('italic', { scalable: false }),
+        run: (e) => toggleItalicVariant(e, false),
+      },
+      {
+        label: 'Strikethrough',
+        iconSvg: ICONS.strike,
+        title: 'Strikethrough',
+        isActive: (e) => e.isActive('strike'),
+        run: (e) => e.chain().focus().toggleStrike().run(),
+      },
+      {
+        label: 'Inline Code',
+        iconSvg: ICONS.code,
+        title: 'Inline code',
+        isActive: (e) => e.isActive('code'),
+        run: (e) => e.chain().focus().toggleCode().run(),
+      },
+      {
+        label: 'Link',
+        iconSvg: ICONS.link,
+        title: 'Insert or remove link',
+        isActive: (e) => e.isActive('link'),
+        run: (e) => {
+          if (e.isActive('link')) {
+            e.chain().focus().unsetLink().run()
+            return
+          }
+          const rawUrl = window.prompt('Enter URL (https://, http://, or mailto:):', 'https://')
+          if (!rawUrl) {
+            return
+          }
+          const trimmed = rawUrl.trim()
+          if (!/^(https?:\/\/|mailto:)/i.test(trimmed)) {
+            return
+          }
+          e.chain().focus().setLink({ href: trimmed }).run()
+        },
+      },
+    ])
+    groups.push([
+      {
+        label: 'Undo',
+        iconSvg: ICONS.undo,
+        title: 'Undo (Ctrl+Z)',
+        run: (e) => e.chain().focus().undo().run(),
+      },
+      {
+        label: 'Redo',
+        iconSvg: ICONS.redo,
+        title: 'Redo (Ctrl+Y)',
+        run: (e) => e.chain().focus().redo().run(),
+      },
+    ])
+
+    const commentButtons: ToolbarButtonDef[] = []
+    for (let i = 0; i < groups.length; i++) {
+      if (i > 0) {
+        commentButtons.push(DIVIDER)
+      }
+      commentButtons.push(...groups[i])
+    }
+    return commentButtons
+  }
 
   // 1. Headings
   if (preset === 'ingredients' || preset === 'rich') {
@@ -293,14 +410,181 @@ function buildToolbarButtons(config: TiptapWidgetConfig): ToolbarButtonDef[] {
 }
 
 /**
- * Mounts an independent Tiptap Editor instance on a `.tiptap-shell` container.
+ * Attaches an accessible `@mention` autocomplete popover to a `comment`-preset Tiptap shell.
+ *
+ * @param shell - Outer `.tiptap-shell` container
+ * @param editor - Active Tiptap Editor instance
  */
-function mountTiptapShell(shell: HTMLElement): void {
+function attachMentionAutocomplete(shell: HTMLElement, editor: Editor): void {
+  const popover = document.createElement('div')
+  popover.className = 'mention-popover'
+  popover.setAttribute('role', 'listbox')
+  popover.setAttribute('aria-label', 'Mention a teammate')
+  popover.hidden = true
+  shell.appendChild(popover)
+
+  let matches: MentionableUser[] = []
+  let activeIndex = 0
+  let matchRange: { from: number; to: number } | null = null
+
+  const closePopover = () => {
+    popover.hidden = true
+    popover.innerHTML = ''
+    matches = []
+    activeIndex = 0
+    matchRange = null
+  }
+
+  const applyMention = (username: string) => {
+    if (!matchRange) {
+      return
+    }
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(matchRange, `@${username} `)
+      .run()
+    closePopover()
+  }
+
+  const renderMatches = () => {
+    popover.innerHTML = ''
+    if (matches.length === 0) {
+      popover.hidden = true
+      return
+    }
+    matches.forEach((u, idx) => {
+      const opt = document.createElement('button')
+      opt.type = 'button'
+      opt.className = idx === activeIndex ? 'mention-option is-active' : 'mention-option'
+      opt.setAttribute('role', 'option')
+      opt.setAttribute('aria-selected', String(idx === activeIndex))
+      const handleSpan = document.createElement('strong')
+      handleSpan.textContent = `@${u.username}`
+      const nameSpan = document.createElement('span')
+      nameSpan.textContent = u.displayName && u.displayName !== u.username ? ` · ${u.displayName}` : ''
+      opt.appendChild(handleSpan)
+      opt.appendChild(nameSpan)
+      opt.addEventListener('mousedown', (e) => {
+        e.preventDefault()
+        applyMention(u.username)
+      })
+      popover.appendChild(opt)
+    })
+    popover.hidden = false
+  }
+
+  const checkTrigger = async () => {
+    const { selection } = editor.state
+    if (!selection.empty) {
+      closePopover()
+      return
+    }
+    const { $from } = selection
+    const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+    const hit = /(?:^|\s)@([a-zA-Z0-9._-]{0,30})$/.exec(textBefore)
+    if (!hit) {
+      closePopover()
+      return
+    }
+    const query = (hit[1] ?? '').toLowerCase()
+    const tokenLength = query.length + 1
+    matchRange = {
+      from: selection.from - tokenLength,
+      to: selection.from,
+    }
+    const users = await loadMentionableUsers()
+    matches = users
+      .filter(
+        (u) =>
+          u.username.toLowerCase().includes(query) ||
+          u.displayName.toLowerCase().includes(query),
+      )
+      .slice(0, 6)
+    activeIndex = 0
+    renderMatches()
+  }
+
+  editor.on('update', () => {
+    void checkTrigger()
+  })
+  editor.on('selectionUpdate', () => {
+    void checkTrigger()
+  })
+  editor.on('blur', () => {
+    window.setTimeout(closePopover, 120)
+  })
+
+  shell.addEventListener(
+    'keydown',
+    (event) => {
+      if (popover.hidden || matches.length === 0) {
+        return
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        activeIndex = (activeIndex + 1) % matches.length
+        renderMatches()
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        activeIndex = (activeIndex - 1 + matches.length) % matches.length
+        renderMatches()
+      } else if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault()
+        const selected = matches[activeIndex]
+        if (selected) {
+          applyMention(selected.username)
+        }
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        closePopover()
+      }
+    },
+    true,
+  )
+}
+
+/**
+ * Returns the mounted Tiptap Editor instance associated with a `.tiptap-shell` container.
+ *
+ * @param shell - Container element
+ * @returns Mounted Editor instance or null
+ */
+export function getTiptapEditor(shell: HTMLElement): Editor | null {
+  return editorRegistry.get(shell) ?? null
+}
+
+/**
+ * Clears both the Tiptap editor content and its backing `<textarea>` for a given shell.
+ *
+ * @param shell - Container element
+ */
+export function clearTiptapEditor(shell: HTMLElement): void {
+  const editor = editorRegistry.get(shell)
+  if (editor) {
+    editor.commands.clearContent(true)
+  }
+  const textarea = shell.querySelector<HTMLTextAreaElement>('textarea.tiptap-source')
+  if (textarea) {
+    textarea.value = ''
+  }
+}
+
+/**
+ * Mounts an independent Tiptap Editor instance on a `.tiptap-shell` container.
+ *
+ * @param shell - Container element holding `.tiptap-toolbar`, `.tiptap-surface`, and `textarea.tiptap-source`
+ * @returns Mounted Editor instance or null if already mounted or invalid
+ */
+export function mountTiptapShell(shell: HTMLElement): Editor | null {
+  if (shell.classList.contains('is-mounted')) {
+    return editorRegistry.get(shell) ?? null
+  }
   const textarea = shell.querySelector<HTMLTextAreaElement>('textarea.tiptap-source')
   const surface = shell.querySelector<HTMLElement>('.tiptap-surface')
   const toolbar = shell.querySelector<HTMLElement>('.tiptap-toolbar')
   if (!textarea || !surface) {
-    return
+    return null
   }
 
   const fieldId = shell.dataset.fieldId || textarea.id
@@ -312,14 +596,27 @@ function mountTiptapShell(shell: HTMLElement): void {
     config = {}
   }
 
+  const isComment = config.preset === 'comment'
   const includeTables = config.preset === 'rich' && config.enableTables === true
 
   const extensions = [
-    StarterKit.configure({
-      italic: false,
-      heading: { levels: [3, 4, 5, 6] },
-      codeBlock: config.preset === 'rich' && config.enableCodeFence !== false ? {} : false,
-    }),
+    StarterKit.configure(
+      isComment
+        ? {
+            italic: false,
+            heading: false,
+            blockquote: false,
+            bulletList: false,
+            orderedList: false,
+            codeBlock: false,
+            horizontalRule: false,
+          }
+        : {
+            italic: false,
+            heading: { levels: [3, 4, 5, 6] },
+            codeBlock: config.preset === 'rich' && config.enableCodeFence !== false ? {} : false,
+          },
+    ),
     DualItalic.configure({
       defaultScalable: config.preset === 'ingredients',
     }),
@@ -351,6 +648,12 @@ function mountTiptapShell(shell: HTMLElement): void {
       textarea.dispatchEvent(new Event('blur', { bubbles: true }))
     },
   })
+
+  editorRegistry.set(shell, editor)
+
+  if (isComment && !isReadonly) {
+    attachMentionAutocomplete(shell, editor)
+  }
 
   // Render accessible toolbar buttons and sync aria-pressed on selection changes
   if (toolbar && !isReadonly) {
@@ -423,6 +726,7 @@ function mountTiptapShell(shell: HTMLElement): void {
 
   textarea.hidden = true
   shell.classList.add('is-mounted')
+  return editor
 }
 
 function initAllTiptapEditors(): void {

@@ -380,4 +380,67 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.locator('#global-search-dialog')).toBeVisible()
     expect(await getAxeViolations(page)).toEqual([])
   })
+
+  test('posts, edits, deletes comments via Tiptap comment preset, renders /notifications, and passes WCAG AA', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Comment mutation flow verified on desktop viewport')
+
+    const cspErrors: string[] = []
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && msg.text().toLowerCase().includes('content security policy')) {
+        cspErrors.push(msg.text())
+      }
+    })
+
+    await page.goto('/recipes/dessert/creme-brulee')
+    const commentsSection = page.locator('[data-comments-section="true"]')
+    await expect(commentsSection).toBeVisible()
+
+    // Verify compact Tiptap comment preset toolbar (inline-only, no headings or lists)
+    const commentToolbar = commentsSection.locator('.comment-composer .tiptap-toolbar')
+    await expect(commentToolbar.getByRole('button', { name: 'Bold' })).toBeVisible()
+    await expect(commentToolbar.getByRole('button', { name: 'Italic' })).toBeVisible()
+    await expect(commentToolbar.getByRole('button', { name: 'Strikethrough' })).toBeVisible()
+    await expect(commentToolbar.getByRole('button', { name: 'Inline Code' })).toBeVisible()
+    await expect(commentToolbar.getByRole('button', { name: 'Link' })).toBeVisible()
+    await expect(commentToolbar.getByRole('button', { name: 'H3' })).toHaveCount(0)
+
+    // Post a new comment
+    const editor = commentsSection.locator('.comment-composer .ProseMirror')
+    await editor.click()
+    await editor.type('E2E comment with extra vanilla bean!')
+    await commentsSection.getByRole('button', { name: 'Post Comment' }).click()
+
+    const card = commentsSection.locator('.comment-card').last()
+    await expect(card).toContainText('E2E comment with extra vanilla bean!')
+    await expect(commentsSection.locator('#comments-heading')).toContainText('Comments (1)')
+
+    // Strict WCAG 2.1 AA check with rendered comment card
+    expect(await getAxeViolations(page)).toEqual([])
+
+    // Inline Edit
+    await card.getByRole('button', { name: 'Edit' }).click()
+    const editEditor = card.locator('.comment-edit-form .ProseMirror')
+    await expect(editEditor).toBeVisible()
+    await editEditor.click()
+    await page.keyboard.press('Control+a')
+    await editEditor.type('Updated E2E comment text!')
+    await card.getByRole('button', { name: 'Save' }).click()
+    await expect(card).toContainText('Updated E2E comment text!')
+    await expect(card.locator('.comment-edited')).toBeVisible()
+
+    // Delete comment (auto-accept confirm dialog) so repo stays clean
+    page.once('dialog', (dialog) => dialog.accept())
+    await card.getByRole('button', { name: 'Delete' }).click()
+    await expect(commentsSection.locator('#comments-heading')).toContainText('Comments (0)')
+
+    // Visit /notifications hub and verify strict WCAG 2.1 AA
+    await page.goto('/notifications')
+    await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
+    expect(await getAxeViolations(page)).toEqual([])
+
+    expect(cspErrors).toEqual([])
+  })
 })

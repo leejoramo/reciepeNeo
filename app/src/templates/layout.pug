@@ -1,4 +1,5 @@
 include /templates/components/modalDialog
+include /templates/components/icon
 
 doctype html
 html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
@@ -6,8 +7,10 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
     meta(charset="utf-8")
     meta(name="viewport", content="width=device-width, initial-scale=1")
     meta(name="color-scheme", content="light dark")
+    meta(name="theme-color", content="#efe4c6")
     meta(name="app-base-path", content=basePath || '')
     meta(name="csrf-token", content=csrfToken || '')
+    link(rel="manifest", href=url('/static/manifest.webmanifest'))
     title= title ? `${title} · ${appName}` : appName
     script(src=url(`/static/js/theme-init.js?v=${assetVersion}`), nonce=nonce)
     link(rel="stylesheet", href=url('/static/vendor/css/blades.min.css'))
@@ -49,6 +52,21 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                 | Search
                 kbd(aria-hidden="true") Ctrl+K
             if user && user.id > 0
+              - const notifTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
+              - const notifUrgent = notificationCounts ? notificationCounts.needsAckCount : 0
+              li
+                a.notif-nav-link(
+                  href=url('/notifications'),
+                  aria-label=`Notifications (${notifTotal} unread, ${notifUrgent} mentions needing acknowledgment)`,
+                  title="Notifications",
+                  data-notif-link="true"
+                )
+                  +icon('bell', 18)
+                  span.notif-badge(
+                    data-notif-badge="true",
+                    class=(notifUrgent > 0 ? 'is-urgent' : ''),
+                    hidden=(notifTotal === 0 ? true : undefined)
+                  )= notifTotal > 0 ? notifTotal : ''
               li
                 form.inline-logout-form(action=url('/logout'), method="POST")
                   button.outline(type="submit")= `Sign Out (${user.username})`
@@ -94,6 +112,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
           li
             button.outline(type="button", data-action="open-search") Search (Ctrl+K)
           if user && user.id > 0
+            - const mNotifTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
+            li
+              a(href=url('/notifications'))= mNotifTotal > 0 ? `Notifications (${mNotifTotal})` : 'Notifications'
             li
               form(action=url('/logout'), method="POST")
                 button.outline(type="submit")= `Sign Out (${user.username})`

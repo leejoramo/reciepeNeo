@@ -1,0 +1,366 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createUser, getUserGrants, grantRole } from '@/auth/rbacService'
+import { runMigrations } from '@/database/migrations'
+import { closeDatabase, getDatabase } from '@/database/sqlite'
+import type { AuthUser, Permission } from '@/guards/auth'
+import { countBundleComments, markdownCommentStore } from '@/modules/comments/markdownStore'
+import {
+  buildCommentExcerpt,
+  extractMentions,
+  generateCommentId,
+  parseCommentsMarkdown,
+  renderCommentHtml,
+  serializeCommentsMarkdown,
+  stripBlockMarkdown,
+} from '@/modules/comments/parser'
+import {
+  acknowledgeNotification,
+  emitNotificationEvent,
+  getUnreadCounts,
+  getUserByFeedToken,
+  listUserNotifications,
+  markCategoryRead,
+  renderAtomFeedXml,
+  revokeUserFeedToken,
+  rotateUserFeedToken,
+  toggleMuteTarget,
+} from '@/modules/notifications/notificationService'
+import { formatMountainTimestamp } from '@/utils/timeZone'
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipeneo-comments-unit-'))
+const prevEnv = {
+  SQLITE_DB_PATH: process.env.SQLITE_DB_PATH,
+  RECIPES_DIR: process.env.RECIPES_DIR,
+  GIT_ENABLED: process.env.GIT_ENABLED,
+}
+
+describe('Comments Markdown parser, sanitizer, and file store', () => {
+  beforeAll(() => {
+    process.env.RECIPES_DIR = tmpDir
+    process.env.GIT_ENABLED = 'false'
+  })
+
+  it('formats Mountain Time timestamps as YYYY-MM-DD HH:MM:SS', () => {
+    const winter = new Date('2026-01-15T19:30:45.000Z')
+    expect(formatMountainTimestamp(winter)).toBe('2026-01-15 12:30:45')
+
+    const summer = new Date('2026-07-15T19:30:45.000Z')
+    expect(formatMountainTimestamp(summer)).toBe('2026-07-15 13:30:45')
+  })
+
+  it('generates short c_<hex> comment IDs', () => {
+    const id = generateCommentId()
+    expect(id).toMatch(/^c_[a-f0-9]{6}$/)
+  })
+
+  it('extracts unique lowercase @mentions while ignoring email addresses and #tags', () => {
+    const md =
+      'Hey @Lee and @Sarah.J, email lee@example.com or check #dinner and @lee again!'
+    expect(extractMentions(md)).toEqual(['lee', 'sarah.j'])
+  })
+
+  it('strips block-level Markdown constructs while preserving inline text', () => {
+    const raw = [
+      '### Heading Title',
+      '> Quoted text',
+      '- Bullet one',
+      '1. Ordered two',
+      '```js',
+      'alert(1)',
+      '```',
+      '![alt](https://example.com/a.png)',
+      '---',
+      'Keep **bold** and `code` and @lee.',
+    ].join('\n')
+
+    const cleaned = stripBlockMarkdown(raw)
+    expect(cleaned).not.toContain('###')
+    expect(cleaned).not.toContain('```')
+    expect(cleaned).not.toContain('![alt]')
+    expect(cleaned).toContain('Heading Title')
+    expect(cleaned).toContain('Keep **bold** and `code` and @lee.')
+  })
+
+  it('sanitizes comment HTML strictly to inline elements, blocks XSS, and highlights @mentions', () => {
+    const md =
+      'Try **smoked paprika** with _cream_, ~~salt~~, `350F`, [safe](https://example.com), [bad](&#x6a;avascript:alert(1)), <script>alert(1)</script> cc @sarah'
+    const html = renderCommentHtml(md)
+
+    expect(html).toContain('<strong>smoked paprika</strong>')
+    expect(html).toContain('<em>cream</em>')
+    expect(html).toContain('<del>salt</del>')
+    expect(html).toContain('<code>350F</code>')
+    expect(html).toContain('href="https://example.com"')
+    expect(html).toContain('rel="noopener noreferrer"')
+    expect(html).not.toContain('javascript:')
+    expect(html).not.toContain('<script')
+    expect(html).toContain('<span class="mention" data-mention="sarah">@sarah</span>')
+  })
+
+  it('round-trips comments.md preserving timestamps, authors, IDs, editedAt, and multi-paragraph bodies', () => {
+    const items = [
+      {
+        id: 'c_11aa22',
+        timestamp: '2026-12-07 14:15:00',
+        author: 'lee',
+        bodyMarkdown: 'First paragraph.\n\nSecond paragraph with **bold**.',
+        mentions: [],
+      },
+      {
+        id: 'c_33bb44',
+        timestamp: '2026-12-07 14:20:00',
+        author: 'sarah',
+        editedAt: '2026-12-07 14:25:10',
+        bodyMarkdown: 'Thanks @lee!',
+        mentions: ['lee'],
+      },
+    ]
+
+    const md = serializeCommentsMarkdown(items)
+    const parsed = parseCommentsMarkdown(md)
+    expect(parsed).toEqual(items)
+    expect(buildCommentExcerpt('Line **one**\n\nLine _two_')).toBe('Line one Line two')
+    expect(buildCommentExcerpt('a'.repeat(160)).endsWith('...')).toBe(true)
+  })
+
+  it('writes comments.md, counts comments fast, and removes the file from disk when empty', async () => {
+    const folder = path.join(tmpDir, 'main-dish', 'filled-bell-pepper')
+    fs.mkdirSync(folder, { recursive: true })
+    const filePath = path.join(folder, 'comments.md')
+
+    await markdownCommentStore.saveAll(
+      'recipes',
+      'main-dish/filled-bell-pepper',
+      [
+        {
+          id: 'c_abcdef',
+          timestamp: '2026-12-07 15:00:00',
+          author: 'lee',
+          bodyMarkdown: 'Great recipe!',
+          mentions: [],
+        },
+      ],
+      'Comment added',
+    )
+    expect(fs.existsSync(filePath)).toBe(true)
+    expect(countBundleComments(tmpDir, 'main-dish', 'filled-bell-pepper')).toBe(1)
+    expect(markdownCommentStore.list('recipes', 'main-dish/filled-bell-pepper').length).toBe(1)
+
+    await markdownCommentStore.saveAll(
+      'recipes',
+      'main-dish/filled-bell-pepper',
+      [],
+      'Comment deleted',
+    )
+    expect(fs.existsSync(filePath)).toBe(false)
+    expect(countBundleComments(tmpDir, 'main-dish', 'filled-bell-pepper')).toBe(0)
+    expect(markdownCommentStore.list('recipes', 'main-dish/filled-bell-pepper')).toEqual([])
+  })
+})
+
+function toAuthUser(row: {
+  id: number
+  username: string
+  email: string
+  display_name?: string
+}): AuthUser {
+  const { groups, grants } = getUserGrants(row.id)
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    displayName: row.display_name || row.username,
+    groups,
+    roles: Array.from(new Set(grants.map((g) => g.roleName))),
+    permissions: new Set<Permission>(grants.flatMap((g) => g.permissions as Permission[])),
+    grants,
+  }
+}
+
+describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom feeds', () => {
+  let leeUser: AuthUser
+  let sarahUser: AuthUser
+  let bobUser: AuthUser
+
+  beforeAll(async () => {
+    process.env.SQLITE_DB_PATH = ':memory:'
+    closeDatabase()
+    runMigrations(getDatabase())
+
+    const lee = await createUser({
+      username: 'lee',
+      email: 'lee@example.com',
+      displayName: 'Lee',
+      password: 'Password123!',
+    })
+    const sarah = await createUser({
+      username: 'sarah',
+      email: 'sarah@example.com',
+      displayName: 'Sarah',
+      password: 'Password123!',
+    })
+    const bob = await createUser({
+      username: 'bob',
+      email: 'bob@example.com',
+      displayName: 'Bob',
+      password: 'Password123!',
+    })
+
+    grantRole('user', lee.id, 'Super User', '/')
+    grantRole('user', sarah.id, 'Reader', '/recipes')
+    grantRole('user', bob.id, 'Reader', '/recipes')
+
+    leeUser = toAuthUser(lee)
+    sarahUser = toAuthUser(sarah)
+    bobUser = toAuthUser(bob)
+  })
+
+  afterAll(() => {
+    closeDatabase()
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) {
+        delete process.env[k]
+      } else {
+        process.env[k] = v
+      }
+    }
+  })
+
+  it('preserves direct @mentions across bulk Mark All Comments Read until explicitly acknowledged', () => {
+    const eventId = emitNotificationEvent({
+      eventType: 'comment',
+      actorUserId: leeUser.id,
+      actorUsername: leeUser.username,
+      contentType: 'recipes',
+      contentId: 'dessert/creme-brulee',
+      contentTitle: 'Creme Brulee',
+      refId: 'c_111111',
+      targetUrl: '/recipes/dessert/creme-brulee#comment-c_111111',
+      excerpt: 'Hey @sarah please check the torch time.',
+      scopePath: '/recipes/dessert/creme-brulee',
+      itemStatus: 'Published',
+      itemAuthor: 'lee',
+      requireAckUserIds: [sarahUser.id],
+    })
+
+    expect(getUnreadCounts(sarahUser)).toEqual({
+      needsAckCount: 1,
+      unreadCount: 0,
+      totalBadgeCount: 1,
+    })
+    expect(getUnreadCounts(bobUser)).toEqual({
+      needsAckCount: 0,
+      unreadCount: 1,
+      totalBadgeCount: 1,
+    })
+    expect(getUnreadCounts(leeUser).totalBadgeCount).toBe(0)
+
+    // Bulk mark-read clears Bob's comment but NEVER clears Sarah's direct @mention
+    markCategoryRead(bobUser.id, 'comment')
+    expect(getUnreadCounts(bobUser).totalBadgeCount).toBe(0)
+
+    markCategoryRead(sarahUser.id, 'comment')
+    expect(getUnreadCounts(sarahUser).needsAckCount).toBe(1)
+
+    // Explicit acknowledgment clears Sarah's @mention
+    acknowledgeNotification(sarahUser.id, eventId)
+    expect(getUnreadCounts(sarahUser).needsAckCount).toBe(0)
+    expect(getUnreadCounts(sarahUser).totalBadgeCount).toBe(0)
+  })
+
+  it('mutes general comments on a thread while allowing direct @mentions to break through', () => {
+    expect(toggleMuteTarget(bobUser.id, 'recipes', 'main-dish/filled-bell-pepper')).toBe(true)
+
+    emitNotificationEvent({
+      eventType: 'comment',
+      actorUserId: leeUser.id,
+      actorUsername: leeUser.username,
+      contentType: 'recipes',
+      contentId: 'main-dish/filled-bell-pepper',
+      contentTitle: 'Filled Bell Pepper',
+      refId: 'c_222222',
+      targetUrl: '/recipes/main-dish/filled-bell-pepper#comment-c_222222',
+      excerpt: 'Added extra garlic.',
+      scopePath: '/recipes/main-dish/filled-bell-pepper',
+      itemStatus: 'Published',
+      itemAuthor: 'lee',
+      requireAckUserIds: [],
+    })
+    expect(getUnreadCounts(bobUser).totalBadgeCount).toBe(0)
+
+    emitNotificationEvent({
+      eventType: 'comment',
+      actorUserId: leeUser.id,
+      actorUsername: leeUser.username,
+      contentType: 'recipes',
+      contentId: 'main-dish/filled-bell-pepper',
+      contentTitle: 'Filled Bell Pepper',
+      refId: 'c_333333',
+      targetUrl: '/recipes/main-dish/filled-bell-pepper#comment-c_333333',
+      excerpt: 'Hey @bob can you review this?',
+      scopePath: '/recipes/main-dish/filled-bell-pepper',
+      itemStatus: 'Published',
+      itemAuthor: 'lee',
+      requireAckUserIds: [bobUser.id],
+    })
+    expect(getUnreadCounts(bobUser).needsAckCount).toBe(1)
+  })
+
+  it('filters out Draft notifications from Readers who cannot read the parent item', () => {
+    emitNotificationEvent({
+      eventType: 'comment',
+      actorUserId: leeUser.id,
+      actorUsername: leeUser.username,
+      contentType: 'recipes',
+      contentId: 'dessert/secret-draft',
+      contentTitle: 'Secret Draft',
+      refId: 'c_444444',
+      targetUrl: '/recipes/dessert/secret-draft#comment-c_444444',
+      excerpt: 'Internal draft note.',
+      scopePath: '/recipes/dessert/secret-draft',
+      itemStatus: 'Draft',
+      itemAuthor: 'lee',
+      requireAckUserIds: [],
+    })
+
+    const sarahItems = listUserNotifications(sarahUser, { tab: 'all', filterType: 'all', limit: 50 })
+    expect(sarahItems.some((i) => i.content_id === 'dessert/secret-draft')).toBe(false)
+  })
+
+  it('rotates, resolves, renders Atom 1.0 XML, and revokes per-user feed tokens', () => {
+    const token = rotateUserFeedToken(bobUser.id)
+    expect(token.length).toBeGreaterThan(20)
+
+    const resolvedRow = getUserByFeedToken(token)
+    expect(resolvedRow?.username).toBe('bob')
+
+    const resolvedUser = toAuthUser(resolvedRow!)
+    const items = listUserNotifications(resolvedUser, {
+      tab: 'all',
+      filterType: 'mention',
+      limit: 50,
+    })
+    const xml = renderAtomFeedXml(
+      resolvedUser,
+      items,
+      'http://localhost:3000',
+      `http://localhost:3000/feeds/notifications/${token}.atom?type=mention`,
+    )
+    expect(xml).toContain('xmlns="http://www.w3.org/2005/Atom"')
+    expect(xml).toContain('[@Mention] lee on Filled Bell Pepper')
+    expect(xml).toContain('<author><name>lee</name></author>')
+
+    // Rotating invalidates the previous token
+    const nextToken = rotateUserFeedToken(bobUser.id)
+    expect(getUserByFeedToken(token)).toBeNull()
+    expect(getUserByFeedToken(nextToken)?.username).toBe('bob')
+
+    // Revoking invalidates the current token
+    revokeUserFeedToken(bobUser.id)
+    expect(getUserByFeedToken(nextToken)).toBeNull()
+  })
+})

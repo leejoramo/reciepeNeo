@@ -2,6 +2,7 @@ extends /templates/layout
 include /templates/components/contentHeader
 include /templates/components/imageGallery
 include /templates/components/scalingControl
+include /templates/components/commentsSection
 
 block content
   article
@@ -54,6 +55,16 @@ block content
         div!= descriptionHtml
 
     +imageGallery(images, { heading: 'Photos', ariaLabel: 'Recipe photos' })
+
+    +commentsSection({
+      contentType: 'recipes',
+      contentId: stored.id,
+      comments: comments || [],
+      canPost: Boolean(canPostComment),
+      isArchived: Boolean(isArchivedRecipe),
+      canMute: Boolean(user && user.id > 0),
+      isMuted: Boolean(isThreadMuted),
+    })
 
     footer.no-print
       small= `Last updated: ${formatMountainDateTime(stored.updatedAt)}`

@@ -8,6 +8,8 @@ import { canReadContentItem, scopeFor } from '@/content/contentService'
 import { reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
 import { type AuthUser, requirePermission } from '@/guards/auth'
+import { listRenderedComments, resolveParentContent } from '@/modules/comments/commentsService'
+import { isTargetMuted } from '@/modules/notifications/notificationService'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
 import {
   getCategoryMetadata,
@@ -196,6 +198,11 @@ export const webRecipeRoutes = new Elysia()
       const currentPortions = Number((basePortions * scale).toFixed(2))
       const portionsUnit = stored.recipe.yields[0]?.unit || 'portions'
 
+      const parentInfo = resolveParentContent('recipes', stored.id)
+      const comments = parentInfo ? listRenderedComments(user, parentInfo) : []
+      const isArchivedRecipe = stored.recipe.status.trim().toLowerCase() === 'archived'
+      const isThreadMuted = user && user.id > 0 ? isTargetMuted(user.id, 'recipes', stored.id) : false
+
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('view_recipe.pug', {
@@ -213,6 +220,10 @@ export const webRecipeRoutes = new Elysia()
         ingredientsHtml: renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale),
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
         images,
+        comments,
+        canPostComment: !isArchivedRecipe,
+        isArchivedRecipe,
+        isThreadMuted,
       })
     },
     { beforeHandle: requirePermission('content:read') },

@@ -1,0 +1,344 @@
+/**
+ * @file Parser, serializer, mention extractor, and strict inline-only Bun `HTMLRewriter`
+ * sanitizer for `comments.md` files.
+ */
+
+import { randomBytes } from 'node:crypto'
+import type { CommentEntry } from './types'
+
+const COMMENT_HEADER_RE =
+  /^##\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+·\s+@([a-zA-Z0-9._-]+)\s+·\s+id:([a-zA-Z0-9_-]+)(?:\s+·\s+edited:(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/
+
+const DROP_WITH_CONTENT = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'form',
+  'input',
+  'button',
+  'select',
+  'textarea',
+  'svg',
+  'math',
+  'template',
+  'noscript',
+  'meta',
+  'link',
+  'base',
+  'img',
+  'hr',
+  'table',
+])
+
+const ALLOWED_INLINE_TAGS = new Set([
+  'p',
+  'br',
+  'strong',
+  'b',
+  'em',
+  'i',
+  's',
+  'del',
+  'code',
+  'a',
+  'span',
+])
+
+/**
+ * Generates a short unique comment ID (`c_<6hex>`).
+ *
+ * @returns Comment identifier string
+ */
+export function generateCommentId(): string {
+  return `c_${randomBytes(3).toString('hex')}`
+}
+
+/**
+ * Extracts unique lowercase `@username` mentions from comment Markdown,
+ * ignoring email addresses (e.g. `lee@joramo.com`) and `#tags`.
+ *
+ * @param markdown - Comment Markdown source
+ * @returns Deduplicated lowercase username array
+ */
+export function extractMentions(markdown: string): string[] {
+  if (!markdown) {
+    return []
+  }
+  const seen = new Set<string>()
+  const result: string[] = []
+  const re = /(?:^|[^\w@])@([a-zA-Z0-9][a-zA-Z0-9._-]{0,31})\b/g
+  let match = re.exec(markdown)
+  while (match) {
+    const uname = match[1].toLowerCase()
+    if (!seen.has(uname)) {
+      seen.add(uname)
+      result.push(uname)
+    }
+    match = re.exec(markdown)
+  }
+  return result
+}
+
+/**
+ * Flattens disallowed block-level Markdown syntax (headings, blockquotes, lists, code fences,
+ * horizontal rules) into clean paragraph + inline Markdown before storing in `comments.md`.
+ *
+ * @param rawMarkdown - Incoming comment Markdown from browser or API
+ * @returns Clean paragraph + inline-only Markdown
+ */
+export function stripBlockMarkdown(rawMarkdown: string): string {
+  const normalized = rawMarkdown.replace(/\r\n/g, '\n').trim()
+  if (!normalized) {
+    return ''
+  }
+
+  const outLines: string[] = []
+  for (const rawLine of normalized.split('\n')) {
+    const trimmed = rawLine.trim()
+    // Drop fenced code delimiters and horizontal rules
+    if (/^```/.test(trimmed) || /^~~~/.test(trimmed) || /^(?:[-*_]\s*){3,}$/.test(trimmed)) {
+      continue
+    }
+    // Strip leading heading hashes, blockquote markers, list prefixes, and Markdown image syntax
+    const cleaned = rawLine
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^\s*#{1,6}\s+/, '')
+      .replace(/^\s*>\s?/, '')
+      .replace(/^\s*(?:[-*+]|\d+\.)\s+/, '')
+    outLines.push(cleaned)
+  }
+
+  return outLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * Parses a `comments.md` file into ordered `CommentEntry[]` records.
+ *
+ * @param raw - Raw `comments.md` text
+ * @returns Chronological array of CommentEntry records
+ */
+export function parseCommentsMarkdown(raw: string): CommentEntry[] {
+  if (!raw || !raw.trim()) {
+    return []
+  }
+
+  const entries: CommentEntry[] = []
+  let current: {
+    id: string
+    timestamp: string
+    author: string
+    editedAt?: string
+    lines: string[]
+  } | null = null
+
+  const flush = (): void => {
+    if (!current) {
+      return
+    }
+    const bodyMarkdown = current.lines.join('\n').trim()
+    entries.push({
+      id: current.id,
+      timestamp: current.timestamp,
+      author: current.author,
+      ...(current.editedAt ? { editedAt: current.editedAt } : {}),
+      bodyMarkdown,
+      mentions: extractMentions(bodyMarkdown),
+    })
+    current = null
+  }
+
+  for (const line of raw.split(/\r?\n/)) {
+    const match = line.match(COMMENT_HEADER_RE)
+    if (match) {
+      flush()
+      current = {
+        timestamp: match[1],
+        author: match[2].toLowerCase(),
+        id: match[3],
+        editedAt: match[4] || undefined,
+        lines: [],
+      }
+      continue
+    }
+    if (current) {
+      current.lines.push(line)
+    }
+  }
+  flush()
+
+  return entries
+}
+
+/**
+ * Serializes `CommentEntry[]` into canonical `comments.md` Markdown.
+ * Returns an empty string when `comments` is empty so the store can remove `comments.md`.
+ *
+ * @param comments - Ordered CommentEntry list
+ * @returns Canonical `comments.md` text (or `''` if empty)
+ */
+export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
+  if (comments.length === 0) {
+    return ''
+  }
+
+  const blocks = comments.map((c) => {
+    const editedPart = c.editedAt ? ` · edited:${c.editedAt}` : ''
+    const header = `## ${c.timestamp} · @${c.author} · id:${c.id}${editedPart}`
+    return `${header}\n\n${c.bodyMarkdown.trim()}`
+  })
+
+  return `# Comments\n\n${blocks.join('\n\n')}\n`
+}
+
+function decodeEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => {
+      const code = Number.parseInt(hex, 16)
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&#(\d+);?/g, (_m, dec: string) => {
+      const code = Number.parseInt(dec, 10)
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&colon;?/gi, ':')
+    .replace(/&tab;?/gi, '\t')
+    .replace(/&newline;?/gi, '\n')
+    .replace(/&amp;/gi, '&')
+}
+
+function isSafeLinkHref(rawHref: string): boolean {
+  const compact = decodeEntities(rawHref).replace(/[\u0000-\u0020\u007f]+/g, '')
+  if (!compact || compact.startsWith('//')) {
+    return false
+  }
+  if (compact.startsWith('/') || compact.startsWith('#')) {
+    return true
+  }
+  const match = compact.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/)
+  if (!match) {
+    return false
+  }
+  const scheme = match[1].toLowerCase()
+  return scheme === 'http' || scheme === 'https' || scheme === 'mailto'
+}
+
+/**
+ * Renders comment Markdown into strictly sanitized inline-only HTML using native
+ * `Bun.markdown.html` + Bun's native `HTMLRewriter`, and highlights `@mentions`.
+ *
+ * @param markdown - Comment Markdown text
+ * @param validUsernames - Optional set of active usernames (when provided, only known users get styled mention pills)
+ * @returns Sanitized inline HTML string
+ */
+export function renderCommentHtml(
+  markdown: string,
+  validUsernames?: ReadonlySet<string>,
+): string {
+  const cleaned = stripBlockMarkdown(markdown)
+  if (!cleaned) {
+    return ''
+  }
+
+  const rawHtml = Bun.markdown.html(cleaned, {
+    tables: false,
+    autolinks: true,
+    strikethrough: true,
+  })
+
+  // 1. Strict inline-only HTMLRewriter allowlist
+  const sanitized = new HTMLRewriter()
+    .on('*', {
+      element(el) {
+        const tag = el.tagName.toLowerCase()
+        if (DROP_WITH_CONTENT.has(tag)) {
+          el.remove()
+          return
+        }
+        if (!ALLOWED_INLINE_TAGS.has(tag)) {
+          el.removeAndKeepContent()
+          return
+        }
+        for (const [rawName, rawVal] of Array.from(el.attributes)) {
+          const name = rawName.toLowerCase()
+          if (tag === 'a' && name === 'href') {
+            if (isSafeLinkHref(rawVal)) {
+              el.setAttribute('rel', 'noopener noreferrer')
+            } else {
+              el.setAttribute('href', '#')
+            }
+            continue
+          }
+          if (tag === 'span' && (name === 'class' || name === 'data-mention')) {
+            continue
+          }
+          el.removeAttribute(rawName)
+        }
+      },
+    })
+    .onDocument({
+      comments(c) {
+        c.remove()
+      },
+    })
+    .transform(rawHtml)
+
+  // 2. Highlight @mentions in text outside HTML tags / <code> / <a>
+  return highlightMentionsInHtml(sanitized, validUsernames)
+}
+
+function highlightMentionsInHtml(html: string, validUsernames?: ReadonlySet<string>): string {
+  let inCode = false
+  let inAnchor = false
+  // Split into HTML tags vs text runs
+  return html
+    .split(/(<[^>]+>)/g)
+    .map((segment) => {
+      if (segment.startsWith('<')) {
+        const lower = segment.toLowerCase()
+        if (lower.startsWith('<code')) {
+          inCode = true
+        } else if (lower.startsWith('</code')) {
+          inCode = false
+        } else if (lower.startsWith('<a')) {
+          inAnchor = true
+        } else if (lower.startsWith('</a')) {
+          inAnchor = false
+        }
+        return segment
+      }
+      if (inCode || inAnchor || !segment.includes('@')) {
+        return segment
+      }
+      return segment.replace(
+        /(^|[^\w@])@([a-zA-Z0-9][a-zA-Z0-9._-]{0,31})\b/g,
+        (full, prefix: string, uname: string) => {
+          const lower = uname.toLowerCase()
+          if (validUsernames && !validUsernames.has(lower)) {
+            return full
+          }
+          return `${prefix}<span class="mention" data-mention="${lower}">@${lower}</span>`
+        },
+      )
+    })
+    .join('')
+}
+
+/**
+ * Produces a concise plain-text excerpt (max 140 chars) from comment Markdown for notifications & Atom feeds.
+ *
+ * @param markdown - Comment Markdown text
+ * @returns Plain-text excerpt
+ */
+export function buildCommentExcerpt(markdown: string): string {
+  const plain = stripBlockMarkdown(markdown)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_~`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return plain.length > 140 ? `${plain.slice(0, 137)}...` : plain
+}

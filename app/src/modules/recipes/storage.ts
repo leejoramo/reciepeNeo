@@ -12,6 +12,7 @@ import { getConfig } from '@/config'
 import { gitCommitPaths, withRepoLock } from '@/content/gitOperations'
 import { reconcileContentImages } from '@/content/imageGallery'
 import { getContentBundleDir, listContentImages } from '@/content/imageService'
+import { countBundleComments } from '@/modules/comments/markdownStore'
 import { resolveSafeContentPath, sanitizePathSegment, slugify } from '@/utils/pathSafety'
 import { parseRecipeMarkdown } from './parser'
 import type { Recipe, RecipeSummary } from './types'
@@ -65,6 +66,26 @@ function computeDirectoryStamp(baseDir: string): string {
 export function invalidateRecipeCache(): void {
   indexCache = null
   cachedDirStamp = null
+}
+
+/**
+ * Updates a single recipe's `commentCount` in the in-memory index cache in O(1) without
+ * forcing a full filesystem rescan.
+ *
+ * @param recipeId - Canonical recipe ID (`<category>/<slug>`)
+ * @param commentCount - Updated comment count
+ */
+export function updateRecipeCommentCount(recipeId: string, commentCount: number): void {
+  if (!indexCache) {
+    return
+  }
+  const entry = indexCache.find((r) => r.id === recipeId)
+  if (entry) {
+    entry.commentCount = Math.max(0, commentCount)
+    if (cachedDir) {
+      cachedDirStamp = computeDirectoryStamp(cachedDir)
+    }
+  }
 }
 
 /**
@@ -246,6 +267,7 @@ export function listRecipeSummaries(recipesDir?: string, forceRefresh: boolean =
           ingredientCount,
           hasImages: images.length > 0,
           imageCount: images.length,
+          commentCount: countBundleComments(baseDir, category, slug),
           ...(reconciledCover?.focalPoint ? { coverFocalPoint: reconciledCover.focalPoint } : {}),
           updatedAt: stats.mtime.toISOString(),
         })

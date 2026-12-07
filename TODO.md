@@ -105,8 +105,9 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 
 - [ ] **C1. Blog / Plain Content Pages (`src/modules/blog/`)**
   - Built on the generic lossless `MarkdownDocumentStore` + `ContentService` (`schema.json` + `workflow.md`, `/blog` scope) with reverse-chronological `published_at` sorting.
-- [ ] **C2. Comments on Content (`src/modules/comments/`)**
-  - SQLite migration `004_comments.sql`, parent-document `canReadContentItem()` authorization, `+commentsSection` Pug mixin, and native ESM `ApiClient` updates with `HTMLRewriter` sanitization.
+- [x] **C2. Comments on Content & Multi-Type Notification Hub (`src/modules/comments/`, `src/modules/notifications/`)**
+  - Co-located Git-committed `comments.md` per content bundle (`## YYYY-MM-DD HH:MM:SS · @author · id:c_<hex>`), inline-only Tiptap `comment` preset + `@mention` autocomplete, strict Bun native `HTMLRewriter` sanitization, `Archived` read-only lock, and O(1) incremental `commentCount` cache updates.
+  - Extensible SQLite migration `004_notifications_and_mentions.sql` (`notification_events`, `user_notification_receipts`, `user_notification_watermarks`, `user_muted_targets`, `user_feed_tokens`), `/notifications` hub (Needs Acknowledgment / Unread / Read / All tabs, bulk mark-read preserving direct `@mentions`, inline acknowledgment with `✓ Seen by` receipts, per-item thread mute with `@mention` break-through), private per-user revocable Atom 1.0 RSS feeds (`/feeds/notifications/:token.atom`), installable PWA (`manifest.webmanifest` + `sw.js`), and header Bell badge.
 - [ ] **C3. Simple Inventory System (`src/modules/inventory/`)**
   - SQLite migration `005_inventory.sql`, `/inventory` scope, low-stock threshold alerts, inline `+numberStepper` quantity updates via `ApiClient`, and `schema.json` create/edit forms.
 - [ ] **C4. Task Lists (`src/modules/tasks/`)**
