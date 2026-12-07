@@ -81,7 +81,7 @@ A living checklist of remaining migration parity items, security/auth work, UI p
   - Switch authenticated image GETs to `Cache-Control: private` and remove legacy standalone image POST/delete routes.
   - Build lossless `MarkdownDocumentStore` (preserving unknown YAML frontmatter & `##` sections; restricting Tiptap section headings to `H3+`), per-repo async Git mutex, and optimistic concurrency (`baseRevision`).
   - Add startup Zod/graph/role validation for `workflow.md`, unify widgets into `WidgetManifest` with `FieldDataType` coercion, memoize `getConfig()`, move `mainApp` behind `import.meta.main`, and add Git-HEAD/mtime index cache invalidation.
-- [ ] **A5. CSS Semantic Tokens, Palette/Scheme Split & Unconditional WCAG AA (`C1`, `C2`, `C3`)**
+- [x] **A5. CSS Semantic Tokens, Palette/Scheme Split & Unconditional WCAG AA (`C1`, `C2`, `C3`)**
   - Refactor `src/styles/themes.css` to a pure semantic token layer, split `data-palette` + `data-scheme` so Neo/Neo2 support Dark mode, and enforce WCAG 2.1 AA `color-contrast` on the default theme in E2E.
 
 ---

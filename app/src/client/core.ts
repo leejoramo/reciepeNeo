@@ -82,51 +82,86 @@ function injectCsrfIntoForms(root: ParentNode): void {
 }
 
 const THEME_STORAGE_KEY = 'rs_theme'
-type ThemePreference = 'neo2' | 'neo' | 'system' | 'light' | 'dark'
-const THEME_CYCLE: ThemePreference[] = ['neo2', 'neo', 'system', 'light', 'dark']
+type ThemePreference = 'neo' | 'neo-dark' | 'neo2' | 'system' | 'light' | 'dark'
+const THEME_CYCLE: ThemePreference[] = ['neo', 'neo-dark', 'neo2', 'system', 'light', 'dark']
 const THEME_LABELS: Record<ThemePreference, string> = {
-  neo: 'Neo',
-  neo2: 'Neo2',
-  system: 'System',
-  light: 'Light',
-  dark: 'Dark',
+  'neo': 'Neo',
+  'neo-dark': 'Neo Dark',
+  'neo2': 'Neo2',
+  'system': 'System',
+  'light': 'Light',
+  'dark': 'Dark',
 }
 
 /**
- * Reads the persisted color theme preference (`neo`, `neo2`, `system`, `light`, or `dark`).
- * Defaults to `'neo'` for new visitors.
+ * Reads the persisted color theme preference (`neo`, `neo-dark`, `neo2`, `system`, `light`, or `dark`).
+ * Defaults to WCAG 2.1 AA `'neo'` for new visitors.
  *
  * @returns Normalized ThemePreference
  */
 export function getSavedTheme(): ThemePreference {
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
-    if (raw === 'neo' || raw === 'neo2' || raw === 'light' || raw === 'dark' || raw === 'system') {
+    if (
+      raw === 'neo' ||
+      raw === 'neo-dark' ||
+      raw === 'neo2' ||
+      raw === 'light' ||
+      raw === 'dark' ||
+      raw === 'system'
+    ) {
       return raw
     }
   } catch {
     // Ignore storage access errors in restricted contexts
   }
-  return 'neo2'
+  return 'neo'
 }
 
 /**
- * Applies the selected theme to `<html>` (`data-theme` + `color-scheme`) and syncs toggle buttons.
+ * Applies the selected theme to `<html>` (`data-palette`, `data-scheme`, `data-theme`, `color-scheme`)
+ * and syncs toggle buttons.
  *
  * @param theme - Theme preference to apply
  */
 export function applyTheme(theme: ThemePreference): void {
   const root = document.documentElement
-  if (theme === 'neo' || theme === 'neo2' || theme === 'light') {
-    root.setAttribute('data-theme', theme)
+  root.setAttribute('data-theme-switching', 'true')
+  if (theme === 'neo') {
+    root.setAttribute('data-palette', 'neo')
+    root.setAttribute('data-scheme', 'light')
+    root.setAttribute('data-theme', 'light')
+    root.style.colorScheme = 'light'
+  } else if (theme === 'neo-dark') {
+    root.setAttribute('data-palette', 'neo')
+    root.setAttribute('data-scheme', 'dark')
+    root.setAttribute('data-theme', 'dark')
+    root.style.colorScheme = 'dark'
+  } else if (theme === 'neo2') {
+    root.setAttribute('data-palette', 'neo2')
+    root.setAttribute('data-scheme', 'light')
+    root.setAttribute('data-theme', 'light')
+    root.style.colorScheme = 'light'
+  } else if (theme === 'light') {
+    root.setAttribute('data-palette', 'default')
+    root.setAttribute('data-scheme', 'light')
+    root.setAttribute('data-theme', 'light')
     root.style.colorScheme = 'light'
   } else if (theme === 'dark') {
+    root.setAttribute('data-palette', 'default')
+    root.setAttribute('data-scheme', 'dark')
     root.setAttribute('data-theme', 'dark')
     root.style.colorScheme = 'dark'
   } else {
+    root.setAttribute('data-palette', 'default')
+    root.removeAttribute('data-scheme')
     root.removeAttribute('data-theme')
     root.style.colorScheme = ''
   }
+
+  // Flush style recalculation synchronously so theme switches never flash muddy mid-transition colors
+  void root.offsetHeight
+  root.removeAttribute('data-theme-switching')
 
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme)

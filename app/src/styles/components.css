@@ -10,9 +10,9 @@
   width: auto;
   border-radius: 999px;
   font-size: 0.85rem;
-  color: inherit;
-  background: var(--rs-surface-muted);
-  border: 1px solid var(--rs-border);
+  color: var(--rs-chip-fg);
+  background: var(--rs-chip-bg);
+  border: 1px solid var(--rs-chip-border);
   text-decoration: none;
 }
 
@@ -28,8 +28,9 @@
 }
 
 .chip-accent {
-  background: var(--rs-accent-soft);
-  border-color: var(--rs-accent);
+  background: var(--rs-chip-accent-bg);
+  border-color: var(--rs-chip-accent-border);
+  color: var(--rs-chip-accent-fg);
 }
 
 button.chip-remove {
@@ -551,17 +552,20 @@ button.number-stepper-btn:focus-visible {
 }
 
 .status-draft {
-  border-color: light-dark(#92400e, #fbbf24);
-  background: color-mix(in srgb, #d97706 14%, transparent);
+  border-color: var(--rs-status-draft-border);
+  background: var(--rs-status-draft-bg);
+  color: var(--rs-status-draft-fg);
 }
 
 .status-published {
-  border-color: light-dark(#166534, #4ade80);
-  background: color-mix(in srgb, #16a34a 14%, transparent);
+  border-color: var(--rs-status-published-border);
+  background: var(--rs-status-published-bg);
+  color: var(--rs-status-published-fg);
 }
 
 .status-archived {
-  border-color: light-dark(#475569, #94a3b8);
-  background: color-mix(in srgb, #64748b 16%, transparent);
+  border-color: var(--rs-status-archived-border);
+  background: var(--rs-status-archived-bg);
+  color: var(--rs-status-archived-fg);
 }
 

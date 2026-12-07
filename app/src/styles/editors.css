@@ -255,9 +255,9 @@ textarea.tiptap-source[hidden] {
 }
 
 .tiptap-toolbar button.tiptap-btn[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--pico-primary) 18%, transparent);
-  border-color: color-mix(in srgb, var(--pico-primary) 45%, transparent);
-  color: var(--pico-primary);
+  background: var(--rs-toolbar-active-bg);
+  border-color: var(--rs-toolbar-active-border);
+  color: var(--rs-toolbar-active-fg);
 }
 
 .tiptap-surface .ProseMirror {
@@ -275,7 +275,8 @@ textarea.tiptap-source[hidden] {
 }
 
 .tiptap-surface .ProseMirror em[data-scalable='true'] {
-  background: var(--rs-accent-soft);
+  background: var(--rs-scale-highlight-bg);
+  color: var(--rs-scale-highlight-fg);
   padding: 0.05rem 0.3rem;
   border-radius: 0.25rem;
   font-weight: 600;
@@ -413,17 +414,19 @@ textarea.tiptap-source[hidden] {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-  background: #0b5384;
-  color: #fff;
+  background: var(--rs-badge-cover-bg);
+  color: var(--rs-badge-cover-fg);
   pointer-events: none;
 }
 
 .image-gallery-badge.is-new {
-  background: #166534;
+  background: var(--rs-badge-new-bg);
+  color: var(--rs-badge-new-fg);
 }
 
 .image-gallery-badge.is-deleted {
-  background: #991b1b;
+  background: var(--rs-badge-deleted-bg);
+  color: var(--rs-badge-deleted-fg);
 }
 
 .image-gallery-card-body {
@@ -494,7 +497,7 @@ textarea.tiptap-source[hidden] {
 
 .image-gallery-icon-btn.is-danger {
   margin-left: auto;
-  color: light-dark(#991b1b, #fca5a5);
-  border-color: color-mix(in srgb, light-dark(#991b1b, #fca5a5) 45%, transparent);
+  color: var(--rs-danger-fg);
+  border-color: var(--rs-danger-border);
 }
 

@@ -1,7 +1,7 @@
 include /templates/components/modalDialog
 
 doctype html
-html(lang="en", data-theme="neo2")
+html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
   head
     meta(charset="utf-8")
     meta(name="viewport", content="width=device-width, initial-scale=1")
@@ -40,10 +40,10 @@ html(lang="en", data-theme="neo2")
               button.outline.theme-toggle-btn(
                 type="button",
                 data-action="cycle-theme",
-                title="Switch color theme (Neo2 / Neo / System / Light / Dark)",
-                aria-label="Color theme: Neo2"
+                title="Switch color theme (Neo / Neo Dark / Neo2 / System / Light / Dark)",
+                aria-label="Color theme: Neo"
               )
-                span.theme-toggle-label Neo2
+                span.theme-toggle-label Neo
             li
               button.outline(type="button", data-action="open-search", title="Open command search (Ctrl+K)")
                 | Search
@@ -88,9 +88,9 @@ html(lang="en", data-theme="neo2")
             button.outline.theme-toggle-btn(
               type="button",
               data-action="cycle-theme",
-              aria-label="Color theme: Neo2"
+              aria-label="Color theme: Neo"
             )
-              span.theme-toggle-label Neo2
+              span.theme-toggle-label Neo
           li
             button.outline(type="button", data-action="open-search") Search (Ctrl+K)
           if user && user.id > 0

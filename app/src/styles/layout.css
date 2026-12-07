@@ -1,5 +1,10 @@
 /* Page shell, navigation, accessibility helpers, and responsive grids */
 
+html[data-theme-switching='true'],
+html[data-theme-switching='true'] * {
+  transition: none !important;
+}
+
 dialog[open] {
   animation: none;
   opacity: 1;
@@ -30,9 +35,29 @@ dialog[open] {
 
 /* Header & Mobile-First Navigation */
 .site-header {
-  border-bottom: 1px solid var(--rs-border);
+  background: var(--rs-header-bg);
+  color: var(--rs-header-fg);
+  border-bottom: var(--rs-header-border);
   padding-block: 0.5rem;
   margin-bottom: 1.5rem;
+}
+
+.site-header a:not(.brand-link) {
+  color: var(--rs-header-link-fg);
+}
+
+.site-header a:hover {
+  color: var(--rs-header-link-hover);
+}
+
+.site-header button.outline {
+  color: var(--rs-header-btn-fg);
+  border-color: var(--rs-header-btn-border);
+}
+
+.site-header button.outline:hover {
+  background: var(--rs-header-btn-hover-bg);
+  color: var(--rs-header-btn-hover-fg);
 }
 
 .site-nav {
@@ -46,6 +71,7 @@ dialog[open] {
 .brand-link {
   font-weight: 700;
   font-size: 1.2rem;
+  color: var(--rs-header-brand-fg);
   text-decoration: none;
 }
 
@@ -105,6 +131,7 @@ dialog[open] {
   margin: 0;
   padding: 0.9rem 1rem;
   overflow: hidden;
+  border-top: var(--rs-card-border-top);
 }
 
 .recipe-card h3 {

@@ -8,16 +8,13 @@ const TINY_PNG_BUFFER = Buffer.from(
 )
 
 /**
- * Runs axe-core WCAG 2.1 AA analysis and returns critical/serious violations.
- * `Neo2` intentionally relaxes color-contrast for high-saturation Atomic colors,
- * while `Neo`, `Light`, and `Dark` enforce strict 4.5:1 color-contrast.
+ * Runs unconditional strict axe-core WCAG 2.1 AA analysis (including 4.5:1 color-contrast)
+ * and returns critical/serious violations.
  */
-async function getAxeViolations(page: Page, strictContrast: boolean = false) {
-  let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-  if (!strictContrast) {
-    builder = builder.disableRules(['color-contrast'])
-  }
-  const res = await builder.analyze()
+async function getAxeViolations(page: Page) {
+  const res = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
   return res.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
 }
 
@@ -305,57 +302,70 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     }
   })
 
-  test('defaults to Neo2 theme, cycles Neo2/Neo/System/Light/Dark, and passes axe-core in Neo, Dark & open dialogs', async ({
+  test('defaults to WCAG AA Neo theme, cycles Neo/Neo Dark/Neo2/System/Light/Dark, and passes strict axe-core in all themes & dialogs', async ({
     page,
     isMobile,
   }) => {
     await page.goto('/')
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'neo2')
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo')
+    await expect(page.locator('html')).toHaveAttribute('data-scheme', 'light')
 
-    // Cycle Neo2 -> Neo -> System -> Light -> Dark via the visible theme toggle button
+    // Cycle Neo -> Neo Dark -> Neo2 -> System -> Light -> Dark via the visible theme toggle button
     if (isMobile) {
       await page.locator('[data-action="open-mobile-nav"]').click()
       const mobileDialog = page.locator('#mobile-nav-dialog')
       await expect(mobileDialog).toBeVisible()
 
       const mobileThemeBtn = mobileDialog.locator('[data-action="cycle-theme"]')
-      await expect(mobileThemeBtn).toContainText('Neo2')
+      await expect(mobileThemeBtn).toContainText('Neo')
       await mobileThemeBtn.click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'neo')
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
 
-      // Automated strict WCAG 2.1 AA scan (including color-contrast) with open mobile nav drawer in Neo theme
-      expect(await getAxeViolations(page, true)).toEqual([])
+      // Strict WCAG 2.1 AA scan (including color-contrast) with open mobile nav drawer in Neo Dark
+      expect(await getAxeViolations(page)).toEqual([])
+
+      await mobileThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo2')
+      expect(await getAxeViolations(page)).toEqual([])
 
       await mobileThemeBtn.click()
       await expect(mobileThemeBtn).toContainText('System')
       await mobileThemeBtn.click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'light')
       await mobileThemeBtn.click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
       await mobileDialog.locator('[data-action="close-mobile-nav"]').click()
     } else {
       const desktopThemeBtn = page.locator('.nav-links-desktop [data-action="cycle-theme"]')
-      await expect(desktopThemeBtn).toContainText('Neo2')
+      await expect(desktopThemeBtn).toContainText('Neo')
       await desktopThemeBtn.click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'neo')
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
+      expect(await getAxeViolations(page)).toEqual([])
+
+      await desktopThemeBtn.click()
+      await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo2')
+      expect(await getAxeViolations(page)).toEqual([])
+
       await desktopThemeBtn.click()
       await expect(desktopThemeBtn).toContainText('System')
       await desktopThemeBtn.click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'light')
       await desktopThemeBtn.click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
     }
 
     // Verify Dark mode persists across navigation and passes strict axe-core (including color-contrast)
     for (const route of ['/', '/recipes/dessert/creme-brulee', '/recipes/new']) {
       await page.goto(route)
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      expect(await getAxeViolations(page, true)).toEqual([])
+      await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
+      expect(await getAxeViolations(page)).toEqual([])
     }
 
     // Open Ctrl+K command palette in Dark mode and verify strict axe-core WCAG 2.1 AA
     await page.keyboard.press('Control+k')
     await expect(page.locator('#global-search-dialog')).toBeVisible()
-    expect(await getAxeViolations(page, true)).toEqual([])
+    expect(await getAxeViolations(page)).toEqual([])
   })
 })

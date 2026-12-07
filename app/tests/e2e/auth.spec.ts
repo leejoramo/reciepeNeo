@@ -34,7 +34,6 @@ test.describe('Authentication & Admin RBAC E2E (AUTH_ENABLED=true)', () => {
     await expect(page.getByRole('heading', { name: /Users, Groups, Scoped Roles & API Tokens/i })).toBeVisible()
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .disableRules(['color-contrast'])
       .analyze()
     expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([])
 

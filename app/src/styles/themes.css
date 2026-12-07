@@ -1,49 +1,125 @@
-/* Theme tokens & color palettes (Light, Dark, Neo, Neo2) */
+/* Pure Semantic Theme Tokens — Zero Component Selectors
+ * Orthogonal axes:
+ *   - data-palette="neo" | "neo2" | "default"
+ *   - data-scheme="light" | "dark" (and data-theme="light" | "dark" for Blades CSS)
+ * Every palette/scheme combination meets strict WCAG 2.1 AA (>= 4.5:1) color contrast.
+ */
 
 :root,
-[data-theme='light'] {
+[data-scheme='light'] {
   --rs-accent: #9a3412;
   --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 16%, transparent);
   --rs-border: color-mix(in srgb, currentColor 18%, transparent);
   --rs-surface-muted: color-mix(in srgb, currentColor 5%, transparent);
+
   /* WCAG 2.1 AA (>7:1) accessible primary link & button palette (Light) */
   --pico-primary: #0b5384;
   --pico-primary-hover: #083d63;
   --pico-primary-background: #0b5384;
   --pico-primary-hover-background: #083d63;
   --pico-primary-border: #0b5384;
+  --pico-primary-inverse: #ffffff;
   --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
+
+  /* Semantic component tokens */
+  --rs-header-bg: transparent;
+  --rs-header-fg: inherit;
+  --rs-header-border: 1px solid var(--rs-border);
+  --rs-header-brand-fg: inherit;
+  --rs-header-link-fg: inherit;
+  --rs-header-link-hover: var(--pico-primary);
+  --rs-header-btn-fg: var(--pico-primary);
+  --rs-header-btn-border: var(--pico-primary-border);
+  --rs-header-btn-hover-bg: var(--pico-primary-background);
+  --rs-header-btn-hover-fg: var(--pico-primary-inverse);
+
+  --rs-card-border-top: none;
+
+  --rs-chip-bg: var(--rs-surface-muted);
+  --rs-chip-border: var(--rs-border);
+  --rs-chip-fg: inherit;
+  --rs-chip-accent-bg: var(--rs-accent-soft);
+  --rs-chip-accent-border: var(--rs-accent);
+  --rs-chip-accent-fg: inherit;
+
+  --rs-scale-highlight-bg: var(--rs-accent-soft);
+  --rs-scale-highlight-fg: inherit;
+
+  --rs-status-draft-bg: color-mix(in srgb, #d97706 14%, transparent);
+  --rs-status-draft-border: #92400e;
+  --rs-status-draft-fg: inherit;
+
+  --rs-status-published-bg: color-mix(in srgb, #16a34a 14%, transparent);
+  --rs-status-published-border: #166534;
+  --rs-status-published-fg: inherit;
+
+  --rs-status-archived-bg: color-mix(in srgb, #64748b 16%, transparent);
+  --rs-status-archived-border: #475569;
+  --rs-status-archived-fg: inherit;
+
+  --rs-toolbar-bg: var(--rs-surface-muted);
+  --rs-toolbar-border: var(--rs-border);
+  --rs-toolbar-active-bg: color-mix(in srgb, var(--pico-primary) 18%, transparent);
+  --rs-toolbar-active-border: color-mix(in srgb, var(--pico-primary) 45%, transparent);
+  --rs-toolbar-active-fg: var(--pico-primary);
+
+  --rs-badge-cover-bg: var(--pico-primary-background);
+  --rs-badge-cover-fg: #ffffff;
+  --rs-badge-new-bg: #166534;
+  --rs-badge-new-fg: #ffffff;
+  --rs-badge-deleted-bg: #991b1b;
+  --rs-badge-deleted-fg: #ffffff;
+
+  --rs-danger-fg: #991b1b;
+  --rs-danger-border: color-mix(in srgb, #991b1b 45%, transparent);
 }
 
-[data-theme='dark'] {
+[data-scheme='dark'] {
   --rs-accent: #fb923c;
   --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 18%, transparent);
   --rs-border: color-mix(in srgb, currentColor 22%, transparent);
   --rs-surface-muted: color-mix(in srgb, currentColor 7%, transparent);
+
   /* WCAG 2.1 AA (>6:1) accessible primary link & button palette (Dark) */
   --pico-primary: #7cc8f8;
   --pico-primary-hover: #a5dbff;
   --pico-primary-background: #145c8a;
   --pico-primary-hover-background: #1b6ca0;
   --pico-primary-border: #145c8a;
+  --pico-primary-inverse: #ffffff;
   --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
+
+  --rs-status-draft-border: #fbbf24;
+  --rs-status-published-border: #4ade80;
+  --rs-status-archived-border: #94a3b8;
+
+  --rs-danger-fg: #fca5a5;
+  --rs-danger-border: color-mix(in srgb, #fca5a5 45%, transparent);
 }
 
-/* "Neo" Mid-Century Modern Color Scheme (Cream, Warm Walnut, Deep Teal, Atomic Orange, Tan) */
-[data-theme='neo'] {
-  color-scheme: light;
-  --color-atomic-orange: #e8723a;
-  --color-turquoise: #40b6ad;
-  --color-mustard-yellow: #d4a84b;
-  --color-warm-walnut: #5c4033;
-  --color-cream: #f5ecd2;
-  --color-slate-grey: #8b8b8b;
-  --color-tan: #c8b49a;
-  --color-atomic-pink: #e8596e;
-  --color-lime-green: #8dc63f;
-  --color-canary-yellow: #f5d442;
-  --color-teal: #367588;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-scheme='light']):not([data-palette='neo']):not([data-palette='neo2']) {
+    --rs-accent: #fb923c;
+    --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 18%, transparent);
+    --rs-border: color-mix(in srgb, currentColor 22%, transparent);
+    --rs-surface-muted: color-mix(in srgb, currentColor 7%, transparent);
+    --pico-primary: #7cc8f8;
+    --pico-primary-hover: #a5dbff;
+    --pico-primary-background: #145c8a;
+    --pico-primary-hover-background: #1b6ca0;
+    --pico-primary-border: #145c8a;
+    --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
+    --rs-status-draft-border: #fbbf24;
+    --rs-status-published-border: #4ade80;
+    --rs-status-archived-border: #94a3b8;
+    --rs-danger-fg: #fca5a5;
+    --rs-danger-border: color-mix(in srgb, #fca5a5 45%, transparent);
+  }
+}
 
+/* "Neo" Mid-Century Modern Palette — Light (Default, strict WCAG 2.1 AA) */
+[data-palette='neo'] {
+  color-scheme: light;
   --pico-background-color: #f5ecd2;
   --pico-card-background-color: #faf6ea;
   --pico-card-sectioning-background-color: #efe4c6;
@@ -78,208 +154,169 @@
   --rs-accent-soft: color-mix(in srgb, #e8723a 22%, transparent);
   --rs-border: #c8b49a;
   --rs-surface-muted: #efe4c6;
+
+  --rs-header-bg: #efe4c6;
+  --rs-header-border: 2px solid #5c4033;
+
+  --rs-status-draft-bg: color-mix(in srgb, #d4a84b 24%, transparent);
+  --rs-status-draft-border: #9a7118;
+  --rs-status-published-bg: color-mix(in srgb, #40b6ad 22%, transparent);
+  --rs-status-published-border: #1f6b64;
+  --rs-status-archived-bg: color-mix(in srgb, #8b8b8b 20%, transparent);
+  --rs-status-archived-border: #6b5e54;
+
+  --rs-badge-cover-bg: #1f5b6b;
+  --rs-badge-new-bg: #3f6a16;
+  --rs-badge-deleted-bg: #a62639;
+  --rs-danger-fg: #a62639;
+  --rs-danger-border: color-mix(in srgb, #a62639 45%, transparent);
 }
 
-[data-theme='neo'] .site-header {
-  background: #efe4c6;
-  border-bottom: 2px solid #5c4033;
+/* "Neo" Mid-Century Modern Palette — Dark (Warm Walnut & Turquoise, strict WCAG 2.1 AA) */
+[data-palette='neo'][data-scheme='dark'] {
+  color-scheme: dark;
+  --pico-background-color: #1b1512;
+  --pico-card-background-color: #251d18;
+  --pico-card-sectioning-background-color: #2f251e;
+  --pico-card-border-color: #544337;
+  --pico-color: #f5ecd2;
+  --pico-h1-color: #f8f0dc;
+  --pico-h2-color: #f8f0dc;
+  --pico-h3-color: #f8f0dc;
+  --pico-h4-color: #f8f0dc;
+  --pico-h5-color: #f8f0dc;
+  --pico-h6-color: #f8f0dc;
+  --pico-muted-color: #d6c3a8;
+  --pico-muted-border-color: #544337;
+
+  --pico-primary: #6fd3cb;
+  --pico-primary-hover: #96e4de;
+  --pico-primary-background: #1f6873;
+  --pico-primary-hover-background: #277c89;
+  --pico-primary-border: #6fd3cb;
+  --pico-primary-inverse: #ffffff;
+  --pico-primary-underline: color-mix(in srgb, #6fd3cb 55%, transparent);
+
+  --pico-form-element-background-color: #1f1814;
+  --pico-form-element-active-background-color: #1f1814;
+  --pico-form-element-border-color: #6b5647;
+  --pico-form-element-active-border-color: #6fd3cb;
+  --pico-form-element-color: #f5ecd2;
+  --pico-form-element-placeholder-color: #c2ae93;
+
+  --rs-accent: #f39562;
+  --rs-accent-soft: color-mix(in srgb, #f39562 22%, transparent);
+  --rs-border: #544337;
+  --rs-surface-muted: #2f251e;
+
+  --rs-header-bg: #251d18;
+  --rs-header-fg: #f5ecd2;
+  --rs-header-border: 2px solid #6b5647;
+  --rs-header-brand-fg: #f5d442;
+  --rs-header-link-fg: #f5ecd2;
+  --rs-header-link-hover: #6fd3cb;
+  --rs-header-btn-fg: #f5ecd2;
+  --rs-header-btn-border: #6fd3cb;
+  --rs-header-btn-hover-bg: #1f6873;
+  --rs-header-btn-hover-fg: #ffffff;
+
+  --rs-status-draft-bg: color-mix(in srgb, #d4a84b 24%, transparent);
+  --rs-status-draft-border: #f5d442;
+  --rs-status-published-bg: color-mix(in srgb, #40b6ad 24%, transparent);
+  --rs-status-published-border: #6fd3cb;
+  --rs-status-archived-bg: color-mix(in srgb, #94a3b8 22%, transparent);
+  --rs-status-archived-border: #94a3b8;
+
+  --rs-badge-cover-bg: #1f6873;
+  --rs-badge-new-bg: #3f6a16;
+  --rs-badge-deleted-bg: #b91c1c;
+  --rs-danger-fg: #fca5a5;
+  --rs-danger-border: color-mix(in srgb, #fca5a5 45%, transparent);
 }
 
-[data-theme='neo'] .status-draft {
-  border-color: #9a7118;
-  background: color-mix(in srgb, #d4a84b 24%, transparent);
-}
-
-[data-theme='neo'] .status-published {
-  border-color: #1f6b64;
-  background: color-mix(in srgb, #40b6ad 22%, transparent);
-}
-
-[data-theme='neo'] .status-archived {
-  border-color: #6b5e54;
-  background: color-mix(in srgb, #8b8b8b 20%, transparent);
-}
-
-[data-theme='neo'] .image-gallery-badge.is-cover {
-  background: #1f5b6b;
-}
-
-[data-theme='neo'] .image-gallery-badge.is-new {
-  background: #3f6a16;
-}
-
-[data-theme='neo'] .image-gallery-badge.is-deleted {
-  background: #a62639;
-}
-
-[data-theme='neo'] .image-gallery-icon-btn.is-danger {
-  color: #a62639;
-  border-color: color-mix(in srgb, #a62639 45%, transparent);
-}
-
-/* "Neo2" High-Energy Atomic Mid-Century Modern Color Scheme */
-[data-theme='neo2'] {
+/* "Neo2" High-Energy Atomic Mid-Century Palette (WCAG 2.1 AA tuned) */
+[data-palette='neo2'] {
   color-scheme: light;
-  --color-atomic-orange: #e8723a;
-  --color-turquoise: #40b6ad;
-  --color-mustard-yellow: #d4a84b;
-  --color-warm-walnut: #5c4033;
-  --color-cream: #f5ecd2;
-  --color-slate-grey: #8b8b8b;
-  --color-tan: #c8b49a;
-  --color-atomic-pink: #e8596e;
-  --color-lime-green: #8dc63f;
-  --color-canary-yellow: #f5d442;
-  --color-teal: #367588;
-
   --pico-background-color: #f5ecd2;
   --pico-card-background-color: #fffdf5;
   --pico-card-sectioning-background-color: #f2e4bd;
   --pico-card-border-color: #40b6ad;
   --pico-color: #3a261c;
-  --pico-h1-color: #5c4033;
-  --pico-h2-color: #367588;
-  --pico-h3-color: #5c4033;
-  --pico-h4-color: #5c4033;
-  --pico-h5-color: #5c4033;
-  --pico-h6-color: #5c4033;
-  --pico-muted-color: #6d584b;
+  --pico-h1-color: #4a3123;
+  --pico-h2-color: #1f5b6b;
+  --pico-h3-color: #4a3123;
+  --pico-h4-color: #4a3123;
+  --pico-h5-color: #4a3123;
+  --pico-h6-color: #4a3123;
+  --pico-muted-color: #5c4033;
   --pico-muted-border-color: #c8b49a;
 
-  --pico-primary: #367588;
-  --pico-primary-hover: #e8723a;
-  --pico-primary-background: #e8723a;
-  --pico-primary-hover-background: #d65a22;
-  --pico-primary-border: #e8723a;
+  /* WCAG 2.1 AA (>= 5.0:1) Deep Atomic Orange buttons + Deep Teal links */
+  --pico-primary: #1f5b6b;
+  --pico-primary-hover: #a63d0f;
+  --pico-primary-background: #b84210;
+  --pico-primary-hover-background: #96340b;
+  --pico-primary-border: #b84210;
   --pico-primary-inverse: #ffffff;
-  --pico-primary-underline: color-mix(in srgb, #40b6ad 65%, transparent);
+  --pico-primary-underline: color-mix(in srgb, #1f5b6b 55%, transparent);
 
   --pico-form-element-background-color: #fffef9;
   --pico-form-element-active-background-color: #fffef9;
-  --pico-form-element-border-color: #c8b49a;
-  --pico-form-element-active-border-color: #40b6ad;
+  --pico-form-element-border-color: #b89f80;
+  --pico-form-element-active-border-color: #1f5b6b;
   --pico-form-element-color: #3a261c;
-  --pico-form-element-placeholder-color: #8b8b8b;
+  --pico-form-element-placeholder-color: #6b5344;
 
-  --rs-accent: #e8723a;
+  --rs-accent: #b84210;
   --rs-accent-soft: #f5d442;
   --rs-border: #c8b49a;
   --rs-surface-muted: #f2e4bd;
-}
 
-[data-theme='neo2'] .site-header {
-  background: #5c4033;
-  color: #f5ecd2;
-  border-bottom: 4px solid #e8723a;
-}
+  --rs-header-bg: #4a3123;
+  --rs-header-fg: #f5ecd2;
+  --rs-header-border: 4px solid #e8723a;
+  --rs-header-brand-fg: #f5d442;
+  --rs-header-link-fg: #f5ecd2;
+  --rs-header-link-hover: #6fd3cb;
+  --rs-header-btn-fg: #f5ecd2;
+  --rs-header-btn-border: #40b6ad;
+  --rs-header-btn-hover-bg: #40b6ad;
+  --rs-header-btn-hover-fg: #1f332e;
 
-[data-theme='neo2'] .site-header .brand-link {
-  color: #f5d442;
-  letter-spacing: 0.02em;
-}
+  --rs-card-border-top: 4px solid #40b6ad;
 
-[data-theme='neo2'] .site-header a:not(.brand-link) {
-  color: #f5ecd2;
-}
+  --rs-chip-bg: color-mix(in srgb, #40b6ad 18%, #fffdf5);
+  --rs-chip-border: #1f6b64;
+  --rs-chip-fg: #3a261c;
+  --rs-chip-accent-bg: #f5d442;
+  --rs-chip-accent-border: #9a7118;
+  --rs-chip-accent-fg: #3a261c;
 
-[data-theme='neo2'] .site-header a:hover {
-  color: #40b6ad;
-}
+  --rs-scale-highlight-bg: #f5d442;
+  --rs-scale-highlight-fg: #3a261c;
 
-[data-theme='neo2'] .site-header button.outline {
-  color: #f5ecd2;
-  border-color: #40b6ad;
-}
+  --rs-status-draft-bg: color-mix(in srgb, #f5d442 40%, transparent);
+  --rs-status-draft-border: #9a7118;
+  --rs-status-draft-fg: #3a261c;
+  --rs-status-published-bg: color-mix(in srgb, #8dc63f 28%, transparent);
+  --rs-status-published-border: #3f6a16;
+  --rs-status-published-fg: #263d0e;
+  --rs-status-archived-bg: color-mix(in srgb, #8b8b8b 22%, transparent);
+  --rs-status-archived-border: #5c5c5c;
 
-[data-theme='neo2'] .site-header button.outline:hover {
-  background: #40b6ad;
-  color: #3a261c;
-}
+  --rs-toolbar-bg: #f2e4bd;
+  --rs-toolbar-border: #c8b49a;
+  --rs-toolbar-active-bg: #b84210;
+  --rs-toolbar-active-border: #b84210;
+  --rs-toolbar-active-fg: #ffffff;
 
-[data-theme='neo2'] .recipe-card,
-[data-theme='neo2'] .photo-card {
-  border: 1px solid #c8b49a;
-  border-top: 4px solid #40b6ad;
-}
+  --rs-badge-cover-bg: #1f5b6b;
+  --rs-badge-cover-fg: #ffffff;
+  --rs-badge-new-bg: #3f6a16;
+  --rs-badge-new-fg: #ffffff;
+  --rs-badge-deleted-bg: #a62639;
+  --rs-badge-deleted-fg: #ffffff;
 
-[data-theme='neo2'] .chip {
-  background: color-mix(in srgb, #40b6ad 18%, #fffdf5);
-  border-color: #40b6ad;
-  color: #3a261c;
+  --rs-danger-fg: #a62639;
+  --rs-danger-border: #a62639;
 }
-
-[data-theme='neo2'] .chip-accent {
-  background: #f5d442;
-  border-color: #d4a84b;
-  color: #3a261c;
-}
-
-[data-theme='neo2'] .scaled-measurement.is-scaled,
-[data-theme='neo2'] .tiptap-surface .ProseMirror em[data-scalable='true'] {
-  background: #f5d442;
-  color: #3a261c;
-}
-
-[data-theme='neo2'] .status-draft {
-  border-color: #d4a84b;
-  background: color-mix(in srgb, #f5d442 40%, transparent);
-  color: #3a261c;
-}
-
-[data-theme='neo2'] .status-published {
-  border-color: #8dc63f;
-  background: color-mix(in srgb, #8dc63f 28%, transparent);
-  color: #2f4a12;
-}
-
-[data-theme='neo2'] .status-archived {
-  border-color: #8b8b8b;
-  background: color-mix(in srgb, #8b8b8b 22%, transparent);
-}
-
-[data-theme='neo2'] .tiptap-toolbar {
-  background: #f2e4bd;
-  border-bottom-color: #d4a84b;
-}
-
-[data-theme='neo2'] .tiptap-toolbar button.tiptap-btn[aria-pressed='true'] {
-  background: #e8723a;
-  border-color: #e8723a;
-  color: #ffffff;
-}
-
-[data-theme='neo2'] .image-gallery-badge.is-cover {
-  background: #40b6ad;
-  color: #1f332e;
-}
-
-[data-theme='neo2'] .image-gallery-badge.is-new {
-  background: #8dc63f;
-  color: #1f3310;
-}
-
-[data-theme='neo2'] .image-gallery-badge.is-deleted {
-  background: #e8596e;
-  color: #ffffff;
-}
-
-[data-theme='neo2'] .image-gallery-icon-btn.is-danger {
-  color: #e8596e;
-  border-color: #e8596e;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --rs-accent: #fb923c;
-    --rs-accent-soft: color-mix(in srgb, var(--rs-accent) 18%, transparent);
-    --rs-border: color-mix(in srgb, currentColor 22%, transparent);
-    --rs-surface-muted: color-mix(in srgb, currentColor 7%, transparent);
-    --pico-primary: #7cc8f8;
-    --pico-primary-hover: #a5dbff;
-    --pico-primary-background: #145c8a;
-    --pico-primary-hover-background: #1b6ca0;
-    --pico-primary-border: #145c8a;
-    --pico-primary-underline: color-mix(in srgb, var(--pico-primary) 50%, transparent);
-  }
-}
-
