@@ -1,0 +1,53 @@
+//- Reusable numeric stepper component (`− [ value ] +`) with native browser spin buttons hidden.
+//- Works for integers (default `step: 1`) or decimals (`step: 0.25`) and dispatches native `change` events.
+//- Usage:
+//-   include /templates/components/numberStepper
+//-   +numberStepper({
+//-     id: 'target-portions-input',
+//-     label: 'Portions',
+//-     value: 12,
+//-     min: 1,
+//-     max: 500,
+//-     step: 1,
+//-   })
+
+mixin numberStepper(opts)
+  - const stepVal = opts.step !== undefined ? opts.step : 1
+  - const minVal = opts.min !== undefined ? opts.min : 0
+  - const maxVal = opts.max !== undefined ? opts.max : 9999
+  - const labelText = opts.label || ''
+  - const ariaName = opts.ariaLabel || labelText || 'Value'
+  .number-stepper-field
+    if labelText
+      label.number-stepper-label(for=opts.id)= labelText
+    .number-stepper(
+      data-number-stepper="true",
+      data-step=stepVal,
+      data-min=minVal,
+      data-max=maxVal
+    )
+      button.number-stepper-btn(
+        type="button",
+        data-stepper-action="down",
+        aria-label=(opts.decreaseLabel || `Decrease ${ariaName}`)
+      ) −
+      input.number-stepper-input(
+        type="number",
+        id=opts.id,
+        name=opts.name,
+        value=opts.value,
+        step=stepVal,
+        min=minVal,
+        max=maxVal,
+        inputmode=(Number.isInteger(Number(stepVal)) ? 'numeric' : 'decimal'),
+        aria-label=ariaName
+      )&attributes(opts.attrs || {})
+      if opts.suffixSvg
+        span.number-stepper-suffix.is-icon(aria-hidden="true")!= opts.suffixSvg
+      else if opts.suffix
+        span.number-stepper-suffix(aria-hidden="true")= opts.suffix
+      button.number-stepper-btn(
+        type="button",
+        data-stepper-action="up",
+        aria-label=(opts.increaseLabel || `Increase ${ariaName}`)
+      ) +

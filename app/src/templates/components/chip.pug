@@ -1,0 +1,35 @@
+//- Reusable semantic Chip / Tag pill component.
+//- Supports static labels, links (`href`), accent variants, and right-aligned removable (`×`) chips.
+//- Usage:
+//-   include /templates/components/chip
+//-   +chip('dessert', { href: url('/recipes?category=dessert'), variant: 'accent' })
+//-   +chip('#vegetarian', { href: url('/recipes/tag/vegetarian') })
+//-   +chip('#comfort', { removable: true, removeLabel: 'Remove tag comfort', value: 'comfort' })
+
+mixin chip(label, opts)
+  - const o = opts || {}
+  - const classes = ['chip']
+  - if (o.variant === 'accent') classes.push('chip-accent')
+  - if (o.removable) classes.push('is-removable')
+  - if (o.className) classes.push(o.className)
+  if o.href && !o.removable
+    a(
+      class=classes.join(' '),
+      href=o.href,
+      title=o.title,
+      aria-label=o.ariaLabel
+    )= label
+  else
+    span(
+      class=classes.join(' '),
+      title=o.title,
+      aria-label=o.ariaLabel
+    )
+      span.chip-label= label
+      if o.removable
+        button.chip-remove(
+          type="button",
+          aria-label=(o.removeLabel || `Remove ${label}`),
+          data-action=(o.removeAction || 'remove-chip'),
+          data-chip-value=o.value
+        ) ×

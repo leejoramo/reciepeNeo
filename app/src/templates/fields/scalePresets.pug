@@ -1,0 +1,44 @@
+extends wrap_field
+
+block widget
+  - const cfg = widgetConfig || {}
+  - const quickOptions = Array.isArray(cfg.quickOptions) ? cfg.quickOptions : [0.5, 1, 1.5, 2, 3, 4, 8]
+  .scale-presets-editor(
+    data-scale-presets-editor="true",
+    data-readonly=(readonly ? 'true' : 'false')
+  )
+    input.scale-presets-hidden(
+      type="hidden",
+      id=id,
+      name=name,
+      value=(value !== undefined && value !== null ? String(value) : '')
+    )
+
+    .scale-presets-chips(
+      role="group",
+      aria-label=`${label} list`,
+      aria-live="polite"
+    )
+
+    if !readonly
+      .scale-presets-controls
+        .scale-presets-quick(role="group", aria-label="Quick add scale presets")
+          each mult in quickOptions
+            button.scale-quick-btn(
+              type="button",
+              data-quick-scale=mult,
+              title=`Add ${mult}× preset`
+            )= `+ ${mult}×`
+
+        .scale-presets-custom
+          label.sr-only(for=`${id}_custom`) Custom scale multiplier
+          input.scale-custom-input(
+            id=`${id}_custom`,
+            type="number",
+            step="0.25",
+            min="0.25",
+            max="50",
+            placeholder="Custom ×",
+            aria-describedby=describedBy
+          )
+          button.scale-add-btn(type="button", data-action="add-custom-scale") Add

@@ -82,7 +82,8 @@
               "markdown",
               "tiptap",
               "image-dropzone",
-              "image-gallery"
+              "image-gallery",
+              "scale-presets"
             ]
           },
           "storage": {

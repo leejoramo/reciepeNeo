@@ -38,6 +38,7 @@ const fieldDefinitionSchema = z.object({
     'tiptap',
     'image-dropzone',
     'image-gallery',
+    'scale-presets',
   ]),
   storage: z.enum(['title', 'category', 'frontmatter', 'section', 'attachment', 'column']),
   frontmatterKey: z.string().optional(),

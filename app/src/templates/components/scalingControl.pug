@@ -1,0 +1,101 @@
+//- Reusable Collapsible Compact Segmented Kitchen Bar for recipe/content scaling.
+//- Collapsed by default showing Scale & Yield summary; expands smoothly with CSS Grid animation.
+include /templates/components/numberStepper
+
+mixin scalingControl(opts)
+  - const presets = (opts.scaleButtons && opts.scaleButtons.length > 0) ? opts.scaleButtons : [0.5, 1, 1.5, 2, 3]
+  - const hasCustomDefaults = Boolean(opts.defaultScales && opts.defaultScales.length > 0)
+  - const defaultScale = hasCustomDefaults ? opts.defaultScales[0] : 1
+  - const currentScale = Number(opts.scale) || 1
+  - const basePortions = Number(opts.basePortions) || 1
+  - const currentPortions = Number(opts.currentPortions) || currentScale
+  - const unitLabel = opts.portionsUnit || 'portions'
+  - const yieldSummary = opts.servingsDisplay || `${currentPortions} ${unitLabel}`
+  - const isModified = Math.abs(currentScale - defaultScale) > 0.001
+  - const pieIconSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>'
+  - const chevronSvg = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+
+  section.scaling-widget.no-print(
+    data-scaling-widget="true",
+    data-base-portions=basePortions,
+    data-current-scale=currentScale,
+    data-default-scale=defaultScale,
+    aria-label="Recipe scaling controls"
+  )
+    button.scaling-toggle-btn(
+      type="button",
+      data-scaling-toggle="true",
+      aria-expanded="false",
+      aria-controls="scaling-widget-panel"
+    )
+      span.scaling-summary
+        span.scaling-summary-item
+          strong Scale:
+          |  #{currentScale}×
+        if !isModified
+          span.scaling-state-pill(title=`Set to default scale (${defaultScale}×)`) Default
+        span.scaling-summary-sep(aria-hidden="true") ·
+        span.scaling-summary-item
+          strong Yields:
+          |  #{yieldSummary}
+      span.scaling-toggle-hint
+        span.scaling-toggle-text Adjust
+        span.scaling-chevron(aria-hidden="true")!= chevronSvg
+
+    #scaling-widget-panel.scaling-body
+      .scaling-body-inner(inert)
+        .scaling-panel-content
+          .scaling-segment-group(role="group", aria-label=(hasCustomDefaults ? 'Default scale presets' : 'Scale presets'))
+            each mult in presets
+              - const isActive = Math.abs(currentScale - mult) < 0.001
+              - const isDefault = hasCustomDefaults && Math.abs(defaultScale - mult) < 0.001
+              a.scaling-seg-btn(
+                href=`${opts.baseUrl}?scale=${mult}`,
+                class=(isActive ? 'is-active' : ''),
+                aria-current=(isActive ? 'true' : undefined),
+                title=(isDefault ? `${mult}× (default scale)` : `Scale to ${mult}×`)
+              )
+                span= `${mult}×`
+                if isDefault
+                  span.scaling-default-dot(aria-hidden="true")
+
+          form.scaling-inputs-group(action=opts.baseUrl, method="GET")
+            +numberStepper({
+              id: 'custom-scale-input',
+              name: 'scale',
+              label: 'Scale',
+              value: currentScale,
+              min: 0.25,
+              max: 50,
+              step: 0.25,
+              suffix: '×',
+              ariaLabel: 'Custom scale multiplier',
+              decreaseLabel: 'Decrease scale',
+              increaseLabel: 'Increase scale',
+              attrs: {
+                'data-current-scale': currentScale,
+                'data-base-portions': basePortions,
+              },
+            })
+
+            +numberStepper({
+              id: 'target-portions-input',
+              label: unitLabel,
+              value: currentPortions,
+              min: 1,
+              max: 500,
+              step: 1,
+              suffixSvg: pieIconSvg,
+              ariaLabel: `Target ${unitLabel}`,
+              decreaseLabel: `Decrease ${unitLabel}`,
+              increaseLabel: `Increase ${unitLabel}`,
+              attrs: {
+                'data-base-portions': basePortions,
+              },
+            })
+
+            if isModified
+              a.scaling-reset-link(
+                href=`${opts.baseUrl}?scale=${defaultScale}`,
+                title=`Reset to ${defaultScale}×`
+              ) Reset

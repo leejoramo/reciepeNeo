@@ -33,13 +33,13 @@ block content
       .grid
         div!= fields['title']
         div!= fields['servings']
-        div!= fields['defaultScales']
 
+      div!= fields['defaultScales']
       div!= fields['category']
       div!= fields['tags']
-      div!= fields['description']
       div!= fields['ingredients']
       div!= fields['instructions']
+      div!= fields['description']
       div!= fields['images']
 
       +workflowActions(workflow.allowedActions, mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'))
@@ -52,7 +52,6 @@ block content
   section#panel-preview(role="tabpanel", aria-labelledby="tab-preview", hidden)
     article
       h2#preview-title Preview
-      #preview-description
       .recipe-layout
         div
           h3 Ingredients
@@ -60,9 +59,11 @@ block content
         div
           h3 Instructions
           #preview-instructions
+      #preview-description
 
 block scripts
   script(type="module", src=url(`/static/js/tiptap-editor.js?v=${assetVersion}`), nonce=nonce)
   script(type="module", src=url(`/static/js/image-gallery-editor.js?v=${assetVersion}`), nonce=nonce)
+  script(type="module", src=url(`/static/js/scale-presets-editor.js?v=${assetVersion}`), nonce=nonce)
   script(type="module", src=url(`/static/js/client-validation.js?v=${assetVersion}`), nonce=nonce)
   script(type="module", src=url(`/static/js/recipe-editor.js?v=${assetVersion}`), nonce=nonce)

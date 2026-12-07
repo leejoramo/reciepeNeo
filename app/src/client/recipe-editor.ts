@@ -42,8 +42,12 @@ function initRecipeEditor(): void {
     chipList.innerHTML = ''
     tags.forEach((tag, idx) => {
       const span = document.createElement('span')
-      span.className = 'chip'
-      span.textContent = `#${tag}`
+      span.className = 'chip is-removable'
+
+      const labelSpan = document.createElement('span')
+      labelSpan.className = 'chip-label'
+      labelSpan.textContent = `#${tag}`
+      span.appendChild(labelSpan)
 
       const removeBtn = document.createElement('button')
       removeBtn.type = 'button'

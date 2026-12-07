@@ -30,6 +30,7 @@ const WIDGET_TEMPLATE_MAP: Record<WidgetType, string> = {
   'tiptap': 'tiptapEditor.pug',
   'image-dropzone': 'imageGallery.pug',
   'image-gallery': 'imageGallery.pug',
+  'scale-presets': 'scalePresets.pug',
 }
 
 /**

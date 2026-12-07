@@ -53,11 +53,13 @@
     "defaultScales": {
       "label": "Default Scales",
       "type": "string",
-      "widget": "text",
+      "widget": "scale-presets",
       "storage": "frontmatter",
       "frontmatterKey": "scale",
-      "placeholder": "e.g. 8.0, 2.0, 1.0",
-      "helpText": "Comma-separated scale multipliers (first value becomes the default).",
+      "helpText": "Optional custom scale multipliers. The first preset becomes the recipe's opening scale.",
+      "widgetConfig": {
+        "quickOptions": [0.5, 1, 1.5, 2, 3, 4, 8]
+      },
       "readonlyIf": {
         "Archived": ["*"]
       }

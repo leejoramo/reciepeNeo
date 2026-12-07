@@ -38,14 +38,25 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     // Automated WCAG 2.1 AA check on Home (Neo2 default)
     expect(await getAxeViolations(page)).toEqual([])
 
-    // Navigate to Creme Brulee and test scaling
+    // Navigate to Creme Brulee and test collapsible scaling bar
     await page.goto('/recipes/dessert/creme-brulee')
     await expect(page.getByRole('heading', { name: 'Creme Brulee' })).toBeVisible()
     await expect(page.locator('#recipe-ingredients')).toContainText('600g')
 
-    await page.getByRole('button', { name: '2×' }).click()
+    // Starts collapsed showing Scale & Yields summary
+    const scalingToggle = page.locator('[data-scaling-toggle="true"]')
+    await expect(scalingToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(scalingToggle).toContainText('Scale: 1×')
+    await expect(scalingToggle).toContainText('Yields: 6 portions')
+
+    // Expand scaling panel and test preset, portions sync, steppers, and Reset
+    await scalingToggle.click()
+    await expect(scalingToggle).toHaveAttribute('aria-expanded', 'true')
+
+    await page.getByRole('link', { name: '2×' }).click()
     await expect(page).toHaveURL(/scale=2/)
     await expect(page.locator('#recipe-ingredients')).toContainText('1200g')
+    await expect(page.getByRole('link', { name: 'Reset' })).toBeVisible()
 
     // Bidirectional Portions -> Scale sync (6 base portions -> 18 portions = 3x)
     const portionsInput = page.locator('#target-portions-input')
@@ -54,6 +65,16 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await portionsInput.press('Tab')
     await expect(page).toHaveURL(/scale=3/)
     await expect(page.locator('#recipe-ingredients')).toContainText('1800g')
+
+    // Reusable numberStepper (+) works on both Scale (+0.25) and Portions (+1)
+    await page.getByRole('button', { name: 'Increase scale' }).click()
+    await expect(page).toHaveURL(/scale=3\.25/)
+    await page.getByRole('button', { name: 'Decrease scale' }).click()
+    await expect(page).toHaveURL(/scale=3/)
+    await page.getByRole('button', { name: /Increase portions/i }).click()
+    await expect(page).toHaveURL(/scale=3\.17/)
+    await page.getByRole('link', { name: 'Reset' }).click()
+    await expect(page).toHaveURL(/scale=1/)
 
     // Automated WCAG 2.1 AA check on Recipe View
     expect(await getAxeViolations(page)).toEqual([])
@@ -234,7 +255,8 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
     // Verify *4* and *1 cup* serialized with asterisks so 2x scaling produces 8 ripe tomatoes and 2 cup broth,
     // while _gently_ stays italicized and unscaled!
-    await page.getByRole('button', { name: '2×' }).click()
+    await page.locator('[data-scaling-toggle="true"]').click()
+    await page.getByRole('link', { name: '2×' }).click()
     await expect(page.locator('#recipe-ingredients')).toContainText('8 ripe tomatoes')
     await expect(page.locator('#recipe-instructions')).toContainText('2 cup')
     await expect(page.locator('#recipe-instructions em', { hasText: 'gently' })).toBeVisible()

@@ -27,6 +27,7 @@ export type WidgetType =
   | 'tiptap'
   | 'image-dropzone'
   | 'image-gallery'
+  | 'scale-presets'
 
 /**
  * State/role conditional map, e.g. `{ "Published": ["*"], "Draft": ["Publisher", "Super User"] }`.
