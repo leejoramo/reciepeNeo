@@ -3,6 +3,7 @@ include /templates/components/contentHeader
 include /templates/components/imageGallery
 include /templates/components/scalingControl
 include /templates/components/commentsSection
+include /templates/components/icon
 
 block content
   article
@@ -25,7 +26,6 @@ block content
           label: stored.category,
           href: url(`/recipes?category=${encodeURIComponent(stored.category)}`),
         },
-        metaChips: recipe.prepTime ? [{ label: `Prep: ${recipe.prepTime}` }] : [],
         tags: recipe.tags.map((t) => ({ label: `#${t}`, href: url(`/recipes/tag/${encodeURIComponent(t)}`) })),
         status: recipe.status,
       })
@@ -47,7 +47,17 @@ block content
         #recipe-ingredients!= ingredientsHtml
 
       section(aria-labelledby="instructions-heading")
-        h2#instructions-heading Instructions
+        .recipe-section-header
+          h2#instructions-heading Instructions
+          if prepTimeClock
+            span.recipe-prep-time(
+              role="img",
+              aria-label=`Prep time ${prepTimeClock} (${recipe.prepTime})`,
+              title=`Prep time: ${recipe.prepTime}`
+            )
+              | Prep
+              span.recipe-prep-time-value(aria-hidden="true")= prepTimeClock
+              +icon('clock', 18)
         #recipe-instructions!= instructionsHtml
 
     if descriptionHtml

@@ -245,21 +245,15 @@ export function parseRecipeStatus(rawStatus: unknown): string {
 
 /**
  * Parses flexible prep-time shorthand (`45m`, `1h 30m`, `01H 05M`, `90m`, `1.5h`, `1:30`)
- * and normalizes it to canonical `H`/`M` format omitting zero components
- * (e.g. `45M`, `1H`, `1H 30M`, `2H 05M`).
- *
- * Returns `''` for empty input, or `null` if a non-empty string cannot be parsed.
- *
- * @param raw - Raw prep time string from user input or frontmatter
- * @returns Normalized prep time string, `''` if blank, or `null` if invalid
+ * into total positive minutes. Returns `0` for empty input, or `null` if invalid.
  */
-export function normalizePrepTime(raw: unknown): string | null {
+function parsePrepTimeMinutes(raw: unknown): number | null {
   if (raw === undefined || raw === null) {
-    return ''
+    return 0
   }
   const trimmed = String(raw).trim()
   if (!trimmed) {
-    return ''
+    return 0
   }
 
   let totalMinutes = -1
@@ -297,6 +291,27 @@ export function normalizePrepTime(raw: unknown): string | null {
   if (!Number.isFinite(totalMinutes) || totalMinutes <= 0 || totalMinutes > 999 * 60) {
     return null
   }
+  return totalMinutes
+}
+
+/**
+ * Parses flexible prep-time shorthand (`45m`, `1h 30m`, `01H 05M`, `90m`, `1.5h`, `1:30`)
+ * and normalizes it to canonical `H`/`M` format omitting zero components
+ * (e.g. `45M`, `1H`, `1H 30M`, `2H 05M`).
+ *
+ * Returns `''` for empty input, or `null` if a non-empty string cannot be parsed.
+ *
+ * @param raw - Raw prep time string from user input or frontmatter
+ * @returns Normalized prep time string, `''` if blank, or `null` if invalid
+ */
+export function normalizePrepTime(raw: unknown): string | null {
+  const totalMinutes = parsePrepTimeMinutes(raw)
+  if (totalMinutes === null) {
+    return null
+  }
+  if (totalMinutes === 0) {
+    return ''
+  }
 
   const hours = Math.floor(totalMinutes / 60)
   const mins = totalMinutes % 60
@@ -308,6 +323,23 @@ export function normalizePrepTime(raw: unknown): string | null {
     return `${hours}H`
   }
   return `${mins}M`
+}
+
+/**
+ * Formats a prep-time string as zero-padded `HH:MM` clock notation (`01:15`, `00:45`, `02:00`)
+ * for compact display beside the Instructions heading.
+ *
+ * @param raw - Prep time string (e.g. `1H 15M`, `45M`)
+ * @returns `HH:MM` string, or `''` if empty/unparseable
+ */
+export function formatPrepTimeClock(raw: unknown): string {
+  const totalMinutes = parsePrepTimeMinutes(raw)
+  if (totalMinutes === null || totalMinutes <= 0) {
+    return ''
+  }
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
 }
 
 /**

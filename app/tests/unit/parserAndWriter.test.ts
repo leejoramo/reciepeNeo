@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  formatPrepTimeClock,
   normalizePrepTime,
   parseRecipeMarkdown,
   validateRecipeMarkdown,
@@ -93,5 +94,9 @@ describe('RecipeMD Parser & Writer', () => {
     expect(normalizePrepTime('1:15')).toBe('1H 15M')
     expect(normalizePrepTime('0m')).toBeNull()
     expect(normalizePrepTime('soon')).toBeNull()
+    expect(formatPrepTimeClock('1H 15M')).toBe('01:15')
+    expect(formatPrepTimeClock('45M')).toBe('00:45')
+    expect(formatPrepTimeClock('2H')).toBe('02:00')
+    expect(formatPrepTimeClock('')).toBe('')
   })
 })

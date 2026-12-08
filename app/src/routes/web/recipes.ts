@@ -10,6 +10,7 @@ import { listContentImages } from '@/content/imageService'
 import { type AuthUser, requirePermission } from '@/guards/auth'
 import { listRenderedComments, resolveParentContent } from '@/modules/comments/commentsService'
 import { isTargetMuted } from '@/modules/notifications/notificationService'
+import { formatPrepTimeClock } from '@/modules/recipes/parser'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
 import {
   getCategoryMetadata,
@@ -216,6 +217,7 @@ export const webRecipeRoutes = new Elysia()
         currentPortions,
         portionsUnit,
         servingsDisplay: formatYieldsText(scaledYields),
+        prepTimeClock: formatPrepTimeClock(stored.recipe.prepTime),
         descriptionHtml: renderScaledMarkdown(stored.recipe.description, scale),
         ingredientsHtml: renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale),
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),

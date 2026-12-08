@@ -227,7 +227,8 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await page.getByRole('button', { name: 'Publish' }).click()
     await expect(page).toHaveURL(/\/recipes\/soups\/e2e-tomato-soup/)
     await expect(page.locator('[data-workflow-state="Published"]')).toBeVisible()
-    await expect(page.locator('.recipe-tags-row')).toContainText('Prep: 1H 15M')
+    await expect(page.locator('.recipe-section-header .recipe-prep-time')).toContainText('01:15')
+    await expect(page.locator('.recipe-section-header .recipe-prep-time svg')).toBeVisible()
 
     // Verify photo cards render in new order with captions, pass axe-core, and open lightbox
     const viewCards = page.locator('.photo-card')
