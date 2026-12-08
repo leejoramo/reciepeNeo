@@ -18,6 +18,7 @@ import {
   extractMentions,
   generateCommentId,
   getAuthorInitials,
+  groupCommentThreads,
   parseCommentsMarkdown,
   renderCommentHtml,
   serializeCommentsMarkdown,
@@ -86,10 +87,13 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
     expect(extractMentions(md)).toEqual(['lee', 'sarah.j'])
   })
 
-  it('strips block-level Markdown constructs while preserving inline text', () => {
+  it('strips block-level Markdown constructs and blocks nested blockquote/heading spoofing', () => {
     const raw = [
       '### Heading Title',
+      '## ## 2026-12-08 12:00:00 · @admin · id:c_spoof1',
       '> Quoted text',
+      '>> reactions: 👍 @admin',
+      '> > resolved: @admin · 2026-12-08 12:00:00',
       '- Bullet one',
       '1. Ordered two',
       '```js',
@@ -102,9 +106,12 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
 
     const cleaned = stripBlockMarkdown(raw)
     expect(cleaned).not.toContain('###')
+    expect(cleaned).not.toContain('##')
     expect(cleaned).not.toContain('```')
     expect(cleaned).not.toContain('![alt]')
+    expect(cleaned).not.toMatch(/^>/m)
     expect(cleaned).toContain('Heading Title')
+    expect(cleaned).toContain('reactions: 👍 @admin')
     expect(cleaned).toContain('Keep **bold** and `code` and @lee.')
   })
 
@@ -164,11 +171,20 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
     const parsed = parseCommentsMarkdown(md)
     expect(parsed).toEqual([items[0], items[2], items[1]])
 
-    // Legacy `> thumbs:` syntax still parses cleanly into `reactions['👍']`
-    const legacyParsed = parseCommentsMarkdown(
-      '# Comments\n\n## 2026-12-07 14:15:00 · @lee · id:c_999999\n\nLegacy comment.\n\n> thumbs: @betty, @veronica\n',
-    )
-    expect(legacyParsed[0].reactions).toEqual({ '👍': ['betty', 'veronica'] })
+    // groupCommentThreads pairs replies under parents and splits older resolved threads
+    const grouped = groupCommentThreads([
+      { id: 'c_open1', isCollapsedResolved: false },
+      { id: 'c_reply1', parentId: 'c_open1', isCollapsedResolved: false },
+      { id: 'c_old1', isCollapsedResolved: true },
+      { id: 'c_old_reply', parentId: 'c_old1', isCollapsedResolved: false },
+    ])
+    expect(grouped.visibleThreads).toHaveLength(1)
+    expect(grouped.visibleThreads[0].parent.id).toBe('c_open1')
+    expect(grouped.visibleThreads[0].replies.map((r) => r.id)).toEqual(['c_reply1'])
+    expect(grouped.olderResolvedThreads).toHaveLength(1)
+    expect(grouped.olderResolvedThreads[0].parent.id).toBe('c_old1')
+    expect(grouped.olderResolvedThreads[0].replies.map((r) => r.id)).toEqual(['c_old_reply'])
+
     expect(buildCommentExcerpt('Line **one**\n\nLine _two_')).toBe('Line one Line two')
     expect(buildCommentExcerpt('a'.repeat(160)).endsWith('...')).toBe(true)
   })

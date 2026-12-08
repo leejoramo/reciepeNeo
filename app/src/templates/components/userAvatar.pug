@@ -1,0 +1,20 @@
+//- Reusable circular user avatar component (`+userAvatar`).
+//- Renders an uploaded 160x160 JPEG photo when `avatarUrl` is present, or a semantic
+//- WCAG 2.1 AA circular initials fallback otherwise.
+//-
+//- Options:
+//-   avatarUrl - Optional authenticated `/avatars/:id?v=N` URL
+//-   initials  - 1-2 character uppercase initials fallback
+//-   size      - 'sm' (28px, default) | 'lg' (72px profile preview)
+//-   alt       - Accessible alt text (defaults to '' for decorative avatars beside a visible name)
+
+mixin userAvatar(opts)
+  - const o = opts || {}
+  - const isLarge = o.size === 'lg'
+  - const px = isLarge ? 72 : 28
+  - const imgCls = isLarge ? 'profile-avatar-preview' : 'comment-avatar-img'
+  - const fallbackCls = isLarge ? 'profile-avatar-fallback' : 'comment-avatar'
+  if o.avatarUrl
+    img(class=imgCls, src=o.avatarUrl, alt=(o.alt || ''), width=px, height=px)
+  else
+    span(class=fallbackCls, aria-hidden="true")= o.initials || '?'

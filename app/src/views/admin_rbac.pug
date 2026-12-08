@@ -1,4 +1,5 @@
 extends /templates/layout
+include /templates/components/userAvatar
 
 block content
   h1 Users, Groups, Scoped Roles & API Tokens
@@ -63,10 +64,7 @@ block content
             tr
               td
                 .admin-user-cell
-                  if u.avatarUrl
-                    img.comment-avatar-img(src=u.avatarUrl, alt="", width="28", height="28")
-                  else
-                    span.comment-avatar(aria-hidden="true")= u.initials || u.username.slice(0, 2).toUpperCase()
+                  +userAvatar({ avatarUrl: u.avatarUrl, initials: u.initials || u.username.slice(0, 2).toUpperCase() })
                   div
                     strong= u.display_name || u.username
                     div

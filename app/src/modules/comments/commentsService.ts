@@ -41,9 +41,27 @@ import {
 import {
   ALLOWED_REACTION_EMOJIS,
   type CommentEntry,
+  MAX_COMMENT_LENGTH,
   type ReactionEmoji,
   type RenderedComment,
 } from './types'
+
+/** Typed error carrying an explicit HTTP status code for comment mutations. */
+export class CommentServiceError extends Error {
+  readonly statusCode: number
+
+  /**
+   * Creates a typed CommentServiceError.
+   *
+   * @param statusCode - HTTP status code (e.g. 400, 403, 404, 409)
+   * @param message - Safe user-facing error message
+   */
+  constructor(statusCode: number, message: string) {
+    super(message)
+    this.name = 'CommentServiceError'
+    this.statusCode = statusCode
+  }
+}
 
 /** Minimal active-user entry exposed for `@mention` autocomplete (never exposes emails). */
 export interface MentionableUser {
@@ -63,6 +81,43 @@ export interface ParentContentInfo {
   viewUrl: string
 }
 
+/** Pluggable resolver function mapping a `contentId` to `ParentContentInfo`. */
+export type CommentableContentResolver = (contentId: string) => ParentContentInfo | null
+
+const contentResolvers = new Map<string, CommentableContentResolver>()
+
+/**
+ * Registers a content-type resolver so any future CMS module (Blog, Tasks, Calendar)
+ * can opt into comments without modifying `commentsService.ts`.
+ *
+ * @param contentType - Module identifier (e.g. `'recipes'`, `'blog'`)
+ * @param resolver - Function resolving `contentId` to `ParentContentInfo | null`
+ */
+export function registerCommentableResolver(
+  contentType: string,
+  resolver: CommentableContentResolver,
+): void {
+  contentResolvers.set(contentType.trim().toLowerCase(), resolver)
+}
+
+registerCommentableResolver('recipes', (contentId) => {
+  const stored = getStoredRecipe(contentId)
+  if (!stored) {
+    return null
+  }
+  const status = stored.recipe.status || 'Draft'
+  return {
+    contentType: 'recipes',
+    contentId: stored.id,
+    title: stored.recipe.title,
+    scopePath: scopeFor('recipes', stored.category, stored.slug),
+    status,
+    author: stored.recipe.author || '',
+    isArchived: status.trim().toLowerCase() === 'archived',
+    viewUrl: buildAppUrl(`/recipes/${stored.id}`),
+  }
+})
+
 /**
  * Lists active users for `@mention` autocomplete (usernames & display names only).
  *
@@ -81,9 +136,6 @@ export function listMentionableUsers(db: Database = getDatabase()): MentionableU
   }))
 }
 
-/**
- * Resolves lowercase usernames to active SQLite user IDs (for `@mention` ack receipts).
- */
 function resolveMentionedUserIds(usernames: string[], db: Database = getDatabase()): number[] {
   if (usernames.length === 0) {
     return []
@@ -103,9 +155,9 @@ function resolveMentionedUserIds(usernames: string[], db: Database = getDatabase
 }
 
 /**
- * Loads parent content metadata for a `(contentType, contentId)` pair.
+ * Loads parent content metadata for a `(contentType, contentId)` pair via registered resolvers.
  *
- * @param contentType - Module ID (currently `'recipes'`)
+ * @param contentType - Module ID (e.g. `'recipes'`)
  * @param contentId - Item ID (`<category>/<slug>`)
  * @returns ParentContentInfo or null if not found
  */
@@ -113,24 +165,8 @@ export function resolveParentContent(
   contentType: string,
   contentId: string,
 ): ParentContentInfo | null {
-  if (contentType === 'recipes') {
-    const stored = getStoredRecipe(contentId)
-    if (!stored) {
-      return null
-    }
-    const status = stored.recipe.status || 'Draft'
-    return {
-      contentType: 'recipes',
-      contentId: stored.id,
-      title: stored.recipe.title,
-      scopePath: scopeFor('recipes', stored.category, stored.slug),
-      status,
-      author: stored.recipe.author || '',
-      isArchived: status.trim().toLowerCase() === 'archived',
-      viewUrl: buildAppUrl(`/recipes/${stored.id}`),
-    }
-  }
-  return null
+  const resolver = contentResolvers.get(contentType.trim().toLowerCase())
+  return resolver ? resolver(contentId) : null
 }
 
 function isModeratorOnScope(user: AuthUser | null | undefined, scopePath: string): boolean {
@@ -143,9 +179,6 @@ function isModeratorOnScope(user: AuthUser | null | undefined, scopePath: string
   return roles.has('publisher') || roles.has('super user')
 }
 
-/**
- * Loads a username -> `{ displayName, avatarUrl }` lookup map from SQLite for rendering comments.
- */
 function loadUserProfileMap(
   db: Database,
 ): Map<string, { displayName: string; avatarUrl: string | null }> {
@@ -183,6 +216,66 @@ function findUserReaction(
   return null
 }
 
+function validateCommentBody(rawBodyMarkdown: string): string {
+  if (rawBodyMarkdown.length > MAX_COMMENT_LENGTH) {
+    throw new CommentServiceError(
+      400,
+      `Comment is too long (maximum ${MAX_COMMENT_LENGTH} characters).`,
+    )
+  }
+  const cleaned = stripBlockMarkdown(rawBodyMarkdown)
+  if (!cleaned) {
+    throw new CommentServiceError(400, 'Comment cannot be empty.')
+  }
+  if (cleaned.length > MAX_COMMENT_LENGTH) {
+    throw new CommentServiceError(
+      400,
+      `Comment is too long (maximum ${MAX_COMMENT_LENGTH} characters).`,
+    )
+  }
+  return cleaned
+}
+
+function toRenderedComment(
+  entry: CommentEntry,
+  opts: {
+    parent: ParentContentInfo
+    viewerUsername: string
+    canModerate: boolean
+    authorDisplayName: string
+    authorAvatarUrl: string | null
+    ackInfo?: { needsAck: boolean; eventId?: number; acknowledgedBy: string[] }
+  },
+): RenderedComment {
+  const isAuthor =
+    Boolean(opts.viewerUsername) && entry.author.toLowerCase() === opts.viewerUsername
+  const contentAuthor = (opts.parent.author || '').trim().toLowerCase()
+  const reactions = normalizeReactionsMap(entry.reactions)
+  const isResolved = Boolean(entry.resolvedBy && entry.resolvedAt)
+
+  return {
+    ...entry,
+    authorDisplayName: opts.authorDisplayName,
+    authorInitials: getAuthorInitials(opts.authorDisplayName, entry.author),
+    authorAvatarUrl: opts.authorAvatarUrl,
+    isContentAuthor: Boolean(contentAuthor) && entry.author.toLowerCase() === contentAuthor,
+    relativeTime: formatRelativeMountainTime(entry.timestamp),
+    isResolved,
+    isCollapsedResolved: isResolved && isMountainTimestampOlderThanDays(entry.resolvedAt, 7),
+    ...(entry.resolvedAt
+      ? { resolvedRelativeTime: formatRelativeMountainTime(entry.resolvedAt) }
+      : {}),
+    reactions,
+    userReaction: findUserReaction(reactions, opts.viewerUsername),
+    bodyHtml: renderCommentHtml(entry.bodyMarkdown),
+    canEdit: !opts.parent.isArchived && isAuthor,
+    canDelete: !opts.parent.isArchived && (isAuthor || opts.canModerate),
+    needsAck: Boolean(opts.ackInfo?.needsAck),
+    eventId: opts.ackInfo?.eventId,
+    acknowledgedBy: opts.ackInfo?.acknowledgedBy ?? [],
+  }
+}
+
 /**
  * Lists and renders all comments for a content item with display names, initials, avatars,
  * Author badge flags, relative timestamps, resolution state, single-choice reactions, and
@@ -203,48 +296,23 @@ export function listRenderedComments(
   const profileMap = loadUserProfileMap(db)
   const canModerate = isModeratorOnScope(user, parent.scopePath)
   const viewerUsername = (user?.username || '').trim().toLowerCase()
-  const contentAuthor = (parent.author || '').trim().toLowerCase()
 
   return entries.map((entry) => {
-    const isAuthor = Boolean(viewerUsername) && entry.author.toLowerCase() === viewerUsername
-    const ackInfo = ackMap.get(entry.id)
-    const reactions = normalizeReactionsMap(entry.reactions, entry.thumbs)
-    const thumbs = reactions['👍'] ?? []
-    const userReaction = findUserReaction(reactions, viewerUsername)
     const profile = profileMap.get(entry.author.toLowerCase())
-    const authorDisplayName = profile?.displayName || entry.author
-    const isResolved = Boolean(entry.resolvedBy && entry.resolvedAt)
-    const isCollapsedResolved =
-      isResolved && isMountainTimestampOlderThanDays(entry.resolvedAt, 7)
-    return {
-      ...entry,
-      authorDisplayName,
-      authorInitials: getAuthorInitials(authorDisplayName, entry.author),
+    return toRenderedComment(entry, {
+      parent,
+      viewerUsername,
+      canModerate,
+      authorDisplayName: profile?.displayName || entry.author,
       authorAvatarUrl: profile?.avatarUrl ?? null,
-      isContentAuthor: Boolean(contentAuthor) && entry.author.toLowerCase() === contentAuthor,
-      relativeTime: formatRelativeMountainTime(entry.timestamp),
-      isResolved,
-      isCollapsedResolved,
-      ...(entry.resolvedAt
-        ? { resolvedRelativeTime: formatRelativeMountainTime(entry.resolvedAt) }
-        : {}),
-      reactions,
-      userReaction,
-      thumbs,
-      hasThumbedUp: userReaction === '👍',
-      bodyHtml: renderCommentHtml(entry.bodyMarkdown),
-      canEdit: !parent.isArchived && isAuthor,
-      canDelete: !parent.isArchived && (isAuthor || canModerate),
-      needsAck: Boolean(ackInfo?.needsAck),
-      eventId: ackInfo?.eventId,
-      acknowledgedBy: ackInfo?.acknowledgedBy ?? [],
-    }
+      ackInfo: ackMap.get(entry.id),
+    })
   })
 }
 
 /**
- * Adds a new comment to `comments.md`, commits to Git, updates the O(1) index count,
- * and emits a `NotificationService` event (with `requires_ack = 1` for `@mentioned` users).
+ * Adds a new top-level comment or 1-level reply atomically inside `withRepoLock()`,
+ * updates the O(1) index count, and emits a `NotificationService` event.
  *
  * @param user - Commenting AuthUser
  * @param parent - Resolved ParentContentInfo
@@ -261,52 +329,58 @@ export async function addComment(
   parentCommentId?: string,
 ): Promise<RenderedComment> {
   if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
-    throw new Error('Forbidden: cannot comment on unreadable content')
+    throw new CommentServiceError(403, 'Forbidden: cannot comment on unreadable content.')
   }
   if (parent.isArchived) {
-    throw new Error('Archived content is read-only; comments are locked.')
+    throw new CommentServiceError(409, 'Archived content is read-only; comments are locked.')
   }
 
-  const cleaned = stripBlockMarkdown(rawBodyMarkdown)
-  if (!cleaned) {
-    throw new Error('Comment cannot be empty.')
-  }
-
-  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
+  const cleaned = validateCommentBody(rawBodyMarkdown)
   const trimmedParentId = parentCommentId?.trim() || undefined
-  if (trimmedParentId) {
-    const parentEntry = existing.find((c) => c.id === trimmedParentId)
-    if (!parentEntry) {
-      throw new Error('Parent comment not found.')
-    }
-    if (parentEntry.parentId) {
-      throw new Error('Cannot reply to a reply; only one level of replies is allowed.')
-    }
-    if (parentEntry.resolvedBy && parentEntry.resolvedAt) {
-      throw new Error('Cannot reply to a resolved comment; reopen it first.')
-    }
-  }
 
-  const newEntry: CommentEntry = {
-    id: generateCommentId(),
-    ...(trimmedParentId ? { parentId: trimmedParentId } : {}),
-    timestamp: formatMountainTimestamp(),
-    author: user.username.toLowerCase(),
-    bodyMarkdown: cleaned,
-    mentions: extractMentions(cleaned),
-  }
-
-  const updated = [...existing, newEntry]
-  await markdownCommentStore.saveAll(
+  const { newEntry, totalCount } = await markdownCommentStore.mutate(
     parent.contentType,
     parent.contentId,
-    updated,
-    `Add comment on ${parent.contentType}/${parent.contentId}`,
+    (existing) => {
+      if (trimmedParentId) {
+        const parentEntry = existing.find((c) => c.id === trimmedParentId)
+        if (!parentEntry) {
+          throw new CommentServiceError(404, 'Parent comment not found.')
+        }
+        if (parentEntry.parentId) {
+          throw new CommentServiceError(
+            400,
+            'Cannot reply to a reply; only one level of replies is allowed.',
+          )
+        }
+        if (parentEntry.resolvedBy && parentEntry.resolvedAt) {
+          throw new CommentServiceError(
+            409,
+            'Cannot reply to a resolved comment; reopen it first.',
+          )
+        }
+      }
+
+      const entry: CommentEntry = {
+        id: generateCommentId(),
+        ...(trimmedParentId ? { parentId: trimmedParentId } : {}),
+        timestamp: formatMountainTimestamp(),
+        author: user.username.toLowerCase(),
+        bodyMarkdown: cleaned,
+        mentions: extractMentions(cleaned),
+      }
+      const next = [...existing, entry]
+      return {
+        comments: next,
+        commitMessage: `Add comment on ${parent.contentType}/${parent.contentId}`,
+        result: { newEntry: entry, totalCount: next.length },
+      }
+    },
     resolveGitAuthor(user),
   )
 
   if (parent.contentType === 'recipes') {
-    updateRecipeCommentCount(parent.contentId, updated.length)
+    updateRecipeCommentCount(parent.contentId, totalCount)
   }
 
   const mentionedUserIds = resolveMentionedUserIds(newEntry.mentions, db)
@@ -329,33 +403,19 @@ export async function addComment(
     db,
   )
 
-  const authorDisplayName = user.displayName || user.username
-  const contentAuthor = (parent.author || '').trim().toLowerCase()
-  return {
-    ...newEntry,
-    authorDisplayName,
-    authorInitials: getAuthorInitials(authorDisplayName, newEntry.author),
+  return toRenderedComment(newEntry, {
+    parent,
+    viewerUsername: user.username.toLowerCase(),
+    canModerate: true,
+    authorDisplayName: user.displayName || user.username,
     authorAvatarUrl: user.avatarUrl ?? null,
-    isContentAuthor: Boolean(contentAuthor) && newEntry.author.toLowerCase() === contentAuthor,
-    relativeTime: formatRelativeMountainTime(newEntry.timestamp),
-    isResolved: false,
-    isCollapsedResolved: false,
-    reactions: {},
-    userReaction: null,
-    thumbs: [],
-    hasThumbedUp: false,
-    bodyHtml: renderCommentHtml(cleaned),
-    canEdit: true,
-    canDelete: true,
-    needsAck: false,
-    eventId,
-    acknowledgedBy: [],
-  }
+    ackInfo: { needsAck: false, eventId, acknowledgedBy: [] },
+  })
 }
 
 /**
- * Edits an existing comment (author-only, blocked on Archived items), stamps `edited:` in
- * Mountain Time, commits to Git, and updates notification excerpt & new `@mentions`.
+ * Edits an existing comment atomically (author-only, blocked on Archived items), stamps `edited:`
+ * in Mountain Time, commits to Git, and updates notification excerpt & new `@mentions`.
  *
  * @param user - Editing AuthUser
  * @param parent - Resolved ParentContentInfo
@@ -372,39 +432,36 @@ export async function editComment(
   db: Database = getDatabase(),
 ): Promise<RenderedComment> {
   if (parent.isArchived) {
-    throw new Error('Archived content is read-only; comments cannot be edited.')
+    throw new CommentServiceError(409, 'Archived content is read-only; comments cannot be edited.')
   }
-  const cleaned = stripBlockMarkdown(rawBodyMarkdown)
-  if (!cleaned) {
-    throw new Error('Comment cannot be empty.')
-  }
+  const cleaned = validateCommentBody(rawBodyMarkdown)
 
-  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
-  const idx = existing.findIndex((c) => c.id === commentId)
-  if (idx === -1) {
-    throw new Error('Comment not found.')
-  }
-  if (existing[idx].parentId) {
-    throw new Error('Replies cannot be resolved directly; resolve the parent comment instead.')
-  }
-  if (existing[idx].author.toLowerCase() !== user.username.toLowerCase()) {
-    throw new Error('Forbidden: only the comment author can edit this comment.')
-  }
-
-  const updatedEntry: CommentEntry = {
-    ...existing[idx],
-    editedAt: formatMountainTimestamp(),
-    bodyMarkdown: cleaned,
-    mentions: extractMentions(cleaned),
-  }
-  const updatedList = [...existing]
-  updatedList[idx] = updatedEntry
-
-  await markdownCommentStore.saveAll(
+  const updatedEntry = await markdownCommentStore.mutate(
     parent.contentType,
     parent.contentId,
-    updatedList,
-    `Edit comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+    (existing) => {
+      const idx = existing.findIndex((c) => c.id === commentId)
+      if (idx === -1) {
+        throw new CommentServiceError(404, 'Comment not found.')
+      }
+      if (existing[idx].author.toLowerCase() !== user.username.toLowerCase()) {
+        throw new CommentServiceError(403, 'Forbidden: only the comment author can edit this comment.')
+      }
+
+      const nextEntry: CommentEntry = {
+        ...existing[idx],
+        editedAt: formatMountainTimestamp(),
+        bodyMarkdown: cleaned,
+        mentions: extractMentions(cleaned),
+      }
+      const nextList = [...existing]
+      nextList[idx] = nextEntry
+      return {
+        comments: nextList,
+        commitMessage: `Edit comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+        result: nextEntry,
+      }
+    },
     resolveGitAuthor(user),
   )
 
@@ -420,46 +477,19 @@ export async function editComment(
   )
 
   const ackMap = getCommentAckMap(parent.contentType, parent.contentId, user.id, db)
-  const ackInfo = ackMap.get(commentId)
-
-  const reactions = normalizeReactionsMap(updatedEntry.reactions, updatedEntry.thumbs)
-  const thumbs = reactions['👍'] ?? []
-  const viewerUsername = user.username.toLowerCase()
-  const userReaction = findUserReaction(reactions, viewerUsername)
-  const authorDisplayName = user.displayName || user.username
-  const contentAuthor = (parent.author || '').trim().toLowerCase()
-
-  return {
-    ...updatedEntry,
-    authorDisplayName,
-    authorInitials: getAuthorInitials(authorDisplayName, updatedEntry.author),
+  return toRenderedComment(updatedEntry, {
+    parent,
+    viewerUsername: user.username.toLowerCase(),
+    canModerate: true,
+    authorDisplayName: user.displayName || user.username,
     authorAvatarUrl: user.avatarUrl ?? null,
-    isContentAuthor: Boolean(contentAuthor) && updatedEntry.author.toLowerCase() === contentAuthor,
-    relativeTime: formatRelativeMountainTime(updatedEntry.timestamp),
-    isResolved: Boolean(updatedEntry.resolvedBy && updatedEntry.resolvedAt),
-    isCollapsedResolved:
-      Boolean(updatedEntry.resolvedBy && updatedEntry.resolvedAt) &&
-      isMountainTimestampOlderThanDays(updatedEntry.resolvedAt, 7),
-    ...(updatedEntry.resolvedAt
-      ? { resolvedRelativeTime: formatRelativeMountainTime(updatedEntry.resolvedAt) }
-      : {}),
-    reactions,
-    userReaction,
-    thumbs,
-    hasThumbedUp: userReaction === '👍',
-    bodyHtml: renderCommentHtml(cleaned),
-    canEdit: true,
-    canDelete: true,
-    needsAck: Boolean(ackInfo?.needsAck),
-    eventId: ackInfo?.eventId,
-    acknowledgedBy: ackInfo?.acknowledgedBy ?? [],
-  }
+    ackInfo: ackMap.get(commentId),
+  })
 }
 
 /**
- * Deletes a comment (permitted for comment author or `Publisher`/`Super User`, blocked on Archived),
- * cleans up `comments.md` if empty, commits to Git, updates O(1) cache count, and deletes
- * associated notification events.
+ * Deletes a comment atomically (permitted for comment author or `Publisher`/`Super User`,
+ * blocked on Archived), cascade-deleting any 1-level replies and their SQLite notifications.
  *
  * @param user - Deleting AuthUser
  * @param parent - Resolved ParentContentInfo
@@ -473,43 +503,52 @@ export async function deleteComment(
   db: Database = getDatabase(),
 ): Promise<void> {
   if (parent.isArchived) {
-    throw new Error('Archived content is read-only; comments cannot be deleted.')
+    throw new CommentServiceError(409, 'Archived content is read-only; comments cannot be deleted.')
   }
 
-  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
-  const target = existing.find((c) => c.id === commentId)
-  if (!target) {
-    throw new Error('Comment not found.')
-  }
-
-  const isAuthor = target.author.toLowerCase() === user.username.toLowerCase()
   const canModerate = isModeratorOnScope(user, parent.scopePath)
-  if (!isAuthor && !canModerate) {
-    throw new Error('Forbidden: you do not have permission to delete this comment.')
-  }
-
-  const cascadeIds = new Set<string>([commentId])
-  if (!target.parentId) {
-    for (const c of existing) {
-      if (c.parentId === commentId) {
-        cascadeIds.add(c.id)
-      }
-    }
-  }
-
-  const remaining = existing.filter((c) => !cascadeIds.has(c.id))
-  await markdownCommentStore.saveAll(
+  const { targetAuthor, isAuthor, cascadeIds, remainingCount } = await markdownCommentStore.mutate(
     parent.contentType,
     parent.contentId,
-    remaining,
-    `Delete comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+    (existing) => {
+      const target = existing.find((c) => c.id === commentId)
+      if (!target) {
+        throw new CommentServiceError(404, 'Comment not found.')
+      }
+      const ownComment = target.author.toLowerCase() === user.username.toLowerCase()
+      if (!ownComment && !canModerate) {
+        throw new CommentServiceError(
+          403,
+          'Forbidden: you do not have permission to delete this comment.',
+        )
+      }
+
+      const idsToRemove = new Set<string>([commentId])
+      if (!target.parentId) {
+        for (const c of existing) {
+          if (c.parentId === commentId) {
+            idsToRemove.add(c.id)
+          }
+        }
+      }
+      const remaining = existing.filter((c) => !idsToRemove.has(c.id))
+      return {
+        comments: remaining,
+        commitMessage: `Delete comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+        result: {
+          targetAuthor: target.author,
+          isAuthor: ownComment,
+          cascadeIds: idsToRemove,
+          remainingCount: remaining.length,
+        },
+      }
+    },
     resolveGitAuthor(user),
   )
 
   if (parent.contentType === 'recipes') {
-    updateRecipeCommentCount(parent.contentId, remaining.length)
+    updateRecipeCommentCount(parent.contentId, remainingCount)
   }
-
   for (const deletedId of cascadeIds) {
     deleteNotificationEventsByRef(parent.contentType, parent.contentId, deletedId, db)
   }
@@ -521,7 +560,7 @@ export async function deleteComment(
         actorUsername: user.username,
         eventType: 'comment_moderated_delete',
         target: `${parent.contentType}/${parent.contentId}#${commentId}`,
-        details: { originalAuthor: target.author },
+        details: { originalAuthor: targetAuthor },
       },
       db,
     )
@@ -529,16 +568,14 @@ export async function deleteComment(
 }
 
 /**
- * Toggles the authenticated user's single-choice reaction emoji (`👍`, `❤️`, `🎉`, `👀`) on a comment.
+ * Toggles the authenticated user's single-choice reaction emoji (`👍`, `❤️`, `🎉`, `👀`) atomically.
  * Selecting a different emoji switches the user's reaction; selecting their active emoji removes it.
- * Quiet reaction: does not emit a notification and stays separate from `@mention` acknowledgment.
- * Blocked on Archived items.
  *
  * @param user - Authenticated user reacting
  * @param parent - Resolved ParentContentInfo
  * @param commentId - Target comment ID
  * @param emoji - One of the 4 allowed reaction emojis
- * @returns Updated `{ commentId, reactions, userReaction, thumbs, hasThumbedUp }`
+ * @returns Updated `{ commentId, reactions, userReaction }`
  */
 export async function toggleCommentReaction(
   user: AuthUser,
@@ -549,99 +586,72 @@ export async function toggleCommentReaction(
   commentId: string
   reactions: Record<string, string[]>
   userReaction: ReactionEmoji | null
-  thumbs: string[]
-  hasThumbedUp: boolean
 }> {
   if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
-    throw new Error('Forbidden: cannot react to unreadable content')
+    throw new CommentServiceError(403, 'Forbidden: cannot react to unreadable content.')
   }
   if (parent.isArchived) {
-    throw new Error('Archived content is read-only; reactions are locked.')
+    throw new CommentServiceError(409, 'Archived content is read-only; reactions are locked.')
   }
   if (!isAllowedReactionEmoji(emoji)) {
-    throw new Error(`Unsupported reaction emoji: "${emoji}"`)
-  }
-
-  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
-  const idx = existing.findIndex((c) => c.id === commentId)
-  if (idx === -1) {
-    throw new Error('Comment not found.')
+    throw new CommentServiceError(400, `Unsupported reaction emoji: "${emoji}"`)
   }
 
   const handle = user.username.trim().toLowerCase()
-  const current = normalizeReactionsMap(existing[idx].reactions, existing[idx].thumbs)
-  const previousEmoji = findUserReaction(current, handle)
-
-  // Remove user from any existing emoji bucket (single-choice per user)
-  for (const key of ALLOWED_REACTION_EMOJIS) {
-    if (current[key]) {
-      current[key] = current[key].filter((u) => u !== handle)
-      if (current[key].length === 0) {
-        delete current[key]
-      }
-    }
-  }
-
-  let nextUserReaction: ReactionEmoji | null = null
-  if (previousEmoji !== emoji) {
-    current[emoji] = [...(current[emoji] ?? []), handle]
-    nextUserReaction = emoji
-  }
-
-  const updatedList = [...existing]
-  updatedList[idx] = {
-    ...existing[idx],
-    reactions: Object.keys(current).length > 0 ? current : undefined,
-    thumbs: undefined,
-  }
-
-  await markdownCommentStore.saveAll(
+  return markdownCommentStore.mutate(
     parent.contentType,
     parent.contentId,
-    updatedList,
-    `${nextUserReaction ? `React ${nextUserReaction}` : `Remove ${emoji} reaction`} on comment ${commentId} (${parent.contentType}/${parent.contentId})`,
+    (existing) => {
+      const idx = existing.findIndex((c) => c.id === commentId)
+      if (idx === -1) {
+        throw new CommentServiceError(404, 'Comment not found.')
+      }
+
+      const current = normalizeReactionsMap(existing[idx].reactions)
+      const previousEmoji = findUserReaction(current, handle)
+
+      for (const key of ALLOWED_REACTION_EMOJIS) {
+        if (current[key]) {
+          current[key] = current[key].filter((u) => u !== handle)
+          if (current[key].length === 0) {
+            delete current[key]
+          }
+        }
+      }
+
+      let nextUserReaction: ReactionEmoji | null = null
+      if (previousEmoji !== emoji) {
+        current[emoji] = [...(current[emoji] ?? []), handle]
+        nextUserReaction = emoji
+      }
+
+      const nextList = [...existing]
+      nextList[idx] = {
+        ...existing[idx],
+        reactions: Object.keys(current).length > 0 ? current : undefined,
+      }
+
+      return {
+        comments: nextList,
+        commitMessage: `${nextUserReaction ? `React ${nextUserReaction}` : `Remove ${emoji} reaction`} on comment ${commentId} (${parent.contentType}/${parent.contentId})`,
+        result: {
+          commentId,
+          reactions: current,
+          userReaction: nextUserReaction,
+        },
+      }
+    },
     resolveGitAuthor(user),
   )
-
-  const thumbs = current['👍'] ?? []
-  return {
-    commentId,
-    reactions: current,
-    userReaction: nextUserReaction,
-    thumbs,
-    hasThumbedUp: nextUserReaction === '👍',
-  }
 }
 
 /**
- * Backward-compatible wrapper toggling the `👍` reaction on a comment.
- *
- * @param user - Authenticated user toggling their thumbs-up
- * @param parent - Resolved ParentContentInfo
- * @param commentId - Target comment ID
- * @returns Updated `{ commentId, thumbs, hasThumbedUp }`
- */
-export async function toggleCommentThumb(
-  user: AuthUser,
-  parent: ParentContentInfo,
-  commentId: string,
-): Promise<{ commentId: string; thumbs: string[]; hasThumbedUp: boolean }> {
-  const res = await toggleCommentReaction(user, parent, commentId, '👍')
-  return {
-    commentId: res.commentId,
-    thumbs: res.thumbs,
-    hasThumbedUp: res.hasThumbedUp,
-  }
-}
-
-/**
- * Toggles a comment's resolved state (`> resolved: @user · YYYY-MM-DD HH:MM:SS`).
- * Any reader may resolve or reopen a comment (blocked on Archived items).
- * Quiet action: does not emit a notification and stays separate from `@mention` ack.
+ * Toggles a top-level comment's resolved state (`> resolved: @user · YYYY-MM-DD HH:MM:SS`) atomically.
+ * Replies cannot be resolved directly; they inherit their parent's resolved state.
  *
  * @param user - Authenticated user resolving or reopening the comment
  * @param parent - Resolved ParentContentInfo
- * @param commentId - Target comment ID
+ * @param commentId - Target top-level comment ID
  * @returns Updated `{ commentId, isResolved, resolvedBy, resolvedAt }`
  */
 export async function toggleCommentResolved(
@@ -655,45 +665,50 @@ export async function toggleCommentResolved(
   resolvedAt?: string
 }> {
   if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
-    throw new Error('Forbidden: cannot resolve comments on unreadable content')
+    throw new CommentServiceError(403, 'Forbidden: cannot resolve comments on unreadable content.')
   }
   if (parent.isArchived) {
-    throw new Error('Archived content is read-only; comments cannot be resolved.')
+    throw new CommentServiceError(409, 'Archived content is read-only; comments cannot be resolved.')
   }
 
-  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
-  const idx = existing.findIndex((c) => c.id === commentId)
-  if (idx === -1) {
-    throw new Error('Comment not found.')
-  }
-  if (existing[idx].parentId) {
-    throw new Error('Replies cannot be resolved directly; resolve the parent comment instead.')
-  }
-
-  const currentlyResolved = Boolean(existing[idx].resolvedBy && existing[idx].resolvedAt)
-  const isResolved = !currentlyResolved
-  const resolvedBy = isResolved ? user.username.trim().toLowerCase() : undefined
-  const resolvedAt = isResolved ? formatMountainTimestamp() : undefined
-
-  const updatedList = [...existing]
-  updatedList[idx] = {
-    ...existing[idx],
-    resolvedBy,
-    resolvedAt,
-  }
-
-  await markdownCommentStore.saveAll(
+  return markdownCommentStore.mutate(
     parent.contentType,
     parent.contentId,
-    updatedList,
-    `${isResolved ? 'Resolve' : 'Reopen'} comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+    (existing) => {
+      const idx = existing.findIndex((c) => c.id === commentId)
+      if (idx === -1) {
+        throw new CommentServiceError(404, 'Comment not found.')
+      }
+      if (existing[idx].parentId) {
+        throw new CommentServiceError(
+          400,
+          'Replies cannot be resolved directly; resolve the parent comment instead.',
+        )
+      }
+
+      const currentlyResolved = Boolean(existing[idx].resolvedBy && existing[idx].resolvedAt)
+      const isResolved = !currentlyResolved
+      const resolvedBy = isResolved ? user.username.trim().toLowerCase() : undefined
+      const resolvedAt = isResolved ? formatMountainTimestamp() : undefined
+
+      const nextList = [...existing]
+      nextList[idx] = {
+        ...existing[idx],
+        resolvedBy,
+        resolvedAt,
+      }
+
+      return {
+        comments: nextList,
+        commitMessage: `${isResolved ? 'Resolve' : 'Reopen'} comment ${commentId} on ${parent.contentType}/${parent.contentId}`,
+        result: {
+          commentId,
+          isResolved,
+          resolvedBy,
+          resolvedAt,
+        },
+      }
+    },
     resolveGitAuthor(user),
   )
-
-  return {
-    commentId,
-    isResolved,
-    resolvedBy,
-    resolvedAt,
-  }
 }

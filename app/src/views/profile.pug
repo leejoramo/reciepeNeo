@@ -1,4 +1,5 @@
 extends /templates/layout
+include /templates/components/userAvatar
 
 block content
   section.profile-page
@@ -8,15 +9,12 @@ block content
 
     article
       .profile-summary
-        if profileUser.avatarUrl
-          img.profile-avatar-preview(
-            src=profileUser.avatarUrl,
-            alt=`${profileUser.displayName} avatar`,
-            width="72",
-            height="72"
-          )
-        else
-          span.profile-avatar-fallback(aria-hidden="true")= profileUser.initials
+        +userAvatar({
+          avatarUrl: profileUser.avatarUrl,
+          initials: profileUser.initials,
+          size: 'lg',
+          alt: `${profileUser.displayName} avatar`,
+        })
         div
           strong= profileUser.displayName
           p

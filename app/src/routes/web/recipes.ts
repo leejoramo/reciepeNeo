@@ -9,6 +9,7 @@ import { reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
 import { type AuthUser, requirePermission } from '@/guards/auth'
 import { listRenderedComments, resolveParentContent } from '@/modules/comments/commentsService'
+import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
 import { isTargetMuted } from '@/modules/notifications/notificationService'
 import { formatPrepTimeClock } from '@/modules/recipes/parser'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
@@ -201,6 +202,8 @@ export const webRecipeRoutes = new Elysia()
 
       const parentInfo = resolveParentContent('recipes', stored.id)
       const comments = parentInfo ? listRenderedComments(user, parentInfo) : []
+      const { visibleThreads, olderResolvedThreads } = groupCommentThreads(comments)
+      const viewerInitials = getAuthorInitials(user?.displayName || '', user?.username || 'Me')
       const isArchivedRecipe = stored.recipe.status.trim().toLowerCase() === 'archived'
       const isThreadMuted = user && user.id > 0 ? isTargetMuted(user.id, 'recipes', stored.id) : false
 
@@ -223,6 +226,10 @@ export const webRecipeRoutes = new Elysia()
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
         images,
         comments,
+        commentCount: comments.length,
+        visibleCommentThreads: visibleThreads,
+        olderResolvedCommentThreads: olderResolvedThreads,
+        viewerInitials,
         canPostComment: !isArchivedRecipe,
         isArchivedRecipe,
         isThreadMuted,

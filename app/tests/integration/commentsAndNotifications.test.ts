@@ -578,6 +578,45 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     expect(res.status).toBe(409)
   })
 
+  it('rejects oversized comment bodies (> 5,000 chars) and malformed URI params with 400, and removes legacy /thumbs route', async () => {
+    const adminCsrf = generateCsrfToken(adminSession)
+    const oversizedRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ body: 'a'.repeat(5_001) }),
+      }),
+    )
+    expect(oversizedRes.status).toBe(400)
+
+    const badUriRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/%E0%A4%A', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(badUriRes.status).toBe(400)
+
+    const legacyThumbRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/thumbs`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    expect(legacyThumbRes.status).toBe(404)
+  })
+
   it('deletes the last comment and cleans up empty comments.md', async () => {
     const adminCsrf = generateCsrfToken(adminSession)
     const res = await app.handle(

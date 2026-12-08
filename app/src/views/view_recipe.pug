@@ -70,11 +70,12 @@ block content
     +commentsSection({
       contentType: 'recipes',
       contentId: stored.id,
-      comments: comments || [],
+      totalCount: commentCount || 0,
+      visibleThreads: visibleCommentThreads || [],
+      olderResolvedThreads: olderResolvedCommentThreads || [],
+      viewerInitials,
       canPost: Boolean(canPostComment),
       isArchived: Boolean(isArchivedRecipe),
-      canMute: Boolean(user && user.id > 0),
-      isMuted: Boolean(isThreadMuted),
     })
 
     footer.no-print

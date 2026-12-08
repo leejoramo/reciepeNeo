@@ -8,6 +8,9 @@ export const ALLOWED_REACTION_EMOJIS = ['👍', '❤️', '🎉', '👀'] as con
 /** Allowed reaction emoji literal type. */
 export type ReactionEmoji = (typeof ALLOWED_REACTION_EMOJIS)[number]
 
+/** Maximum allowed character length for a single comment body (prevents disk/Git bloat). */
+export const MAX_COMMENT_LENGTH = 5_000
+
 /** Canonical persisted comment parsed from (or serialized to) `comments.md`. */
 export interface CommentEntry {
   id: string
@@ -20,8 +23,6 @@ export interface CommentEntry {
   mentions: string[]
   /** Map of emoji -> deduplicated lowercase usernames (each user holds at most one emoji). */
   reactions?: Record<string, string[]>
-  /** Legacy thumbs-up list (parsed into `reactions['👍']` for backward compatibility). */
-  thumbs?: string[]
   resolvedBy?: string
   resolvedAt?: string
 }
@@ -38,14 +39,25 @@ export interface RenderedComment extends CommentEntry {
   resolvedRelativeTime?: string
   reactions: Record<string, string[]>
   userReaction: ReactionEmoji | null
-  thumbs: string[]
-  hasThumbedUp: boolean
   bodyHtml: string
   canEdit: boolean
   canDelete: boolean
   needsAck: boolean
   eventId?: number
   acknowledgedBy: string[]
+}
+
+/** Grouped 2-level thread pairing a top-level comment with its ordered Level 2 replies. */
+export interface CommentThread<T = RenderedComment> {
+  parent: T
+  replies: T[]
+}
+
+/** Result returned by an atomic `CommentStoreAdapter.mutate()` callback. */
+export interface CommentMutationResult<T> {
+  comments: CommentEntry[]
+  commitMessage: string
+  result: T
 }
 
 /** Pluggable storage adapter contract (`MarkdownCommentStore` today, `SqliteCommentStore` for future SQLite modules). */
@@ -58,4 +70,10 @@ export interface CommentStoreAdapter {
     commitMessage: string,
     author?: { authorName?: string; authorEmail?: string },
   ) => Promise<void>
+  mutate: <T>(
+    contentType: string,
+    contentId: string,
+    mutator: (existing: CommentEntry[]) => CommentMutationResult<T>,
+    author?: { authorName?: string; authorEmail?: string },
+  ) => Promise<T>
 }

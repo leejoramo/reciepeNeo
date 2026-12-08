@@ -4,7 +4,12 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { ALLOWED_REACTION_EMOJIS, type CommentEntry, type ReactionEmoji } from './types'
+import {
+  ALLOWED_REACTION_EMOJIS,
+  type CommentEntry,
+  type CommentThread,
+  type ReactionEmoji,
+} from './types'
 
 const COMMENT_HEADER_RE =
   /^(#{2,3})\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+·\s+@([a-zA-Z0-9._-]+)\s+·\s+id:([a-zA-Z0-9_-]+)(?:\s+·\s+reply-to:([a-zA-Z0-9_-]+))?(?:\s+·\s+edited:(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/
@@ -101,12 +106,17 @@ export function stripBlockMarkdown(rawMarkdown: string): string {
     if (/^```/.test(trimmed) || /^~~~/.test(trimmed) || /^(?:[-*_]\s*){3,}$/.test(trimmed)) {
       continue
     }
-    // Strip leading heading hashes, blockquote markers, list prefixes, and Markdown image syntax
-    const cleaned = rawLine
-      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/^\s*#{1,6}\s+/, '')
-      .replace(/^\s*>\s?/, '')
-      .replace(/^\s*(?:[-*+]|\d+\.)\s+/, '')
+    // Repeatedly strip leading heading hashes, blockquote markers, list prefixes, and Markdown images
+    // so nested markers like `>> reactions:` or `## ## 2026-...` can never spoof comments.md metadata
+    let cleaned = rawLine.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    let prev = ''
+    while (cleaned !== prev) {
+      prev = cleaned
+      cleaned = cleaned
+        .replace(/^\s*#{1,6}\s+/, '')
+        .replace(/^\s*>\s?/, '')
+        .replace(/^\s*(?:[-*+]|\d+\.)\s+/, '')
+    }
     outLines.push(cleaned)
   }
 
@@ -116,7 +126,6 @@ export function stripBlockMarkdown(rawMarkdown: string): string {
     .trim()
 }
 
-const THUMBS_LINE_RE = /^>\s*thumbs:\s*(.*)$/i
 const REACTIONS_LINE_RE = /^>\s*reactions:\s*(.*)$/i
 const RESOLVED_LINE_RE =
   /^>\s*resolved:\s*@([a-zA-Z0-9._-]+)\s+·\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s*$/i
@@ -138,19 +147,16 @@ export function isAllowedReactionEmoji(emoji: string): emoji is ReactionEmoji {
  * and each user holds at most one reaction emoji per comment.
  *
  * @param raw - Raw reactions map
- * @param legacyThumbs - Optional legacy `thumbs` array merged under `👍`
  * @returns Normalized `Record<string, string[]>` (omitting empty buckets)
  */
-export function normalizeReactionsMap(
-  raw?: Record<string, string[]>,
-  legacyThumbs?: string[],
-): Record<string, string[]> {
+export function normalizeReactionsMap(raw?: Record<string, string[]>): Record<string, string[]> {
   const claimedUsers = new Set<string>()
   const out: Record<string, string[]> = {}
 
-  const addBucket = (emoji: string, users: string[] | undefined): void => {
-    if (!isAllowedReactionEmoji(emoji) || !Array.isArray(users)) {
-      return
+  for (const emoji of ALLOWED_REACTION_EMOJIS) {
+    const users = raw?.[emoji]
+    if (!Array.isArray(users)) {
+      continue
     }
     for (const u of users) {
       const cleaned = u.trim().replace(/^@+/, '').toLowerCase()
@@ -165,14 +171,29 @@ export function normalizeReactionsMap(
     }
   }
 
-  for (const emoji of ALLOWED_REACTION_EMOJIS) {
-    addBucket(emoji, raw?.[emoji])
-  }
-  if (legacyThumbs && legacyThumbs.length > 0) {
-    addBucket('👍', legacyThumbs)
-  }
-
   return out
+}
+
+/**
+ * Parses a comma-separated list of `@username` handles from a reaction footer segment.
+ *
+ * @param rawList - Raw text containing `@username` handles
+ * @returns Deduplicated lowercase username array
+ */
+function parseUserHandleList(rawList: string): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const token of rawList.split(/[,\s]+/)) {
+    const cleaned = token.trim().replace(/^@+/, '').toLowerCase()
+    if (!cleaned || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(cleaned)) {
+      continue
+    }
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned)
+      result.push(cleaned)
+    }
+  }
+  return result
 }
 
 /**
@@ -197,12 +218,53 @@ function parseReactionsLine(rawLine: string): Record<string, string[]> {
     if (!isAllowedReactionEmoji(emoji)) {
       continue
     }
-    const users = parseThumbsList(rest)
+    const users = parseUserHandleList(rest)
     if (users.length > 0) {
       rawMap[emoji] = [...(rawMap[emoji] ?? []), ...users]
     }
   }
   return normalizeReactionsMap(rawMap)
+}
+
+/**
+ * Groups a flat array of comments into 2-level `{ parent, replies }` threads
+ * split into `visibleThreads` and `olderResolvedThreads` (resolved >= 7 days ago).
+ *
+ * @param comments - Flat ordered list of comments
+ * @returns `{ threads, visibleThreads, olderResolvedThreads }`
+ */
+export function groupCommentThreads<
+  T extends { id: string; parentId?: string; isCollapsedResolved?: boolean },
+>(
+  comments: T[],
+): {
+  threads: CommentThread<T>[]
+  visibleThreads: CommentThread<T>[]
+  olderResolvedThreads: CommentThread<T>[]
+} {
+  const parentIds = new Set(comments.filter((c) => !c.parentId).map((c) => c.id))
+  const repliesByParent = new Map<string, T[]>()
+
+  for (const c of comments) {
+    if (c.parentId && parentIds.has(c.parentId)) {
+      const bucket = repliesByParent.get(c.parentId) ?? []
+      bucket.push(c)
+      repliesByParent.set(c.parentId, bucket)
+    }
+  }
+
+  const threads: CommentThread<T>[] = comments
+    .filter((c) => !c.parentId || !parentIds.has(c.parentId))
+    .map((parent) => ({
+      parent,
+      replies: repliesByParent.get(parent.id) ?? [],
+    }))
+
+  return {
+    threads,
+    visibleThreads: threads.filter((t) => !t.parent.isCollapsedResolved),
+    olderResolvedThreads: threads.filter((t) => Boolean(t.parent.isCollapsedResolved)),
+  }
 }
 
 /**
@@ -219,28 +281,6 @@ export function getAuthorInitials(displayName: string, fallbackUsername: string)
     return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
   }
   return source.slice(0, 2).toUpperCase()
-}
-
-/**
- * Parses a comma-separated list of `@username` tokens from a `> thumbs:` footer line.
- *
- * @param rawList - Raw text following `> thumbs:`
- * @returns Deduplicated lowercase username array
- */
-function parseThumbsList(rawList: string): string[] {
-  const seen = new Set<string>()
-  const result: string[] = []
-  for (const token of rawList.split(/[,\s]+/)) {
-    const cleaned = token.trim().replace(/^@+/, '').toLowerCase()
-    if (!cleaned || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(cleaned)) {
-      continue
-    }
-    if (!seen.has(cleaned)) {
-      seen.add(cleaned)
-      result.push(cleaned)
-    }
-  }
-  return result
 }
 
 /**
@@ -314,14 +354,6 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
         }
         continue
       }
-      const thumbsMatch = line.match(THUMBS_LINE_RE)
-      if (thumbsMatch) {
-        const parsed = parseThumbsList(thumbsMatch[1] || '')
-        if (parsed.length > 0) {
-          current.reactions['👍'] = [...(current.reactions['👍'] ?? []), ...parsed]
-        }
-        continue
-      }
       const resolvedMatch = line.match(RESOLVED_LINE_RE)
       if (resolvedMatch) {
         current.resolvedBy = resolvedMatch[1].toLowerCase()
@@ -370,7 +402,7 @@ export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
     const editedPart = c.editedAt ? ` · edited:${c.editedAt}` : ''
     const header = `${hashes} ${c.timestamp} · @${c.author} · id:${c.id}${replyPart}${editedPart}`
     const body = c.bodyMarkdown.trim()
-    const normalizedReactions = normalizeReactionsMap(c.reactions, c.thumbs)
+    const normalizedReactions = normalizeReactionsMap(c.reactions)
     const reactionSegments: string[] = []
     for (const emoji of ALLOWED_REACTION_EMOJIS) {
       const users = normalizedReactions[emoji]
