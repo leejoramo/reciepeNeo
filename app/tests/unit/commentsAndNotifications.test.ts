@@ -143,13 +143,25 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
         resolvedBy: 'lee',
         resolvedAt: '2026-12-07 16:00:00',
       },
+      {
+        id: 'c_55cc66',
+        parentId: 'c_11aa22',
+        timestamp: '2026-12-07 14:26:00',
+        author: 'betty',
+        bodyMarkdown: 'Reply grouped under first comment!',
+        mentions: [],
+        thumbs: ['lee'],
+      },
     ]
 
     const md = serializeCommentsMarkdown(items)
     expect(md).toContain('> thumbs: @betty, @veronica')
     expect(md).toContain('> resolved: @lee · 2026-12-07 16:00:00')
+    expect(md).toContain('### 2026-12-07 14:26:00 · @betty · id:c_55cc66 · reply-to:c_11aa22')
+    // Reply should be grouped directly beneath its parent (c_11aa22), before c_33bb44
+    expect(md.indexOf('id:c_55cc66')).toBeLessThan(md.indexOf('id:c_33bb44'))
     const parsed = parseCommentsMarkdown(md)
-    expect(parsed).toEqual(items)
+    expect(parsed).toEqual([items[0], items[2], items[1]])
     expect(buildCommentExcerpt('Line **one**\n\nLine _two_')).toBe('Line one Line two')
     expect(buildCommentExcerpt('a'.repeat(160)).endsWith('...')).toBe(true)
   })

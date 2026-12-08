@@ -221,6 +221,7 @@ export function listRenderedComments(
  * @param parent - Resolved ParentContentInfo
  * @param rawBodyMarkdown - Raw comment Markdown
  * @param db - Optional SQLite database
+ * @param parentCommentId - Optional top-level comment ID when posting a 1-level reply
  * @returns Newly created RenderedComment
  */
 export async function addComment(
@@ -228,6 +229,7 @@ export async function addComment(
   parent: ParentContentInfo,
   rawBodyMarkdown: string,
   db: Database = getDatabase(),
+  parentCommentId?: string,
 ): Promise<RenderedComment> {
   if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
     throw new Error('Forbidden: cannot comment on unreadable content')
@@ -242,8 +244,23 @@ export async function addComment(
   }
 
   const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
+  const trimmedParentId = parentCommentId?.trim() || undefined
+  if (trimmedParentId) {
+    const parentEntry = existing.find((c) => c.id === trimmedParentId)
+    if (!parentEntry) {
+      throw new Error('Parent comment not found.')
+    }
+    if (parentEntry.parentId) {
+      throw new Error('Cannot reply to a reply; only one level of replies is allowed.')
+    }
+    if (parentEntry.resolvedBy && parentEntry.resolvedAt) {
+      throw new Error('Cannot reply to a resolved comment; reopen it first.')
+    }
+  }
+
   const newEntry: CommentEntry = {
     id: generateCommentId(),
+    ...(trimmedParentId ? { parentId: trimmedParentId } : {}),
     timestamp: formatMountainTimestamp(),
     author: user.username.toLowerCase(),
     bodyMarkdown: cleaned,
@@ -333,6 +350,9 @@ export async function editComment(
   const idx = existing.findIndex((c) => c.id === commentId)
   if (idx === -1) {
     throw new Error('Comment not found.')
+  }
+  if (existing[idx].parentId) {
+    throw new Error('Replies cannot be resolved directly; resolve the parent comment instead.')
   }
   if (existing[idx].author.toLowerCase() !== user.username.toLowerCase()) {
     throw new Error('Forbidden: only the comment author can edit this comment.')
@@ -429,7 +449,16 @@ export async function deleteComment(
     throw new Error('Forbidden: you do not have permission to delete this comment.')
   }
 
-  const remaining = existing.filter((c) => c.id !== commentId)
+  const cascadeIds = new Set<string>([commentId])
+  if (!target.parentId) {
+    for (const c of existing) {
+      if (c.parentId === commentId) {
+        cascadeIds.add(c.id)
+      }
+    }
+  }
+
+  const remaining = existing.filter((c) => !cascadeIds.has(c.id))
   await markdownCommentStore.saveAll(
     parent.contentType,
     parent.contentId,
@@ -442,7 +471,9 @@ export async function deleteComment(
     updateRecipeCommentCount(parent.contentId, remaining.length)
   }
 
-  deleteNotificationEventsByRef(parent.contentType, parent.contentId, commentId, db)
+  for (const deletedId of cascadeIds) {
+    deleteNotificationEventsByRef(parent.contentType, parent.contentId, deletedId, db)
+  }
 
   if (!isAuthor) {
     recordAuditEvent(
@@ -484,6 +515,9 @@ export async function toggleCommentThumb(
   const idx = existing.findIndex((c) => c.id === commentId)
   if (idx === -1) {
     throw new Error('Comment not found.')
+  }
+  if (existing[idx].parentId) {
+    throw new Error('Replies cannot be resolved directly; resolve the parent comment instead.')
   }
 
   const handle = user.username.trim().toLowerCase()
@@ -550,6 +584,9 @@ export async function toggleCommentResolved(
   const idx = existing.findIndex((c) => c.id === commentId)
   if (idx === -1) {
     throw new Error('Comment not found.')
+  }
+  if (existing[idx].parentId) {
+    throw new Error('Replies cannot be resolved directly; resolve the parent comment instead.')
   }
 
   const currentlyResolved = Boolean(existing[idx].resolvedBy && existing[idx].resolvedAt)

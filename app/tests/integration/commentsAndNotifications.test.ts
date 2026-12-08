@@ -348,6 +348,116 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     expect(rawReopened).not.toContain('> resolved:')
   })
 
+  it('supports 1-level replies, rejects reply-to-reply and direct reply resolve, and blocks replies on resolved parents', async () => {
+    const sarahCsrf = generateCsrfToken(readerSession)
+    const replyRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Great suggestion!',
+          parentId: createdCommentId,
+        }),
+      }),
+    )
+    expect(replyRes.status).toBe(201)
+    const replyData = (await replyRes.json()) as { comment: { id: string; parentId?: string } }
+    const replyId = replyData.comment.id
+    expect(replyData.comment.parentId).toBe(createdCommentId)
+
+    const rawWithReply = fs.readFileSync(
+      path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
+      'utf-8',
+    )
+    expect(rawWithReply).toContain(`### `)
+    expect(rawWithReply).toContain(`reply-to:${createdCommentId}`)
+
+    // Replying to a reply -> 400
+    const nestedRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Too deep!',
+          parentId: replyId,
+        }),
+      }),
+    )
+    expect(nestedRes.status).toBe(400)
+
+    // Resolving a reply directly -> 400
+    const resolveReplyRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${replyId}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    expect(resolveReplyRes.status).toBe(400)
+
+    // Resolve parent -> replying to resolved parent returns 409
+    await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+    const replyToResolvedRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Should be blocked while resolved',
+          parentId: createdCommentId,
+        }),
+      }),
+    )
+    expect(replyToResolvedRes.status).toBe(409)
+
+    // Reopen parent so subsequent delete test cascade-deletes parent + reply cleanly
+    await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: '{}',
+        },
+      ),
+    )
+  })
+
   it('renders /notifications hub, rotates private Atom feed token, serves Atom XML, and revokes cleanly', async () => {
     const pageRes = await app.handle(
       new Request('http://localhost/notifications?tab=needs_ack', {

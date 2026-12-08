@@ -698,6 +698,52 @@ button.number-stepper-btn:focus-visible {
   opacity: 0.82;
 }
 
+.comment-thread {
+  border-bottom: 1px solid var(--rs-border);
+}
+
+.comment-thread .comment-card {
+  border-bottom: 0;
+}
+
+.comment-thread.is-resolved {
+  border-left: 3px solid var(--rs-status-published-border);
+  background: var(--rs-status-published-bg);
+  border-radius: 0.35rem;
+}
+
+.comment-thread.is-resolved .comment-card.is-resolved {
+  border-left: 0;
+  background: transparent;
+}
+
+.comment-thread.is-resolved .comment-replies .comment-body {
+  opacity: 0.82;
+}
+
+.comment-replies {
+  margin: 0 0 0.5rem calc(28px + 0.65rem);
+  padding-left: 0.85rem;
+  border-left: 2px solid var(--rs-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.comment-replies[hidden] {
+  display: none;
+}
+
+.comment-card.is-reply {
+  padding: 0.55rem 0.55rem;
+}
+
+.comment-reply-form {
+  margin: 0.35rem 0 0.75rem calc(28px + 0.65rem);
+  padding-left: 0.85rem;
+  border-left: 2px solid var(--pico-primary);
+}
+
 .comment-resolved-badge {
   display: inline-flex;
   align-items: center;

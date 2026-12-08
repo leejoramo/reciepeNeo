@@ -70,18 +70,22 @@ export const commentsApi = new Elysia({ prefix: '/api/comments' })
 
       const body = (ctx.body ?? {}) as Record<string, unknown>
       const markdown = typeof body.body === 'string' ? body.body : ''
+      const parentId = typeof body.parentId === 'string' ? body.parentId.trim() : undefined
 
       try {
-        const created = await addComment(user, parent, markdown)
+        const created = await addComment(user, parent, markdown, undefined, parentId)
         ctx.set.status = 201
         return { comment: created }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to post comment'
-        ctx.set.status = msg.toLowerCase().includes('forbidden')
+        const lower = msg.toLowerCase()
+        ctx.set.status = lower.includes('forbidden')
           ? 403
-          : msg.toLowerCase().includes('archived')
-            ? 409
-            : 400
+          : lower.includes('not found')
+            ? 404
+            : lower.includes('archived') || lower.includes('resolved')
+              ? 409
+              : 400
         return { error: msg }
       }
     },

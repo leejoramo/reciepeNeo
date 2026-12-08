@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto'
 import type { CommentEntry } from './types'
 
 const COMMENT_HEADER_RE =
-  /^##\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+·\s+@([a-zA-Z0-9._-]+)\s+·\s+id:([a-zA-Z0-9_-]+)(?:\s+·\s+edited:(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/
+  /^(#{2,3})\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+·\s+@([a-zA-Z0-9._-]+)\s+·\s+id:([a-zA-Z0-9_-]+)(?:\s+·\s+reply-to:([a-zA-Z0-9_-]+))?(?:\s+·\s+edited:(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/
 
 const DROP_WITH_CONTENT = new Set([
   'script',
@@ -172,6 +172,7 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
   const entries: CommentEntry[] = []
   let current: {
     id: string
+    parentId?: string
     timestamp: string
     author: string
     editedAt?: string
@@ -188,13 +189,14 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
     const bodyMarkdown = current.lines.join('\n').trim()
     entries.push({
       id: current.id,
+      ...(current.parentId ? { parentId: current.parentId } : {}),
       timestamp: current.timestamp,
       author: current.author,
       ...(current.editedAt ? { editedAt: current.editedAt } : {}),
       bodyMarkdown,
       mentions: extractMentions(bodyMarkdown),
       ...(current.thumbs.length > 0 ? { thumbs: current.thumbs } : {}),
-      ...(current.resolvedBy && current.resolvedAt
+      ...(!current.parentId && current.resolvedBy && current.resolvedAt
         ? { resolvedBy: current.resolvedBy, resolvedAt: current.resolvedAt }
         : {}),
     })
@@ -206,10 +208,11 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
     if (match) {
       flush()
       current = {
-        timestamp: match[1],
-        author: match[2].toLowerCase(),
-        id: match[3],
-        editedAt: match[4] || undefined,
+        timestamp: match[2],
+        author: match[3].toLowerCase(),
+        id: match[4],
+        parentId: match[5] || undefined,
+        editedAt: match[6] || undefined,
         lines: [],
         thumbs: [],
       }
@@ -252,9 +255,27 @@ export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
     return ''
   }
 
-  const blocks = comments.map((c) => {
+  // Group 1-level replies directly beneath their parent `##` comment in chronological order
+  const topLevel: CommentEntry[] = []
+  const repliesByParent = new Map<string, CommentEntry[]>()
+  const parentIds = new Set(comments.filter((c) => !c.parentId).map((c) => c.id))
+
+  for (const c of comments) {
+    if (c.parentId && parentIds.has(c.parentId)) {
+      const bucket = repliesByParent.get(c.parentId) ?? []
+      bucket.push(c)
+      repliesByParent.set(c.parentId, bucket)
+    } else {
+      topLevel.push(c)
+    }
+  }
+
+  const formatEntry = (c: CommentEntry): string => {
+    const isReply = Boolean(c.parentId && parentIds.has(c.parentId))
+    const hashes = isReply ? '###' : '##'
+    const replyPart = isReply ? ` · reply-to:${c.parentId}` : ''
     const editedPart = c.editedAt ? ` · edited:${c.editedAt}` : ''
-    const header = `## ${c.timestamp} · @${c.author} · id:${c.id}${editedPart}`
+    const header = `${hashes} ${c.timestamp} · @${c.author} · id:${c.id}${replyPart}${editedPart}`
     const body = c.bodyMarkdown.trim()
     const thumbs = Array.from(
       new Set((c.thumbs || []).map((u) => u.trim().replace(/^@+/, '').toLowerCase()).filter(Boolean)),
@@ -263,12 +284,21 @@ export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
     if (thumbs.length > 0) {
       footerLines.push(`> thumbs: ${thumbs.map((u) => `@${u}`).join(', ')}`)
     }
-    if (c.resolvedBy && c.resolvedAt) {
+    if (!isReply && c.resolvedBy && c.resolvedAt) {
       footerLines.push(`> resolved: @${c.resolvedBy.toLowerCase()} · ${c.resolvedAt}`)
     }
     const footer = footerLines.length > 0 ? `\n\n${footerLines.join('\n')}` : ''
     return `${header}\n\n${body}${footer}`
-  })
+  }
+
+  const blocks: string[] = []
+  for (const parent of topLevel) {
+    blocks.push(formatEntry(parent))
+    const replies = repliesByParent.get(parent.id) ?? []
+    for (const reply of replies) {
+      blocks.push(formatEntry(reply))
+    }
+  }
 
   return `# Comments\n\n${blocks.join('\n\n')}\n`
 }

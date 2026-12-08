@@ -14,7 +14,7 @@ import { parseCommentsMarkdown, serializeCommentsMarkdown } from './parser'
 import type { CommentEntry, CommentStoreAdapter } from './types'
 
 const COMMENTS_FILENAME = 'comments.md'
-const HEADER_COUNT_RE = /^##\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+·\s+@/gm
+const HEADER_COUNT_RE = /^#{2,3}\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+·\s+@/gm
 
 /**
  * Resolves the root directory for a Markdown page-bundle content type.

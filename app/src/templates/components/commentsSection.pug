@@ -2,7 +2,7 @@
 //- Self-registers Tiptap WYSIWYG (`comment` preset) and `comments.js` via `useScript()`.
 include /templates/components/icon
 
-mixin commentCardItem(c, isArchived)
+mixin commentCardItem(c, isArchived, isReply)
   - const thumbList = Array.isArray(c.thumbs) ? c.thumbs : []
   - const thumbTitle = thumbList.length > 0 ? `Thumbs up: ${thumbList.map((u) => `@${u}`).join(', ')}` : 'Thumbs up this comment'
   - const thumbAria = thumbList.length > 0 ? `${thumbList.length} thumbs up: ${thumbList.map((u) => `@${u}`).join(', ')}` : 'Thumbs up this comment'
@@ -10,9 +10,11 @@ mixin commentCardItem(c, isArchived)
   article.comment-card(
     id=`comment-${c.id}`,
     data-comment-id=c.id,
+    data-parent-id=(c.parentId || undefined),
+    data-is-reply=(isReply ? 'true' : 'false'),
     data-comment-markdown=c.bodyMarkdown,
-    data-resolved=(c.isResolved ? 'true' : 'false'),
-    class=[c.needsAck ? 'is-needs-ack' : '', c.isResolved ? 'is-resolved' : ''].filter(Boolean).join(' ')
+    data-resolved=(!isReply && c.isResolved ? 'true' : 'false'),
+    class=[isReply ? 'is-reply' : '', c.needsAck ? 'is-needs-ack' : '', !isReply && c.isResolved ? 'is-resolved' : ''].filter(Boolean).join(' ')
   )
     header.comment-card-header
       if c.authorAvatarUrl
@@ -26,7 +28,7 @@ mixin commentCardItem(c, isArchived)
         time.comment-time(title=c.timestamp, datetime=c.timestamp)= c.relativeTime || c.timestamp
         if c.editedAt
           small.comment-edited(title=`Edited ${c.editedAt}`) (edited)
-        if c.isResolved
+        if !isReply && c.isResolved
           span.comment-resolved-badge(data-comment-resolved-badge="true") ✓ Resolved
       .comment-actions
         button.outline.comment-action-btn.comment-thumb-btn(
@@ -40,7 +42,12 @@ mixin commentCardItem(c, isArchived)
         )
           span(aria-hidden="true") 👍
           span.comment-thumb-count= thumbList.length > 0 ? ` ${thumbList.length}` : ''
-        if !isArchived
+        if !isReply && !isArchived
+          button.outline.comment-action-btn(
+            type="button",
+            data-action="reply-comment",
+            hidden=(c.isResolved ? true : undefined)
+          ) Reply
           button.outline.comment-action-btn(
             type="button",
             data-action="toggle-resolve"
@@ -57,18 +64,35 @@ mixin commentCardItem(c, isArchived)
           button.outline.comment-action-btn(type="button", data-action="delete-comment") Delete
     .comment-body-wrap
       .comment-body(data-comment-body="true")!= c.bodyHtml
-      if c.isResolved && c.resolvedBy
+      if !isReply && c.isResolved && c.resolvedBy
         footer.comment-resolved-meta(data-comment-resolved-meta="true")
           small(title=c.resolvedAt)= `✓ Resolved by @${c.resolvedBy}${c.resolvedRelativeTime ? ` · ${c.resolvedRelativeTime}` : ''}`
       if c.acknowledgedBy && c.acknowledgedBy.length > 0
         footer.comment-ack-receipts
           small= `✓ Seen by ${c.acknowledgedBy.map((u) => `@${u}`).join(', ')}`
 
+mixin commentThreadItem(thread, isArchived)
+  .comment-thread(
+    data-thread-id=thread.parent.id,
+    class=(thread.parent.isResolved ? 'is-resolved' : '')
+  )
+    +commentCardItem(thread.parent, isArchived, false)
+    .comment-replies(
+      data-thread-replies=thread.parent.id,
+      hidden=(thread.replies.length === 0 ? true : undefined)
+    )
+      each r in thread.replies
+        +commentCardItem(r, isArchived, true)
+
 mixin commentsSection(opts)
   - const o = opts || {}
   - const list = Array.isArray(o.comments) ? o.comments : []
-  - const visibleList = list.filter((c) => !c.isCollapsedResolved)
-  - const olderResolvedList = list.filter((c) => c.isCollapsedResolved)
+  - const repliesByParent = new Map()
+  - const parentIds = new Set(list.filter((c) => !c.parentId).map((c) => c.id))
+  - for (const c of list) { if (c.parentId && parentIds.has(c.parentId)) { const arr = repliesByParent.get(c.parentId) || []; arr.push(c); repliesByParent.set(c.parentId, arr); } }
+  - const threads = list.filter((c) => !c.parentId || !parentIds.has(c.parentId)).map((parent) => ({ parent, replies: repliesByParent.get(parent.id) || [] }))
+  - const visibleThreads = threads.filter((t) => !t.parent.isCollapsedResolved)
+  - const olderResolvedThreads = threads.filter((t) => t.parent.isCollapsedResolved)
   - const viewerSource = (user && (user.displayName || user.username)) ? String(user.displayName || user.username).trim() : 'Me'
   - const viewerWords = viewerSource.split(/[\s._-]+/).filter(Boolean)
   - const viewerInitials = viewerWords.length >= 2 ? `${viewerWords[0][0]}${viewerWords[viewerWords.length - 1][0]}`.toUpperCase() : viewerSource.slice(0, 2).toUpperCase()
@@ -94,20 +118,20 @@ mixin commentsSection(opts)
     p.comments-status.sr-only(role="status", aria-live="polite", data-comments-status="true")
 
     .comments-list(data-comments-list="true")
-      if visibleList.length === 0 && olderResolvedList.length === 0
+      if visibleThreads.length === 0 && olderResolvedThreads.length === 0
         p.comments-empty(data-comments-empty="true") No comments yet. Start the conversation below!
       else
-        each c in visibleList
-          +commentCardItem(c, o.isArchived)
+        each t in visibleThreads
+          +commentThreadItem(t, o.isArchived)
 
     details.comments-resolved(
       data-comments-resolved-wrap="true",
-      hidden=(olderResolvedList.length === 0 ? true : undefined)
+      hidden=(olderResolvedThreads.length === 0 ? true : undefined)
     )
-      summary(data-comments-resolved-summary="true")= `Older Resolved (${olderResolvedList.length})`
+      summary(data-comments-resolved-summary="true")= `Older Resolved (${olderResolvedThreads.length})`
       .comments-resolved-list(data-comments-resolved-list="true")
-        each c in olderResolvedList
-          +commentCardItem(c, o.isArchived)
+        each t in olderResolvedThreads
+          +commentThreadItem(t, o.isArchived)
 
     if o.isArchived
       p.comments-locked

@@ -5,6 +5,8 @@
 /** Canonical persisted comment parsed from (or serialized to) `comments.md`. */
 export interface CommentEntry {
   id: string
+  /** Parent comment ID for 1-level replies (omitted on top-level comments). */
+  parentId?: string
   timestamp: string
   author: string
   editedAt?: string

@@ -1,8 +1,9 @@
 /**
  * @file Interactive client controller for the reusable `+commentsSection` component:
- * handles progressive-disclosure composer, `Cmd/Ctrl + Enter` submit, inline Tiptap editing,
- * deletion, thumbs-up reactions, Resolve/Reopen toggling, inline `@mention` acknowledgment,
- * per-item thread muting, and `#comment-<id>` deep-link highlighting.
+ * handles progressive-disclosure composer, 1-level inline Reply composer, `Cmd/Ctrl + Enter`
+ * submit, inline Tiptap editing, cascade deletion, thumbs-up reactions, Resolve/Reopen
+ * toggling (keeping freshly resolved threads visible inline for 7 days), inline `@mention`
+ * acknowledgment, per-item thread muting, and `#comment-<id>` deep-link highlighting.
  */
 
 import { apiClient } from './apiClient'
@@ -11,6 +12,7 @@ import { clearTiptapEditor, getTiptapEditor, mountTiptapShell } from './tiptap-e
 
 interface RenderedCommentDto {
   id: string
+  parentId?: string
   timestamp: string
   relativeTime?: string
   author: string
@@ -98,6 +100,48 @@ function bindCtrlEnterSubmit(form: HTMLFormElement): void {
 }
 
 /**
+ * Builds a Tiptap `comment`-preset editor shell DOM subtree for inline editing or replying.
+ *
+ * @param fieldId - Unique DOM ID for the backing textarea
+ * @param initialValue - Initial Markdown value
+ * @param toolbarLabel - Accessible toolbar label
+ * @returns `{ shell, textarea }`
+ */
+function buildInlineTiptapShell(
+  fieldId: string,
+  initialValue: string,
+  toolbarLabel: string,
+): { shell: HTMLElement; textarea: HTMLTextAreaElement } {
+  const shell = document.createElement('div')
+  shell.className = 'tiptap-shell'
+  shell.dataset.tiptapEditor = 'true'
+  shell.dataset.fieldId = fieldId
+  shell.dataset.preset = 'comment'
+  shell.dataset.readonly = 'false'
+  shell.dataset.tiptapConfig = JSON.stringify({ preset: 'comment' })
+
+  const toolbar = document.createElement('div')
+  toolbar.className = 'tiptap-toolbar'
+  toolbar.setAttribute('role', 'toolbar')
+  toolbar.setAttribute('aria-label', toolbarLabel)
+  shell.appendChild(toolbar)
+
+  const surface = document.createElement('div')
+  surface.className = 'tiptap-surface'
+  shell.appendChild(surface)
+
+  const textarea = document.createElement('textarea')
+  textarea.id = fieldId
+  textarea.name = 'body'
+  textarea.className = 'tiptap-source'
+  textarea.rows = 3
+  textarea.value = initialValue
+  shell.appendChild(textarea)
+
+  return { shell, textarea }
+}
+
+/**
  * Creates a comment `<article class="comment-card">` DOM element from an API response.
  *
  * @param comment - Rendered comment payload from the server
@@ -105,19 +149,27 @@ function bindCtrlEnterSubmit(form: HTMLFormElement): void {
  * @returns Constructed `<article>` element
  */
 function createCommentCardElement(comment: RenderedCommentDto, isArchived: boolean): HTMLElement {
+  const isReply = Boolean(comment.parentId)
   const article = document.createElement('article')
   const classes = ['comment-card']
+  if (isReply) {
+    classes.push('is-reply')
+  }
   if (comment.needsAck) {
     classes.push('is-needs-ack')
   }
-  if (comment.isResolved) {
+  if (!isReply && comment.isResolved) {
     classes.push('is-resolved')
   }
   article.className = classes.join(' ')
   article.id = `comment-${comment.id}`
   article.dataset.commentId = comment.id
+  if (comment.parentId) {
+    article.dataset.parentId = comment.parentId
+  }
+  article.dataset.isReply = String(isReply)
   article.dataset.commentMarkdown = comment.bodyMarkdown
-  article.dataset.resolved = comment.isResolved ? 'true' : 'false'
+  article.dataset.resolved = !isReply && comment.isResolved ? 'true' : 'false'
 
   const header = document.createElement('header')
   header.className = 'comment-card-header'
@@ -169,6 +221,14 @@ function createCommentCardElement(comment: RenderedCommentDto, isArchived: boole
     authorMeta.appendChild(edited)
   }
 
+  if (!isReply && comment.isResolved) {
+    const badge = document.createElement('span')
+    badge.className = 'comment-resolved-badge'
+    badge.setAttribute('data-comment-resolved-badge', 'true')
+    badge.textContent = '✓ Resolved'
+    authorMeta.appendChild(badge)
+  }
+
   header.appendChild(authorMeta)
 
   const actions = document.createElement('div')
@@ -190,7 +250,17 @@ function createCommentCardElement(comment: RenderedCommentDto, isArchived: boole
   syncThumbButton(thumbBtn, thumbList, Boolean(comment.hasThumbedUp))
   actions.appendChild(thumbBtn)
 
-  if (!isArchived) {
+  if (!isReply && !isArchived) {
+    const replyBtn = document.createElement('button')
+    replyBtn.type = 'button'
+    replyBtn.className = 'outline comment-action-btn'
+    replyBtn.dataset.action = 'reply-comment'
+    replyBtn.textContent = 'Reply'
+    if (comment.isResolved) {
+      replyBtn.hidden = true
+    }
+    actions.appendChild(replyBtn)
+
     const resolveBtn = document.createElement('button')
     resolveBtn.type = 'button'
     resolveBtn.className = 'outline comment-action-btn'
@@ -239,7 +309,7 @@ function createCommentCardElement(comment: RenderedCommentDto, isArchived: boole
   body.innerHTML = comment.bodyHtml
   bodyWrap.appendChild(body)
 
-  if (comment.isResolved && comment.resolvedBy) {
+  if (!isReply && comment.isResolved && comment.resolvedBy) {
     const resFooter = document.createElement('footer')
     resFooter.className = 'comment-resolved-meta'
     resFooter.dataset.commentResolvedMeta = 'true'
@@ -263,6 +333,133 @@ function createCommentCardElement(comment: RenderedCommentDto, isArchived: boole
 
   article.appendChild(bodyWrap)
   return article
+}
+
+/**
+ * Wraps a newly created top-level comment card in a `.comment-thread` container with
+ * an empty `.comment-replies` slot ready for 1-level replies.
+ *
+ * @param comment - Newly created top-level comment
+ * @param isArchived - Whether the parent content item is archived
+ * @returns `.comment-thread` wrapper element
+ */
+function createCommentThreadElement(comment: RenderedCommentDto, isArchived: boolean): HTMLElement {
+  const thread = document.createElement('div')
+  thread.className = comment.isResolved ? 'comment-thread is-resolved' : 'comment-thread'
+  thread.dataset.threadId = comment.id
+  thread.appendChild(createCommentCardElement(comment, isArchived))
+
+  const repliesWrap = document.createElement('div')
+  repliesWrap.className = 'comment-replies'
+  repliesWrap.dataset.threadReplies = comment.id
+  repliesWrap.hidden = true
+  thread.appendChild(repliesWrap)
+
+  return thread
+}
+
+/**
+ * Opens an inline Tiptap (`comment` preset) reply composer beneath a top-level thread.
+ *
+ * @param threadEl - Target `.comment-thread` container
+ * @param parentId - Top-level parent comment ID
+ * @param baseApi - Encoded `/api/comments/...` base URL
+ * @param isArchived - Whether the parent content item is archived
+ * @param updateCounts - Count refresh callback
+ * @param announce - Status announcement callback
+ */
+function openInlineReplyComposer(
+  threadEl: HTMLElement,
+  parentId: string,
+  baseApi: string,
+  isArchived: boolean,
+  updateCounts: () => void,
+  announce: (msg: string, isError?: boolean) => void,
+): void {
+  const existing = threadEl.querySelector<HTMLFormElement>('.comment-reply-form')
+  if (existing) {
+    const shell = existing.querySelector<HTMLElement>('.tiptap-shell')
+    if (shell) {
+      getTiptapEditor(shell)?.commands.focus()
+    }
+    return
+  }
+
+  const repliesEl = threadEl.querySelector<HTMLElement>(`[data-thread-replies="${parentId}"]`)
+  const form = document.createElement('form')
+  form.className = 'comment-reply-form'
+
+  const fieldId = `reply_comment_${parentId}`
+  const label = document.createElement('label')
+  label.id = `${fieldId}_label`
+  label.htmlFor = fieldId
+  label.className = 'sr-only'
+  label.textContent = 'Write a reply'
+  form.appendChild(label)
+
+  const { shell, textarea } = buildInlineTiptapShell(fieldId, '', 'Reply formatting')
+  form.appendChild(shell)
+
+  const btnRow = document.createElement('div')
+  btnRow.className = 'comment-composer-actions'
+
+  const hint = document.createElement('small')
+  hint.textContent = 'Type @ to mention · Ctrl+Enter to reply'
+  btnRow.appendChild(hint)
+
+  const buttons = document.createElement('div')
+  buttons.className = 'comment-composer-buttons'
+
+  const cancelBtn = document.createElement('button')
+  cancelBtn.type = 'button'
+  cancelBtn.className = 'outline'
+  cancelBtn.textContent = 'Cancel'
+  cancelBtn.addEventListener('click', () => {
+    form.remove()
+  })
+
+  const postBtn = document.createElement('button')
+  postBtn.type = 'submit'
+  postBtn.textContent = 'Post Reply'
+
+  buttons.appendChild(cancelBtn)
+  buttons.appendChild(postBtn)
+  btnRow.appendChild(buttons)
+  form.appendChild(btnRow)
+
+  threadEl.appendChild(form)
+  const editor = mountTiptapShell(shell)
+  bindCtrlEnterSubmit(form)
+  editor?.commands.focus()
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const body = textarea.value.trim()
+    if (!body) {
+      announce('Please enter a reply before posting.', true)
+      return
+    }
+    postBtn.disabled = true
+    const res = await apiClient.post<{ comment: RenderedCommentDto }>(baseApi, {
+      body,
+      parentId,
+    })
+    postBtn.disabled = false
+
+    if (!res.ok || !res.data?.comment) {
+      announce(res.error || 'Failed to post reply.', true)
+      return
+    }
+
+    const replyCard = createCommentCardElement(res.data.comment, isArchived)
+    if (repliesEl) {
+      repliesEl.hidden = false
+      repliesEl.appendChild(replyCard)
+    }
+    form.remove()
+    updateCounts()
+    announce('Reply posted.')
+  })
 }
 
 /**
@@ -299,32 +496,11 @@ function openInlineCommentEditor(
   label.textContent = 'Edit comment'
   form.appendChild(label)
 
-  const shell = document.createElement('div')
-  shell.className = 'tiptap-shell'
-  shell.dataset.tiptapEditor = 'true'
-  shell.dataset.fieldId = fieldId
-  shell.dataset.preset = 'comment'
-  shell.dataset.readonly = 'false'
-  shell.dataset.tiptapConfig = JSON.stringify({ preset: 'comment' })
-
-  const toolbar = document.createElement('div')
-  toolbar.className = 'tiptap-toolbar'
-  toolbar.setAttribute('role', 'toolbar')
-  toolbar.setAttribute('aria-label', 'Edit comment formatting')
-  shell.appendChild(toolbar)
-
-  const surface = document.createElement('div')
-  surface.className = 'tiptap-surface'
-  shell.appendChild(surface)
-
-  const textarea = document.createElement('textarea')
-  textarea.id = fieldId
-  textarea.name = 'body'
-  textarea.className = 'tiptap-source'
-  textarea.rows = 3
-  textarea.value = existingMd
-  shell.appendChild(textarea)
-
+  const { shell, textarea } = buildInlineTiptapShell(
+    fieldId,
+    existingMd,
+    'Edit comment formatting',
+  )
   form.appendChild(shell)
 
   const btnRow = document.createElement('div')
@@ -395,7 +571,7 @@ function openInlineCommentEditor(
 
 /**
  * Highlights and scrolls to a `#comment-<id>` deep-link target, automatically opening
- * `<details class="comments-resolved">` if the targeted comment is resolved.
+ * `<details class="comments-resolved">` if the targeted comment or its parent is collapsed.
  *
  * @param section - Comments section root element
  */
@@ -452,16 +628,17 @@ function initCommentsSection(section: HTMLElement): void {
   }
 
   const updateCounts = () => {
-    const activeCount = activeListEl ? activeListEl.querySelectorAll('.comment-card').length : 0
-    const resolvedCount = resolvedListEl ? resolvedListEl.querySelectorAll('.comment-card').length : 0
-    const totalCount = activeCount + resolvedCount
+    const totalCount = section.querySelectorAll('.comment-card').length
+    const resolvedThreadCount = resolvedListEl
+      ? resolvedListEl.querySelectorAll('.comment-thread').length
+      : 0
 
     if (headingSpan) {
       headingSpan.textContent = ` Comments (${totalCount})`
     }
     if (resolvedWrapEl && resolvedSummaryEl) {
-      resolvedSummaryEl.textContent = `Older Resolved (${resolvedCount})`
-      resolvedWrapEl.hidden = resolvedCount === 0
+      resolvedSummaryEl.textContent = `Older Resolved (${resolvedThreadCount})`
+      resolvedWrapEl.hidden = resolvedThreadCount === 0
     }
     if (activeListEl) {
       const emptyEl = activeListEl.querySelector('[data-comments-empty="true"]')
@@ -529,8 +706,8 @@ function initCommentsSection(section: HTMLElement): void {
         announce(res.error || 'Failed to post comment.', true)
         return
       }
-      const card = createCommentCardElement(res.data.comment, isArchived)
-      activeListEl.appendChild(card)
+      const thread = createCommentThreadElement(res.data.comment, isArchived)
+      activeListEl.appendChild(thread)
       collapseComposer()
       updateCounts()
       announce('Comment posted.')
@@ -574,6 +751,16 @@ function initCommentsSection(section: HTMLElement): void {
       return
     }
 
+    if (action === 'reply-comment') {
+      const parentId = card.dataset.commentId || ''
+      const threadEl = card.closest<HTMLElement>('.comment-thread')
+      if (!parentId || !threadEl) {
+        return
+      }
+      openInlineReplyComposer(threadEl, parentId, baseApi, isArchived, updateCounts, announce)
+      return
+    }
+
     if (action === 'toggle-thumb') {
       const commentId = card.dataset.commentId || ''
       if (!commentId) {
@@ -597,6 +784,7 @@ function initCommentsSection(section: HTMLElement): void {
 
     if (action === 'toggle-resolve') {
       const commentId = card.dataset.commentId || ''
+      const threadEl = card.closest<HTMLElement>('.comment-thread')
       if (!commentId) {
         return
       }
@@ -612,7 +800,16 @@ function initCommentsSection(section: HTMLElement): void {
         const isResolved = res.data.isResolved
         card.dataset.resolved = String(isResolved)
         card.classList.toggle('is-resolved', isResolved)
+        threadEl?.classList.toggle('is-resolved', isResolved)
         btn.textContent = isResolved ? 'Reopen' : 'Resolve'
+
+        const replyBtn = card.querySelector<HTMLButtonElement>('[data-action="reply-comment"]')
+        if (replyBtn) {
+          replyBtn.hidden = isResolved
+        }
+        if (isResolved) {
+          threadEl?.querySelector('.comment-reply-form')?.remove()
+        }
 
         const authorMeta = card.querySelector('.comment-author-meta')
         const existingBadge = card.querySelector('[data-comment-resolved-badge="true"]')
@@ -620,7 +817,7 @@ function initCommentsSection(section: HTMLElement): void {
         const existingMeta = card.querySelector('[data-comment-resolved-meta="true"]')
 
         if (isResolved && res.data.resolvedBy) {
-          // Keep freshly resolved comments inline for 7 days so they do not abruptly vanish
+          // Keep freshly resolved threads inline for 7 days so they do not abruptly vanish
           if (!existingBadge && authorMeta) {
             const badge = document.createElement('span')
             badge.className = 'comment-resolved-badge'
@@ -644,8 +841,8 @@ function initCommentsSection(section: HTMLElement): void {
         } else {
           existingBadge?.remove()
           existingMeta?.remove()
-          if (activeListEl && card.parentElement !== activeListEl) {
-            activeListEl.appendChild(card)
+          if (activeListEl && threadEl && threadEl.parentElement !== activeListEl) {
+            activeListEl.appendChild(threadEl)
           }
         }
         updateCounts()
@@ -688,16 +885,36 @@ function initCommentsSection(section: HTMLElement): void {
       if (!commentId) {
         return
       }
-      if (!window.confirm('Delete this comment?')) {
+      const isReply = card.dataset.isReply === 'true'
+      const threadEl = card.closest<HTMLElement>('.comment-thread')
+      const replyCount =
+        !isReply && threadEl
+          ? threadEl.querySelectorAll('.comment-replies .comment-card').length
+          : 0
+      const confirmMsg = isReply
+        ? 'Delete this reply?'
+        : replyCount > 0
+          ? `Delete this comment and its ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}?`
+          : 'Delete this comment?'
+
+      if (!window.confirm(confirmMsg)) {
         return
       }
       btn.disabled = true
       const res = await apiClient.delete(`${baseApi}/${encodeURIComponent(commentId)}`)
       btn.disabled = false
       if (res.ok) {
-        card.remove()
+        if (!isReply && threadEl) {
+          threadEl.remove()
+        } else {
+          const repliesWrap = card.closest<HTMLElement>('.comment-replies')
+          card.remove()
+          if (repliesWrap && repliesWrap.querySelectorAll('.comment-card').length === 0) {
+            repliesWrap.hidden = true
+          }
+        }
         updateCounts()
-        announce('Comment deleted.')
+        announce(isReply ? 'Reply deleted.' : 'Comment deleted.')
       } else {
         announce(res.error || 'Failed to delete comment.', true)
       }

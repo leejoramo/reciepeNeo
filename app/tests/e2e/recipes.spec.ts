@@ -448,18 +448,39 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await thumbBtn.click()
     await expect(thumbBtn).toHaveAttribute('aria-pressed', 'false')
 
-    // Resolve comment -> stays visible inline for 7 days with ✓ Resolved badge, then Reopen
-    await card.getByRole('button', { name: 'Resolve' }).click()
-    await expect(card).toHaveClass(/is-resolved/)
-    await expect(card.locator('[data-comment-resolved-badge="true"]')).toContainText('Resolved')
-    await expect(card.locator('[data-comment-resolved-meta="true"]')).toContainText('Resolved by @')
-    expect(await getAxeViolations(page)).toEqual([])
-    await card.getByRole('button', { name: 'Reopen' }).click()
-    await expect(card).not.toHaveClass(/is-resolved/)
-    await expect(card.locator('[data-comment-resolved-badge="true"]')).toHaveCount(0)
+    // Post a 1-level reply via inline Reply composer + Ctrl+Enter
+    const thread = commentsSection.locator('.comment-thread').last()
+    await card.getByRole('button', { name: 'Reply' }).click()
+    const replyEditor = thread.locator('.comment-reply-form .ProseMirror')
+    await expect(replyEditor).toBeVisible()
+    await replyEditor.click()
+    await replyEditor.type('First-level E2E reply!')
+    await page.keyboard.press('Control+Enter')
 
-    // Inline Edit
-    const reopenedCard = commentsSection.locator('.comment-card').last()
+    const replyCard = thread.locator('.comment-replies .comment-card').last()
+    await expect(replyCard).toContainText('First-level E2E reply!')
+    await expect(replyCard.getByRole('button', { name: 'Resolve' })).toHaveCount(0)
+    await expect(replyCard.getByRole('button', { name: 'Reply' })).toHaveCount(0)
+    await expect(commentsSection.locator('#comments-heading')).toContainText(
+      `Comments (${initialCount + 2})`,
+    )
+
+    // Resolve parent comment -> stays visible inline for 7 days with ✓ Resolved badge, hides Reply
+    const parentCard = thread.locator('.comment-card').first()
+    await parentCard.getByRole('button', { name: 'Resolve' }).click()
+    await expect(parentCard).toHaveClass(/is-resolved/)
+    await expect(thread).toHaveClass(/is-resolved/)
+    await expect(parentCard.getByRole('button', { name: 'Reply' })).toBeHidden()
+    await expect(parentCard.locator('[data-comment-resolved-badge="true"]')).toContainText('Resolved')
+    await expect(parentCard.locator('[data-comment-resolved-meta="true"]')).toContainText('Resolved by @')
+    expect(await getAxeViolations(page)).toEqual([])
+    await parentCard.getByRole('button', { name: 'Reopen' }).click()
+    await expect(parentCard).not.toHaveClass(/is-resolved/)
+    await expect(parentCard.getByRole('button', { name: 'Reply' })).toBeVisible()
+    await expect(parentCard.locator('[data-comment-resolved-badge="true"]')).toHaveCount(0)
+
+    // Inline Edit on parent comment
+    const reopenedCard = parentCard
     await reopenedCard.getByRole('button', { name: 'Edit' }).click()
     const editEditor = reopenedCard.locator('.comment-edit-form .ProseMirror')
     await expect(editEditor).toBeVisible()
@@ -470,7 +491,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(reopenedCard).toContainText('Updated E2E comment text!')
     await expect(reopenedCard.locator('.comment-edited')).toBeVisible()
 
-    // Delete comment (auto-accept confirm dialog) so repo stays clean
+    // Cascade-delete parent + reply (auto-accept confirm dialog) so repo stays clean
     page.once('dialog', (dialog) => dialog.accept())
     await reopenedCard.getByRole('button', { name: 'Delete' }).click()
     await expect(commentsSection.locator('#comments-heading')).toContainText(
