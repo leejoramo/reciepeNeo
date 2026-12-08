@@ -43,6 +43,20 @@ export const API_DOCS_REGISTRY: ApiDocEntry[] = [
     routePath: '/api/search/index',
     filename: 'search.md',
   },
+  {
+    id: 'comments',
+    title: 'Comments & Reactions API',
+    method: 'GET / POST / PUT / DELETE',
+    routePath: '/api/comments',
+    filename: 'comments.md',
+  },
+  {
+    id: 'notifications',
+    title: 'Notifications & Atom Feeds',
+    method: 'GET / POST',
+    routePath: '/api/notifications',
+    filename: 'notifications.md',
+  },
 ]
 
 const DOCS_DIR = path.resolve(import.meta.dir, 'api', 'docs')

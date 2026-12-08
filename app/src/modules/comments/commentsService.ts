@@ -34,6 +34,7 @@ import {
   generateCommentId,
   getAuthorInitials,
   isAllowedReactionEmoji,
+  type MentionUserProfile,
   normalizeReactionsMap,
   renderCommentHtml,
   stripBlockMarkdown,
@@ -179,10 +180,8 @@ function isModeratorOnScope(user: AuthUser | null | undefined, scopePath: string
   return roles.has('publisher') || roles.has('super user')
 }
 
-function loadUserProfileMap(
-  db: Database,
-): Map<string, { displayName: string; avatarUrl: string | null }> {
-  const map = new Map<string, { displayName: string; avatarUrl: string | null }>()
+function loadUserProfileMap(db: Database): Map<string, MentionUserProfile> {
+  const map = new Map<string, MentionUserProfile>()
   try {
     const rows = db
       .query<{ id: number; username: string; display_name: string; avatar_version: number }, []>(
@@ -190,9 +189,11 @@ function loadUserProfileMap(
       )
       .all()
     for (const r of rows) {
+      const displayName = (r.display_name || r.username).trim()
       map.set(r.username.toLowerCase(), {
-        displayName: (r.display_name || r.username).trim(),
+        displayName,
         avatarUrl: buildUserAvatarUrl(r.id, r.avatar_version),
+        initials: getAuthorInitials(displayName, r.username),
       })
     }
   } catch {
@@ -244,6 +245,7 @@ function toRenderedComment(
     canModerate: boolean
     authorDisplayName: string
     authorAvatarUrl: string | null
+    mentionProfiles?: ReadonlyMap<string, MentionUserProfile>
     ackInfo?: { needsAck: boolean; eventId?: number; acknowledgedBy: string[] }
   },
 ): RenderedComment {
@@ -267,7 +269,7 @@ function toRenderedComment(
       : {}),
     reactions,
     userReaction: findUserReaction(reactions, opts.viewerUsername),
-    bodyHtml: renderCommentHtml(entry.bodyMarkdown),
+    bodyHtml: renderCommentHtml(entry.bodyMarkdown, opts.mentionProfiles),
     canEdit: !opts.parent.isArchived && isAuthor,
     canDelete: !opts.parent.isArchived && (isAuthor || opts.canModerate),
     needsAck: Boolean(opts.ackInfo?.needsAck),
@@ -305,6 +307,7 @@ export function listRenderedComments(
       canModerate,
       authorDisplayName: profile?.displayName || entry.author,
       authorAvatarUrl: profile?.avatarUrl ?? null,
+      mentionProfiles: profileMap,
       ackInfo: ackMap.get(entry.id),
     })
   })
@@ -403,12 +406,14 @@ export async function addComment(
     db,
   )
 
+  const profileMap = newEntry.mentions.length > 0 ? loadUserProfileMap(db) : undefined
   return toRenderedComment(newEntry, {
     parent,
     viewerUsername: user.username.toLowerCase(),
     canModerate: true,
     authorDisplayName: user.displayName || user.username,
     authorAvatarUrl: user.avatarUrl ?? null,
+    mentionProfiles: profileMap,
     ackInfo: { needsAck: false, eventId, acknowledgedBy: [] },
   })
 }
@@ -477,12 +482,14 @@ export async function editComment(
   )
 
   const ackMap = getCommentAckMap(parent.contentType, parent.contentId, user.id, db)
+  const profileMap = updatedEntry.mentions.length > 0 ? loadUserProfileMap(db) : undefined
   return toRenderedComment(updatedEntry, {
     parent,
     viewerUsername: user.username.toLowerCase(),
     canModerate: true,
     authorDisplayName: user.displayName || user.username,
     authorAvatarUrl: user.avatarUrl ?? null,
+    mentionProfiles: profileMap,
     ackInfo: ackMap.get(commentId),
   })
 }

@@ -1296,13 +1296,47 @@ button.comment-composer-trigger:focus-visible {
 }
 
 .mention {
-  display: inline-block;
-  padding: 0.02rem 0.35rem;
-  border-radius: 0.3rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 28px;
+  padding: 0 0.55rem 0 0;
+  border-radius: 999px;
   background: var(--rs-chip-accent-bg);
   border: 1px solid var(--rs-chip-accent-border);
   color: var(--rs-chip-accent-fg);
   font-weight: 600;
+  line-height: 1;
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.mention-avatar-img {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  max-width: none;
+  margin: 0;
+  border-radius: 999px;
+  object-fit: cover;
+  display: block;
+}
+
+.mention-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--rs-surface);
+  color: var(--rs-chip-accent-fg);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
 }
 
 /* Notifications Hub Page */

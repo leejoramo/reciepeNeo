@@ -115,10 +115,14 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
     expect(cleaned).toContain('Keep **bold** and `code` and @lee.')
   })
 
-  it('sanitizes comment HTML strictly to inline elements, blocks XSS, and highlights @mentions', () => {
+  it('sanitizes comment HTML strictly to inline elements, blocks XSS, and renders @mentions with avatars', () => {
     const md =
-      'Try **smoked paprika** with _cream_, ~~salt~~, `350F`, [safe](https://example.com), [bad](&#x6a;avascript:alert(1)), <script>alert(1)</script> cc @sarah'
-    const html = renderCommentHtml(md)
+      'Try **smoked paprika** with _cream_, ~~salt~~, `350F`, [safe](https://example.com), [bad](&#x6a;avascript:alert(1)), <script>alert(1)</script> cc @sarah and @lee'
+    const profiles = new Map([
+      ['sarah', { displayName: 'Sarah Chef', avatarUrl: '/avatars/2?v=1', initials: 'SC' }],
+      ['lee', { displayName: 'Lee', avatarUrl: null, initials: 'LE' }],
+    ])
+    const html = renderCommentHtml(md, profiles)
 
     expect(html).toContain('<strong>smoked paprika</strong>')
     expect(html).toContain('<em>cream</em>')
@@ -128,7 +132,12 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
     expect(html).toContain('rel="noopener noreferrer"')
     expect(html).not.toContain('javascript:')
     expect(html).not.toContain('<script')
-    expect(html).toContain('<span class="mention" data-mention="sarah">@sarah</span>')
+    expect(html).toContain(
+      '<span class="mention" data-mention="sarah" title="@sarah"><img class="mention-avatar-img" src="/avatars/2?v=1" alt="" width="26" height="26">sarah</span>',
+    )
+    expect(html).toContain(
+      '<span class="mention" data-mention="lee" title="@lee"><span class="mention-avatar" aria-hidden="true">@</span>lee</span>',
+    )
   })
 
   it('round-trips comments.md preserving timestamps, authors, IDs, editedAt, and multi-paragraph bodies', () => {

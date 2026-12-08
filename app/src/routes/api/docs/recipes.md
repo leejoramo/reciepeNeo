@@ -6,12 +6,12 @@ Manage RecipeMD files stored in the Git-backed `recipes/` repository.
 
 | Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/info` | `recipes:read` | API version and collection stats |
-| `GET` | `/api/recipes` | `recipes:read` | List recipes (`?category=`, `?tag=`, `?q=`, `?page=`, `?limit=`) |
-| `POST` | `/api/recipes` | `recipes:write` | Create a recipe from raw RecipeMD `content` or structured JSON |
-| `GET` | `/api/recipes/:category/:slug` | `recipes:read` | Fetch parsed recipe JSON + scaled HTML (`?scale=2`) |
-| `PUT` | `/api/recipes/:category/:slug` | `recipes:write` | Update an existing recipe |
-| `DELETE` | `/api/recipes/:category/:slug` | `recipes:delete` | Delete a recipe and its sibling image folder |
+| `GET` | `/api/info` | `content:read` | API version and collection stats |
+| `GET` | `/api/recipes` | `content:read` | List recipes (`?category=`, `?tag=`, `?q=`, `?page=`, `?limit=`) |
+| `POST` | `/api/recipes` | `content:create` | Create a recipe from raw RecipeMD `content` or structured JSON |
+| `GET` | `/api/recipes/:category/:slug` | `content:read` | Fetch parsed recipe JSON + scaled HTML (`?scale=2`) |
+| `PUT` | `/api/recipes/:category/:slug` | `content:edit_own` / `content:edit_any` | Update an existing recipe |
+| `DELETE` | `/api/recipes/:category/:slug` | `content:delete` | Delete a recipe and its sibling image folder |
 
 ## Authentication & CSRF
 

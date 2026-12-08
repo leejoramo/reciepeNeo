@@ -465,17 +465,33 @@ function isSafeLinkHref(rawHref: string): boolean {
   return scheme === 'http' || scheme === 'https' || scheme === 'mailto'
 }
 
+/** Minimal user profile used to render inline `@mention` pills with avatars. */
+export interface MentionUserProfile {
+  displayName: string
+  avatarUrl: string | null
+  initials?: string
+}
+
+function escapeHtmlAttr(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
 /**
  * Renders comment Markdown into strictly sanitized inline-only HTML using native
- * `Bun.markdown.html` + Bun's native `HTMLRewriter`, and highlights `@mentions`.
+ * `Bun.markdown.html` + Bun's native `HTMLRewriter`, and replaces `@username` mentions
+ * with inline `{avatar} username` pills.
  *
  * @param markdown - Comment Markdown text
- * @param validUsernames - Optional set of active usernames (when provided, only known users get styled mention pills)
+ * @param mentionUsers - Optional map of lowercase username -> profile (or set of valid usernames)
  * @returns Sanitized inline HTML string
  */
 export function renderCommentHtml(
   markdown: string,
-  validUsernames?: ReadonlySet<string>,
+  mentionUsers?: ReadonlyMap<string, MentionUserProfile> | ReadonlySet<string>,
 ): string {
   const cleaned = stripBlockMarkdown(markdown)
   if (!cleaned) {
@@ -526,10 +542,22 @@ export function renderCommentHtml(
     .transform(rawHtml)
 
   // 2. Highlight @mentions in text outside HTML tags / <code> / <a>
-  return highlightMentionsInHtml(sanitized, validUsernames)
+  return highlightMentionsInHtml(sanitized, mentionUsers)
 }
 
-function highlightMentionsInHtml(html: string, validUsernames?: ReadonlySet<string>): string {
+function buildMentionPillHtml(lower: string, profile?: MentionUserProfile): string {
+  const safeUrl =
+    profile?.avatarUrl && profile.avatarUrl.startsWith('/') ? profile.avatarUrl : null
+  if (safeUrl) {
+    return `<span class="mention" data-mention="${lower}" title="@${lower}"><img class="mention-avatar-img" src="${escapeHtmlAttr(safeUrl)}" alt="" width="26" height="26">${lower}</span>`
+  }
+  return `<span class="mention" data-mention="${lower}" title="@${lower}"><span class="mention-avatar" aria-hidden="true">@</span>${lower}</span>`
+}
+
+function highlightMentionsInHtml(
+  html: string,
+  mentionUsers?: ReadonlyMap<string, MentionUserProfile> | ReadonlySet<string>,
+): string {
   let inCode = false
   let inAnchor = false
   // Split into HTML tags vs text runs
@@ -556,10 +584,17 @@ function highlightMentionsInHtml(html: string, validUsernames?: ReadonlySet<stri
         /(^|[^\w@])@([a-zA-Z0-9][a-zA-Z0-9._-]{0,31})\b/g,
         (full, prefix: string, uname: string) => {
           const lower = uname.toLowerCase()
-          if (validUsernames && !validUsernames.has(lower)) {
+          if (mentionUsers instanceof Map) {
+            const profile = mentionUsers.get(lower)
+            if (!profile) {
+              return full
+            }
+            return `${prefix}${buildMentionPillHtml(lower, profile)}`
+          }
+          if (mentionUsers && !mentionUsers.has(lower)) {
             return full
           }
-          return `${prefix}<span class="mention" data-mention="${lower}">@${lower}</span>`
+          return `${prefix}${buildMentionPillHtml(lower)}`
         },
       )
     })
