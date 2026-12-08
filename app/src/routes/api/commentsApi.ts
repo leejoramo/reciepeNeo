@@ -11,6 +11,7 @@ import {
   listMentionableUsers,
   listRenderedComments,
   resolveParentContent,
+  toggleCommentReaction,
   toggleCommentResolved,
   toggleCommentThumb,
 } from '@/modules/comments/commentsService'
@@ -197,6 +198,46 @@ export const commentsApi = new Elysia({ prefix: '/api/comments' })
           : msg.toLowerCase().includes('not found')
             ? 404
             : msg.toLowerCase().includes('archived')
+              ? 409
+              : 400
+        return { error: msg }
+      }
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
+  .post(
+    '/:contentType/:category/:slug/:commentId/reactions',
+    async (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user
+      if (!user) {
+        ctx.set.status = 401
+        return { error: 'Authentication required' }
+      }
+      const contentType = decodeURIComponent(ctx.params.contentType)
+      const contentId = `${decodeURIComponent(ctx.params.category)}/${decodeURIComponent(ctx.params.slug)}`
+      const commentId = decodeURIComponent(ctx.params.commentId)
+      const parent = resolveParentContent(contentType, contentId)
+      if (
+        !parent ||
+        !canReadContentItem(user, parent.scopePath, parent.status, parent.author)
+      ) {
+        ctx.set.status = 404
+        return { error: 'Content item not found' }
+      }
+
+      const body = (ctx.body ?? {}) as Record<string, unknown>
+      const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : ''
+
+      try {
+        return await toggleCommentReaction(user, parent, commentId, emoji)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to toggle reaction'
+        const lower = msg.toLowerCase()
+        ctx.set.status = lower.includes('forbidden')
+          ? 403
+          : lower.includes('not found')
+            ? 404
+            : lower.includes('archived')
               ? 409
               : 400
         return { error: msg }

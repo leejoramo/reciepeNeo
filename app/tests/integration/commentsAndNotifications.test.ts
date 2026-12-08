@@ -227,11 +227,12 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     expect(updated.comment.bodyHtml).toContain('<strong>nutmeg</strong>')
   })
 
-  it('toggles thumbs-up reactions on/off in comments.md quietly without emitting notifications', async () => {
+  it('toggles single-choice 4-emoji reactions in comments.md quietly without emitting notifications', async () => {
     const sarahCsrf = generateCsrfToken(readerSession)
-    const thumbOnRes = await app.handle(
+    // Add ❤️ reaction
+    const heartRes = await app.handle(
       new Request(
-        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/thumbs`,
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/reactions`,
         {
           method: 'POST',
           headers: {
@@ -239,22 +240,65 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
             Cookie: `rs_session=${readerSession}`,
             'x-csrf-token': sarahCsrf,
           },
-          body: '{}',
+          body: JSON.stringify({ emoji: '❤️' }),
         },
       ),
     )
-    expect(thumbOnRes.status).toBe(200)
-    const onData = (await thumbOnRes.json()) as { thumbs: string[]; hasThumbedUp: boolean }
-    expect(onData.thumbs).toEqual(['sarah'])
-    expect(onData.hasThumbedUp).toBe(true)
+    expect(heartRes.status).toBe(200)
+    const heartData = (await heartRes.json()) as {
+      reactions: Record<string, string[]>
+      userReaction: string | null
+    }
+    expect(heartData.reactions).toEqual({ '❤️': ['sarah'] })
+    expect(heartData.userReaction).toBe('❤️')
+
+    // Switching to 🎉 replaces ❤️ (single-choice per user)
+    const partyRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/reactions`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: JSON.stringify({ emoji: '🎉' }),
+        },
+      ),
+    )
+    expect(partyRes.status).toBe(200)
+    const partyData = (await partyRes.json()) as {
+      reactions: Record<string, string[]>
+      userReaction: string | null
+    }
+    expect(partyData.reactions).toEqual({ '🎉': ['sarah'] })
+    expect(partyData.userReaction).toBe('🎉')
 
     const rawFile = fs.readFileSync(
       path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
       'utf-8',
     )
-    expect(rawFile).toContain('> thumbs: @sarah')
+    expect(rawFile).toContain('> reactions: 🎉 @sarah')
 
-    // Superadmin has 0 notifications from Sarah's quiet thumbs-up
+    // Reject unsupported emoji -> 400
+    const badEmojiRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/reactions`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: JSON.stringify({ emoji: '🔥' }),
+        },
+      ),
+    )
+    expect(badEmojiRes.status).toBe(400)
+
+    // Superadmin has 0 notifications from Sarah's quiet reaction
     const adminCountsRes = await app.handle(
       new Request('http://localhost/api/notifications/count', {
         headers: { Cookie: `rs_session=${adminSession}` },
@@ -263,10 +307,10 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     const adminCounts = (await adminCountsRes.json()) as { totalBadgeCount: number }
     expect(adminCounts.totalBadgeCount).toBe(0)
 
-    // Toggle off removes `> thumbs:` line
-    const thumbOffRes = await app.handle(
+    // Clicking active 🎉 again toggles it off and removes `> reactions:` line
+    const offRes = await app.handle(
       new Request(
-        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/thumbs`,
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${createdCommentId}/reactions`,
         {
           method: 'POST',
           headers: {
@@ -274,20 +318,23 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
             Cookie: `rs_session=${readerSession}`,
             'x-csrf-token': sarahCsrf,
           },
-          body: '{}',
+          body: JSON.stringify({ emoji: '🎉' }),
         },
       ),
     )
-    expect(thumbOffRes.status).toBe(200)
-    const offData = (await thumbOffRes.json()) as { thumbs: string[]; hasThumbedUp: boolean }
-    expect(offData.thumbs).toEqual([])
-    expect(offData.hasThumbedUp).toBe(false)
+    expect(offRes.status).toBe(200)
+    const offData = (await offRes.json()) as {
+      reactions: Record<string, string[]>
+      userReaction: string | null
+    }
+    expect(offData.reactions).toEqual({})
+    expect(offData.userReaction).toBeNull()
 
     const rawAfter = fs.readFileSync(
       path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
       'utf-8',
     )
-    expect(rawAfter).not.toContain('> thumbs:')
+    expect(rawAfter).not.toContain('> reactions:')
   })
 
   it('toggles comment Resolve/Reopen state in comments.md quietly', async () => {

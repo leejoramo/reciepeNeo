@@ -2,6 +2,12 @@
  * @file TypeScript domain models for recipeNeo's Markdown-backed Comments System.
  */
 
+/** Curated set of 4 allowed comment reaction emojis (single-choice per user per comment). */
+export const ALLOWED_REACTION_EMOJIS = ['👍', '❤️', '🎉', '👀'] as const
+
+/** Allowed reaction emoji literal type. */
+export type ReactionEmoji = (typeof ALLOWED_REACTION_EMOJIS)[number]
+
 /** Canonical persisted comment parsed from (or serialized to) `comments.md`. */
 export interface CommentEntry {
   id: string
@@ -12,6 +18,9 @@ export interface CommentEntry {
   editedAt?: string
   bodyMarkdown: string
   mentions: string[]
+  /** Map of emoji -> deduplicated lowercase usernames (each user holds at most one emoji). */
+  reactions?: Record<string, string[]>
+  /** Legacy thumbs-up list (parsed into `reactions['👍']` for backward compatibility). */
   thumbs?: string[]
   resolvedBy?: string
   resolvedAt?: string
@@ -22,10 +31,13 @@ export interface RenderedComment extends CommentEntry {
   authorDisplayName: string
   authorInitials: string
   authorAvatarUrl?: string | null
+  isContentAuthor: boolean
   relativeTime: string
   isResolved: boolean
   isCollapsedResolved: boolean
   resolvedRelativeTime?: string
+  reactions: Record<string, string[]>
+  userReaction: ReactionEmoji | null
   thumbs: string[]
   hasThumbedUp: boolean
   bodyHtml: string

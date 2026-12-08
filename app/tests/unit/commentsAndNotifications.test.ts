@@ -12,6 +12,7 @@ import { runMigrations } from '@/database/migrations'
 import { closeDatabase, getDatabase } from '@/database/sqlite'
 import type { AuthUser, Permission } from '@/guards/auth'
 import { countBundleComments, markdownCommentStore } from '@/modules/comments/markdownStore'
+import type { CommentEntry } from '@/modules/comments/types'
 import {
   buildCommentExcerpt,
   extractMentions,
@@ -124,7 +125,7 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
   })
 
   it('round-trips comments.md preserving timestamps, authors, IDs, editedAt, and multi-paragraph bodies', () => {
-    const items = [
+    const items: CommentEntry[] = [
       {
         id: 'c_11aa22',
         timestamp: '2026-12-07 14:15:00',
@@ -139,7 +140,7 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
         editedAt: '2026-12-07 14:25:10',
         bodyMarkdown: 'Thanks @lee!',
         mentions: ['lee'],
-        thumbs: ['betty', 'veronica'],
+        reactions: { '👍': ['betty', 'veronica'], '❤️': ['lee'] },
         resolvedBy: 'lee',
         resolvedAt: '2026-12-07 16:00:00',
       },
@@ -150,18 +151,24 @@ describe('Comments Markdown parser, sanitizer, and file store', () => {
         author: 'betty',
         bodyMarkdown: 'Reply grouped under first comment!',
         mentions: [],
-        thumbs: ['lee'],
+        reactions: { '🎉': ['lee'] },
       },
     ]
 
     const md = serializeCommentsMarkdown(items)
-    expect(md).toContain('> thumbs: @betty, @veronica')
+    expect(md).toContain('> reactions: 👍 @betty, @veronica | ❤️ @lee')
     expect(md).toContain('> resolved: @lee · 2026-12-07 16:00:00')
     expect(md).toContain('### 2026-12-07 14:26:00 · @betty · id:c_55cc66 · reply-to:c_11aa22')
     // Reply should be grouped directly beneath its parent (c_11aa22), before c_33bb44
     expect(md.indexOf('id:c_55cc66')).toBeLessThan(md.indexOf('id:c_33bb44'))
     const parsed = parseCommentsMarkdown(md)
     expect(parsed).toEqual([items[0], items[2], items[1]])
+
+    // Legacy `> thumbs:` syntax still parses cleanly into `reactions['👍']`
+    const legacyParsed = parseCommentsMarkdown(
+      '# Comments\n\n## 2026-12-07 14:15:00 · @lee · id:c_999999\n\nLegacy comment.\n\n> thumbs: @betty, @veronica\n',
+    )
+    expect(legacyParsed[0].reactions).toEqual({ '👍': ['betty', 'veronica'] })
     expect(buildCommentExcerpt('Line **one**\n\nLine _two_')).toBe('Line one Line two')
     expect(buildCommentExcerpt('a'.repeat(160)).endsWith('...')).toBe(true)
   })

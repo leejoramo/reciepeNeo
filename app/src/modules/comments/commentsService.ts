@@ -33,10 +33,17 @@ import {
   extractMentions,
   generateCommentId,
   getAuthorInitials,
+  isAllowedReactionEmoji,
+  normalizeReactionsMap,
   renderCommentHtml,
   stripBlockMarkdown,
 } from './parser'
-import type { CommentEntry, RenderedComment } from './types'
+import {
+  ALLOWED_REACTION_EMOJIS,
+  type CommentEntry,
+  type ReactionEmoji,
+  type RenderedComment,
+} from './types'
 
 /** Minimal active-user entry exposed for `@mention` autocomplete (never exposes emails). */
 export interface MentionableUser {
@@ -161,9 +168,25 @@ function loadUserProfileMap(
   return map
 }
 
+function findUserReaction(
+  reactions: Record<string, string[]>,
+  username: string,
+): ReactionEmoji | null {
+  if (!username) {
+    return null
+  }
+  for (const emoji of ALLOWED_REACTION_EMOJIS) {
+    if (reactions[emoji]?.includes(username)) {
+      return emoji
+    }
+  }
+  return null
+}
+
 /**
  * Lists and renders all comments for a content item with display names, initials, avatars,
- * relative timestamps, resolution state, and per-comment edit/delete/ack flags.
+ * Author badge flags, relative timestamps, resolution state, single-choice reactions, and
+ * per-comment edit/delete/ack flags.
  *
  * @param user - Viewing AuthUser
  * @param parent - Resolved ParentContentInfo
@@ -180,11 +203,14 @@ export function listRenderedComments(
   const profileMap = loadUserProfileMap(db)
   const canModerate = isModeratorOnScope(user, parent.scopePath)
   const viewerUsername = (user?.username || '').trim().toLowerCase()
+  const contentAuthor = (parent.author || '').trim().toLowerCase()
 
   return entries.map((entry) => {
     const isAuthor = Boolean(viewerUsername) && entry.author.toLowerCase() === viewerUsername
     const ackInfo = ackMap.get(entry.id)
-    const thumbs = entry.thumbs ?? []
+    const reactions = normalizeReactionsMap(entry.reactions, entry.thumbs)
+    const thumbs = reactions['👍'] ?? []
+    const userReaction = findUserReaction(reactions, viewerUsername)
     const profile = profileMap.get(entry.author.toLowerCase())
     const authorDisplayName = profile?.displayName || entry.author
     const isResolved = Boolean(entry.resolvedBy && entry.resolvedAt)
@@ -195,14 +221,17 @@ export function listRenderedComments(
       authorDisplayName,
       authorInitials: getAuthorInitials(authorDisplayName, entry.author),
       authorAvatarUrl: profile?.avatarUrl ?? null,
+      isContentAuthor: Boolean(contentAuthor) && entry.author.toLowerCase() === contentAuthor,
       relativeTime: formatRelativeMountainTime(entry.timestamp),
       isResolved,
       isCollapsedResolved,
       ...(entry.resolvedAt
         ? { resolvedRelativeTime: formatRelativeMountainTime(entry.resolvedAt) }
         : {}),
+      reactions,
+      userReaction,
       thumbs,
-      hasThumbedUp: Boolean(viewerUsername) && thumbs.includes(viewerUsername),
+      hasThumbedUp: userReaction === '👍',
       bodyHtml: renderCommentHtml(entry.bodyMarkdown),
       canEdit: !parent.isArchived && isAuthor,
       canDelete: !parent.isArchived && (isAuthor || canModerate),
@@ -301,14 +330,18 @@ export async function addComment(
   )
 
   const authorDisplayName = user.displayName || user.username
+  const contentAuthor = (parent.author || '').trim().toLowerCase()
   return {
     ...newEntry,
     authorDisplayName,
     authorInitials: getAuthorInitials(authorDisplayName, newEntry.author),
     authorAvatarUrl: user.avatarUrl ?? null,
+    isContentAuthor: Boolean(contentAuthor) && newEntry.author.toLowerCase() === contentAuthor,
     relativeTime: formatRelativeMountainTime(newEntry.timestamp),
     isResolved: false,
     isCollapsedResolved: false,
+    reactions: {},
+    userReaction: null,
     thumbs: [],
     hasThumbedUp: false,
     bodyHtml: renderCommentHtml(cleaned),
@@ -389,15 +422,19 @@ export async function editComment(
   const ackMap = getCommentAckMap(parent.contentType, parent.contentId, user.id, db)
   const ackInfo = ackMap.get(commentId)
 
-  const thumbs = updatedEntry.thumbs ?? []
+  const reactions = normalizeReactionsMap(updatedEntry.reactions, updatedEntry.thumbs)
+  const thumbs = reactions['👍'] ?? []
   const viewerUsername = user.username.toLowerCase()
+  const userReaction = findUserReaction(reactions, viewerUsername)
   const authorDisplayName = user.displayName || user.username
+  const contentAuthor = (parent.author || '').trim().toLowerCase()
 
   return {
     ...updatedEntry,
     authorDisplayName,
     authorInitials: getAuthorInitials(authorDisplayName, updatedEntry.author),
     authorAvatarUrl: user.avatarUrl ?? null,
+    isContentAuthor: Boolean(contentAuthor) && updatedEntry.author.toLowerCase() === contentAuthor,
     relativeTime: formatRelativeMountainTime(updatedEntry.timestamp),
     isResolved: Boolean(updatedEntry.resolvedBy && updatedEntry.resolvedAt),
     isCollapsedResolved:
@@ -406,8 +443,10 @@ export async function editComment(
     ...(updatedEntry.resolvedAt
       ? { resolvedRelativeTime: formatRelativeMountainTime(updatedEntry.resolvedAt) }
       : {}),
+    reactions,
+    userReaction,
     thumbs,
-    hasThumbedUp: thumbs.includes(viewerUsername),
+    hasThumbedUp: userReaction === '👍',
     bodyHtml: renderCommentHtml(cleaned),
     canEdit: true,
     canDelete: true,
@@ -490,9 +529,92 @@ export async function deleteComment(
 }
 
 /**
- * Toggles the authenticated user's thumbs-up reaction on a comment (`> thumbs: @user1, @user2`).
+ * Toggles the authenticated user's single-choice reaction emoji (`👍`, `❤️`, `🎉`, `👀`) on a comment.
+ * Selecting a different emoji switches the user's reaction; selecting their active emoji removes it.
  * Quiet reaction: does not emit a notification and stays separate from `@mention` acknowledgment.
  * Blocked on Archived items.
+ *
+ * @param user - Authenticated user reacting
+ * @param parent - Resolved ParentContentInfo
+ * @param commentId - Target comment ID
+ * @param emoji - One of the 4 allowed reaction emojis
+ * @returns Updated `{ commentId, reactions, userReaction, thumbs, hasThumbedUp }`
+ */
+export async function toggleCommentReaction(
+  user: AuthUser,
+  parent: ParentContentInfo,
+  commentId: string,
+  emoji: string,
+): Promise<{
+  commentId: string
+  reactions: Record<string, string[]>
+  userReaction: ReactionEmoji | null
+  thumbs: string[]
+  hasThumbedUp: boolean
+}> {
+  if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
+    throw new Error('Forbidden: cannot react to unreadable content')
+  }
+  if (parent.isArchived) {
+    throw new Error('Archived content is read-only; reactions are locked.')
+  }
+  if (!isAllowedReactionEmoji(emoji)) {
+    throw new Error(`Unsupported reaction emoji: "${emoji}"`)
+  }
+
+  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
+  const idx = existing.findIndex((c) => c.id === commentId)
+  if (idx === -1) {
+    throw new Error('Comment not found.')
+  }
+
+  const handle = user.username.trim().toLowerCase()
+  const current = normalizeReactionsMap(existing[idx].reactions, existing[idx].thumbs)
+  const previousEmoji = findUserReaction(current, handle)
+
+  // Remove user from any existing emoji bucket (single-choice per user)
+  for (const key of ALLOWED_REACTION_EMOJIS) {
+    if (current[key]) {
+      current[key] = current[key].filter((u) => u !== handle)
+      if (current[key].length === 0) {
+        delete current[key]
+      }
+    }
+  }
+
+  let nextUserReaction: ReactionEmoji | null = null
+  if (previousEmoji !== emoji) {
+    current[emoji] = [...(current[emoji] ?? []), handle]
+    nextUserReaction = emoji
+  }
+
+  const updatedList = [...existing]
+  updatedList[idx] = {
+    ...existing[idx],
+    reactions: Object.keys(current).length > 0 ? current : undefined,
+    thumbs: undefined,
+  }
+
+  await markdownCommentStore.saveAll(
+    parent.contentType,
+    parent.contentId,
+    updatedList,
+    `${nextUserReaction ? `React ${nextUserReaction}` : `Remove ${emoji} reaction`} on comment ${commentId} (${parent.contentType}/${parent.contentId})`,
+    resolveGitAuthor(user),
+  )
+
+  const thumbs = current['👍'] ?? []
+  return {
+    commentId,
+    reactions: current,
+    userReaction: nextUserReaction,
+    thumbs,
+    hasThumbedUp: nextUserReaction === '👍',
+  }
+}
+
+/**
+ * Backward-compatible wrapper toggling the `👍` reaction on a comment.
  *
  * @param user - Authenticated user toggling their thumbs-up
  * @param parent - Resolved ParentContentInfo
@@ -504,52 +626,11 @@ export async function toggleCommentThumb(
   parent: ParentContentInfo,
   commentId: string,
 ): Promise<{ commentId: string; thumbs: string[]; hasThumbedUp: boolean }> {
-  if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
-    throw new Error('Forbidden: cannot react to unreadable content')
-  }
-  if (parent.isArchived) {
-    throw new Error('Archived content is read-only; reactions are locked.')
-  }
-
-  const existing = markdownCommentStore.list(parent.contentType, parent.contentId)
-  const idx = existing.findIndex((c) => c.id === commentId)
-  if (idx === -1) {
-    throw new Error('Comment not found.')
-  }
-  if (existing[idx].parentId) {
-    throw new Error('Replies cannot be resolved directly; resolve the parent comment instead.')
-  }
-
-  const handle = user.username.trim().toLowerCase()
-  const currentThumbs = [...(existing[idx].thumbs ?? [])]
-  const alreadyPos = currentThumbs.indexOf(handle)
-  let hasThumbedUp: boolean
-  if (alreadyPos >= 0) {
-    currentThumbs.splice(alreadyPos, 1)
-    hasThumbedUp = false
-  } else {
-    currentThumbs.push(handle)
-    hasThumbedUp = true
-  }
-
-  const updatedList = [...existing]
-  updatedList[idx] = {
-    ...existing[idx],
-    ...(currentThumbs.length > 0 ? { thumbs: currentThumbs } : { thumbs: undefined }),
-  }
-
-  await markdownCommentStore.saveAll(
-    parent.contentType,
-    parent.contentId,
-    updatedList,
-    `${hasThumbedUp ? 'Add' : 'Remove'} thumbs-up on comment ${commentId} (${parent.contentType}/${parent.contentId})`,
-    resolveGitAuthor(user),
-  )
-
+  const res = await toggleCommentReaction(user, parent, commentId, '👍')
   return {
-    commentId,
-    thumbs: currentThumbs,
-    hasThumbedUp,
+    commentId: res.commentId,
+    thumbs: res.thumbs,
+    hasThumbedUp: res.hasThumbedUp,
   }
 }
 

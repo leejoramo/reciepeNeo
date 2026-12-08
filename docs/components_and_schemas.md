@@ -26,7 +26,9 @@ All shared UI components are implemented as Pug mixins in `app/src/templates/com
 | `numberStepper.pug` | `+numberStepper(opts)` | Accessible `− [ value ] +` numeric stepper with hidden native spin arrows | `/static/js/number-stepper.js` |
 | `scalingControl.pug` | `+scalingControl(opts)` | Collapsible segmented kitchen scaling bar (scale presets, custom multiplier, portion stepper) | `/static/js/scaling-control.js` (and `number-stepper.js` via `+numberStepper`) |
 | `workflow.pug` | `+workflowBadge(state)`, `+workflowActions(actions)` | Workflow state pill badge and role-scoped transition submit buttons | — |
-| `commentsSection.pug` | `+commentsSection(opts)` | Co-located Markdown comments thread with inline-only Tiptap composer, `@mention` autocomplete, inline edit/delete, `@mention` acknowledgment, and thread mute toggle | `/static/js/tiptap-editor.js`, `/static/js/comments.js` |
+| `commentsSection.pug` | `+commentsSection(opts)` | GitHub Discussions-style 2-level Markdown comments with progressive-disclosure Tiptap composer, `@mention` autocomplete, 4-emoji single-choice reactions, `Author` badge, `⋯` overflow menu (`Copy link`, `Edit`, `Delete`), 7-day inline `Resolve`/`Reopen`, reply collapsing (>4 replies), and `@mention` acknowledgment | `/static/js/tiptap-editor.js`, `/static/js/comments.js` |
+
+> **Available for Future Use — Per-Item Thread Muting:** The Notification Hub already includes full backend, SQLite (`user_muted_targets`), REST API (`POST /api/notifications/mute`), and client handler (`data-action="toggle-mute-thread"` in `comments.ts`) support for muting general comment notifications on a specific content item while allowing direct `@mentions` to break through. The `Mute Thread` UI button is currently omitted from `+commentsSection` to keep the comments header uncluttered, and can be re-enabled in `commentsSection.pug` whenever desired.
 
 ### Self-Registering Component Scripts (`useScript`)
 

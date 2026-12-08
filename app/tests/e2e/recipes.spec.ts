@@ -427,30 +427,41 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     // Composer collapses back after posting
     await expect(composerTrigger).toBeVisible()
 
-    const card = commentsSection.locator('.comment-card').last()
-    await expect(card).toContainText('E2E comment with extra vanilla bean!')
+    const thread = commentsSection.locator('.comment-thread').last()
+    const parentCard = thread.locator('.comment-card').first()
+    await expect(parentCard).toContainText('E2E comment with extra vanilla bean!')
     await expect(commentsSection.locator('#comments-heading')).toContainText(
       `Comments (${initialCount + 1})`,
     )
 
-    // Toggle thumbs-up reaction on and verify tooltip + aria-pressed + WCAG AA
-    const thumbBtn = card.locator('[data-action="toggle-thumb"]')
-    await expect(thumbBtn).toHaveAttribute('aria-pressed', 'false')
-    await thumbBtn.click()
-    await expect(thumbBtn).toHaveAttribute('aria-pressed', 'true')
-    await expect(thumbBtn).toContainText('1')
-    await expect(thumbBtn).toHaveAttribute('title', /Thumbs up: @/)
+    // Pick ❤️ via reaction picker, then switch to 🎉 (single-choice), then toggle off
+    const reactTrigger = parentCard.locator('[data-react-picker="true"] > summary')
+    await reactTrigger.click()
+    await parentCard.locator('.comment-react-option[data-emoji="❤️"]').click()
+    const heartPill = parentCard.locator('.comment-reaction-pill[data-emoji="❤️"]')
+    await expect(heartPill).toBeVisible()
+    await expect(heartPill).toHaveAttribute('aria-pressed', 'true')
 
-    // Strict WCAG 2.1 AA check with rendered comment card & active thumbs-up
+    await reactTrigger.click()
+    await parentCard.locator('.comment-react-option[data-emoji="🎉"]').click()
+    await expect(heartPill).toHaveCount(0)
+    const partyPill = parentCard.locator('.comment-reaction-pill[data-emoji="🎉"]')
+    await expect(partyPill).toBeVisible()
+    await expect(partyPill).toContainText('1')
+
+    // Strict WCAG 2.1 AA check with GitHub Discussions card & active reaction pill
     expect(await getAxeViolations(page)).toEqual([])
 
-    // Toggle thumbs-up back off
-    await thumbBtn.click()
-    await expect(thumbBtn).toHaveAttribute('aria-pressed', 'false')
+    // Toggle 🎉 off
+    await partyPill.click()
+    await expect(partyPill).toHaveCount(0)
 
-    // Post a 1-level reply via inline Reply composer + Ctrl+Enter
-    const thread = commentsSection.locator('.comment-thread').last()
-    await card.getByRole('button', { name: 'Reply' }).click()
+    // Post a 1-level reply via direct inline reply field in the sub-thread + Ctrl+Enter
+    await expect(parentCard.getByRole('button', { name: 'Reply' })).toHaveCount(0)
+    const threadReplyTrigger = thread.locator('[data-action="reply-comment"]')
+    await expect(threadReplyTrigger).toBeVisible()
+    await expect(threadReplyTrigger).toHaveText('Add a comment or @mention someone...')
+    await threadReplyTrigger.click()
     const replyEditor = thread.locator('.comment-reply-form .ProseMirror')
     await expect(replyEditor).toBeVisible()
     await replyEditor.click()
@@ -461,39 +472,40 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(replyCard).toContainText('First-level E2E reply!')
     await expect(replyCard.getByRole('button', { name: 'Resolve' })).toHaveCount(0)
     await expect(replyCard.getByRole('button', { name: 'Reply' })).toHaveCount(0)
+    await expect(thread.locator('[data-subthread-reply-footer="true"]')).toBeVisible()
     await expect(commentsSection.locator('#comments-heading')).toContainText(
       `Comments (${initialCount + 2})`,
     )
 
-    // Resolve parent comment -> stays visible inline for 7 days with ✓ Resolved badge, hides Reply
-    const parentCard = thread.locator('.comment-card').first()
+    // Resolve parent comment -> stays visible inline for 7 days with ✓ Resolved badge, hides reply field
     await parentCard.getByRole('button', { name: 'Resolve' }).click()
     await expect(parentCard).toHaveClass(/is-resolved/)
     await expect(thread).toHaveClass(/is-resolved/)
-    await expect(parentCard.getByRole('button', { name: 'Reply' })).toBeHidden()
+    await expect(thread.locator('[data-subthread-reply-footer="true"]')).toBeHidden()
     await expect(parentCard.locator('[data-comment-resolved-badge="true"]')).toContainText('Resolved')
     await expect(parentCard.locator('[data-comment-resolved-meta="true"]')).toContainText('Resolved by @')
     expect(await getAxeViolations(page)).toEqual([])
     await parentCard.getByRole('button', { name: 'Reopen' }).click()
     await expect(parentCard).not.toHaveClass(/is-resolved/)
-    await expect(parentCard.getByRole('button', { name: 'Reply' })).toBeVisible()
+    await expect(thread.locator('[data-subthread-reply-footer="true"]')).toBeVisible()
     await expect(parentCard.locator('[data-comment-resolved-badge="true"]')).toHaveCount(0)
 
-    // Inline Edit on parent comment
-    const reopenedCard = parentCard
-    await reopenedCard.getByRole('button', { name: 'Edit' }).click()
-    const editEditor = reopenedCard.locator('.comment-edit-form .ProseMirror')
+    // Open ... overflow menu -> Inline Edit on parent comment
+    await parentCard.locator('[data-comment-menu="true"] > summary').click()
+    await parentCard.getByRole('menuitem', { name: 'Edit' }).click()
+    const editEditor = parentCard.locator('.comment-edit-form .ProseMirror')
     await expect(editEditor).toBeVisible()
     await editEditor.click()
     await page.keyboard.press('Control+a')
     await editEditor.type('Updated E2E comment text!')
-    await reopenedCard.getByRole('button', { name: 'Save' }).click()
-    await expect(reopenedCard).toContainText('Updated E2E comment text!')
-    await expect(reopenedCard.locator('.comment-edited')).toBeVisible()
+    await parentCard.getByRole('button', { name: 'Save' }).click()
+    await expect(parentCard).toContainText('Updated E2E comment text!')
+    await expect(parentCard.locator('.comment-edited')).toBeVisible()
 
-    // Cascade-delete parent + reply (auto-accept confirm dialog) so repo stays clean
+    // Open ... overflow menu -> Cascade-delete parent + reply so repo stays clean
     page.once('dialog', (dialog) => dialog.accept())
-    await reopenedCard.getByRole('button', { name: 'Delete' }).click()
+    await parentCard.locator('[data-comment-menu="true"] > summary').click()
+    await parentCard.getByRole('menuitem', { name: 'Delete' }).click()
     await expect(commentsSection.locator('#comments-heading')).toContainText(
       `Comments (${initialCount})`,
     )

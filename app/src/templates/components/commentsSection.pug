@@ -1,12 +1,12 @@
-//- Reusable Comments Section component (`+commentsSection`).
+//- Reusable Comments Section component (`+commentsSection`) inspired by GitHub Discussions.
 //- Self-registers Tiptap WYSIWYG (`comment` preset) and `comments.js` via `useScript()`.
 include /templates/components/icon
 
-mixin commentCardItem(c, isArchived, isReply)
-  - const thumbList = Array.isArray(c.thumbs) ? c.thumbs : []
-  - const thumbTitle = thumbList.length > 0 ? `Thumbs up: ${thumbList.map((u) => `@${u}`).join(', ')}` : 'Thumbs up this comment'
-  - const thumbAria = thumbList.length > 0 ? `${thumbList.length} thumbs up: ${thumbList.map((u) => `@${u}`).join(', ')}` : 'Thumbs up this comment'
+mixin commentCardItem(c, isArchived, isReply, parentResolved, hiddenCollapsed)
+  - const reactionEmojis = ['👍', '❤️', '🎉', '👀']
+  - const reactionMap = (c.reactions && typeof c.reactions === 'object') ? c.reactions : {}
   - const showHandle = c.authorDisplayName && c.authorDisplayName.toLowerCase() !== c.author.toLowerCase()
+  - const replyBlocked = Boolean(isArchived || parentResolved || (!isReply && c.isResolved))
   article.comment-card(
     id=`comment-${c.id}`,
     data-comment-id=c.id,
@@ -14,6 +14,8 @@ mixin commentCardItem(c, isArchived, isReply)
     data-is-reply=(isReply ? 'true' : 'false'),
     data-comment-markdown=c.bodyMarkdown,
     data-resolved=(!isReply && c.isResolved ? 'true' : 'false'),
+    data-collapsed-reply=(hiddenCollapsed ? 'true' : undefined),
+    hidden=(hiddenCollapsed ? true : undefined),
     class=[isReply ? 'is-reply' : '', c.needsAck ? 'is-needs-ack' : '', !isReply && c.isResolved ? 'is-resolved' : ''].filter(Boolean).join(' ')
   )
     header.comment-card-header
@@ -25,43 +27,30 @@ mixin commentCardItem(c, isArchived, isReply)
         strong.comment-author-name= c.authorDisplayName || `@${c.author}`
         if showHandle
           span.comment-author-handle= `@${c.author}`
+        if c.isContentAuthor
+          span.comment-author-badge Author
+        if !isReply && c.isResolved
+          span.comment-resolved-badge(data-comment-resolved-badge="true") ✓ Resolved
         time.comment-time(title=c.timestamp, datetime=c.timestamp)= c.relativeTime || c.timestamp
         if c.editedAt
           small.comment-edited(title=`Edited ${c.editedAt}`) (edited)
-        if !isReply && c.isResolved
-          span.comment-resolved-badge(data-comment-resolved-badge="true") ✓ Resolved
-      .comment-actions
-        button.outline.comment-action-btn.comment-thumb-btn(
-          type="button",
-          data-action="toggle-thumb",
-          aria-pressed=(c.hasThumbedUp ? 'true' : 'false'),
-          aria-label=thumbAria,
-          title=thumbTitle,
-          class=(c.hasThumbedUp ? 'is-active' : ''),
-          disabled=(isArchived ? true : undefined)
-        )
-          span(aria-hidden="true") 👍
-          span.comment-thumb-count= thumbList.length > 0 ? ` ${thumbList.length}` : ''
-        if !isReply && !isArchived
-          button.outline.comment-action-btn(
-            type="button",
-            data-action="reply-comment",
-            hidden=(c.isResolved ? true : undefined)
-          ) Reply
-          button.outline.comment-action-btn(
-            type="button",
-            data-action="toggle-resolve"
-          )= c.isResolved ? 'Reopen' : 'Resolve'
+      .comment-header-actions
         if c.needsAck && c.eventId
           button.comment-ack-btn(
             type="button",
             data-action="ack-comment",
             data-event-id=c.eventId
           ) Acknowledge @mention
-        if c.canEdit
-          button.outline.comment-action-btn(type="button", data-action="edit-comment") Edit
-        if c.canDelete
-          button.outline.comment-action-btn(type="button", data-action="delete-comment") Delete
+        details.comment-menu(data-comment-menu="true")
+          summary.comment-menu-trigger(aria-label="Comment actions", title="More actions")
+            span(aria-hidden="true") ⋯
+          .comment-menu-list(role="menu")
+            button.comment-menu-item(type="button", role="menuitem", data-action="copy-comment-link") Copy link
+            if c.canEdit
+              button.comment-menu-item(type="button", role="menuitem", data-action="edit-comment") Edit
+            if c.canDelete
+              button.comment-menu-item.is-danger(type="button", role="menuitem", data-action="delete-comment") Delete
+
     .comment-body-wrap
       .comment-body(data-comment-body="true")!= c.bodyHtml
       if !isReply && c.isResolved && c.resolvedBy
@@ -71,18 +60,91 @@ mixin commentCardItem(c, isArchived, isReply)
         footer.comment-ack-receipts
           small= `✓ Seen by ${c.acknowledgedBy.map((u) => `@${u}`).join(', ')}`
 
-mixin commentThreadItem(thread, isArchived)
+    footer.comment-card-footer
+      .comment-footer-left
+        .comment-reactions(data-comment-reactions="true")
+          each emoji in reactionEmojis
+            - const users = Array.isArray(reactionMap[emoji]) ? reactionMap[emoji] : []
+            if users.length > 0
+              - const isMine = c.userReaction === emoji
+              - const tip = `${emoji} ${users.map((u) => `@${u}`).join(', ')}`
+              button.outline.comment-reaction-pill(
+                type="button",
+                data-action="toggle-reaction",
+                data-emoji=emoji,
+                aria-pressed=(isMine ? 'true' : 'false'),
+                aria-label=`${users.length} ${emoji} reactions: ${users.map((u) => `@${u}`).join(', ')}`,
+                title=tip,
+                class=(isMine ? 'is-active' : ''),
+                disabled=(isArchived ? true : undefined)
+              )
+                span(aria-hidden="true")= emoji
+                span.comment-reaction-count= users.length
+        if !isArchived
+          details.comment-react-picker(data-react-picker="true")
+            summary.comment-react-trigger(aria-label="Add reaction", title="Add reaction")
+              span(aria-hidden="true") ☺+
+            .comment-react-popover(role="group", aria-label="Choose a reaction")
+              each emoji in reactionEmojis
+                - const isMine = c.userReaction === emoji
+                button.comment-react-option(
+                  type="button",
+                  data-action="toggle-reaction",
+                  data-emoji=emoji,
+                  aria-pressed=(isMine ? 'true' : 'false'),
+                  aria-label=`React with ${emoji}`,
+                  title=`React with ${emoji}`,
+                  class=(isMine ? 'is-active' : '')
+                )
+                  span(aria-hidden="true")= emoji
+      if !isReply && !isArchived
+        .comment-footer-right
+          button.comment-resolve-btn(
+            type="button",
+            data-action="toggle-resolve"
+          )= c.isResolved ? 'Reopen' : 'Resolve'
+
+mixin commentThreadItem(thread, isArchived, viewerInitials)
+  - const replies = thread.replies || []
+  - const shouldCollapse = replies.length > 4
+  - const hiddenCount = shouldCollapse ? replies.length - 3 : 0
+  - const isParentResolved = Boolean(thread.parent.isResolved)
+  - const showSubthread = replies.length > 0 || (!isArchived && !isParentResolved)
   .comment-thread(
     data-thread-id=thread.parent.id,
-    class=(thread.parent.isResolved ? 'is-resolved' : '')
+    class=(isParentResolved ? 'is-resolved' : '')
   )
-    +commentCardItem(thread.parent, isArchived, false)
-    .comment-replies(
-      data-thread-replies=thread.parent.id,
-      hidden=(thread.replies.length === 0 ? true : undefined)
+    +commentCardItem(thread.parent, isArchived, false, isParentResolved, false)
+    .comment-subthread(
+      data-thread-subthread=thread.parent.id,
+      hidden=(!showSubthread ? true : undefined)
     )
-      each r in thread.replies
-        +commentCardItem(r, isArchived, true)
+      .comment-replies(
+        data-thread-replies=thread.parent.id,
+        hidden=(replies.length === 0 ? true : undefined)
+      )
+        each r, idx in replies
+          - const isHiddenMiddle = shouldCollapse && idx >= 1 && idx < replies.length - 2
+          if shouldCollapse && idx === 1
+            button.comment-show-more-btn(
+              type="button",
+              data-action="expand-hidden-replies"
+            )= `Show ${hiddenCount} previous ${hiddenCount === 1 ? 'reply' : 'replies'}`
+          +commentCardItem(r, isArchived, true, isParentResolved, isHiddenMiddle)
+      if !isArchived
+        .comment-subthread-footer(
+          data-subthread-reply-footer="true",
+          hidden=(isParentResolved ? true : undefined)
+        )
+          .comment-composer-collapsed
+            if user && user.avatarUrl
+              img.comment-avatar-img(src=user.avatarUrl, alt="", width="28", height="28")
+            else
+              span.comment-avatar(aria-hidden="true")= viewerInitials
+            button.comment-composer-trigger(
+              type="button",
+              data-action="reply-comment"
+            ) Add a comment or @mention someone...
 
 mixin commentsSection(opts)
   - const o = opts || {}
@@ -108,30 +170,8 @@ mixin commentsSection(opts)
       h2#comments-heading
         +icon('comment', 20)
         span= ` Comments (${list.length})`
-      if o.canMute
-        button.outline.comment-mute-btn(
-          type="button",
-          data-action="toggle-mute-thread",
-          aria-pressed=(o.isMuted ? 'true' : 'false')
-        )= o.isMuted ? 'Unmute Thread' : 'Mute Thread'
 
     p.comments-status.sr-only(role="status", aria-live="polite", data-comments-status="true")
-
-    .comments-list(data-comments-list="true")
-      if visibleThreads.length === 0 && olderResolvedThreads.length === 0
-        p.comments-empty(data-comments-empty="true") No comments yet. Start the conversation below!
-      else
-        each t in visibleThreads
-          +commentThreadItem(t, o.isArchived)
-
-    details.comments-resolved(
-      data-comments-resolved-wrap="true",
-      hidden=(olderResolvedThreads.length === 0 ? true : undefined)
-    )
-      summary(data-comments-resolved-summary="true")= `Older Resolved (${olderResolvedThreads.length})`
-      .comments-resolved-list(data-comments-resolved-list="true")
-        each t in olderResolvedThreads
-          +commentThreadItem(t, o.isArchived)
 
     if o.isArchived
       p.comments-locked
@@ -173,3 +213,19 @@ mixin commentsSection(opts)
             .comment-composer-buttons
               button.outline(type="button", data-action="collapse-composer") Cancel
               button(type="submit") Post Comment
+
+    .comments-list(data-comments-list="true")
+      if visibleThreads.length === 0 && olderResolvedThreads.length === 0
+        p.comments-empty(data-comments-empty="true") No comments yet. Start the conversation above!
+      else
+        each t in visibleThreads
+          +commentThreadItem(t, o.isArchived, viewerInitials)
+
+    details.comments-resolved(
+      data-comments-resolved-wrap="true",
+      hidden=(olderResolvedThreads.length === 0 ? true : undefined)
+    )
+      summary(data-comments-resolved-summary="true")= `Older Resolved (${olderResolvedThreads.length})`
+      .comments-resolved-list(data-comments-resolved-list="true")
+        each t in olderResolvedThreads
+          +commentThreadItem(t, o.isArchived, viewerInitials)
