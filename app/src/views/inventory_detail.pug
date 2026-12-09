@@ -94,6 +94,23 @@ block content
           input#edit-item-notes(type="text", name="notes", value=item.notes)
           button(type="submit") Save Settings
 
+      if otherItems && otherItems.length > 0
+        article.inventory-panel
+          h2 Merge into Another Item
+          p.inventory-help-text= `Fold "${item.name}" into an existing item. Its name/aliases, recipe links, custom conversions, history, and compatible stock will transfer automatically.`
+          .inventory-inline-add
+            label.sr-only(for="merge-target-select") Target inventory item
+            select#merge-target-select(data-merge-target-select="true")
+              option(value="") Choose target item...
+              each other in otherItems
+                option(value=other.slug)= `${other.name} (${other.formattedQty} · ${other.base_unit})`
+            button.outline(
+              type="button",
+              data-action="merge-single-item",
+              data-source-slug=item.slug,
+              data-source-name=item.name
+            )= `Merge "${item.name}" →`
+
     .inventory-detail-grid
       article.inventory-panel
         h2= `Used in Recipes (${detail.recipes.length})`

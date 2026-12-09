@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS inventory_ignored_lines (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Seed tap water in Ignore Always by default (visible & 1-click restorable in UI)
+INSERT OR IGNORE INTO inventory_ignored_lines (normalized_text, sample_raw_line)
+VALUES ('water', 'water');
+
 CREATE INDEX IF NOT EXISTS idx_items_type_active ON inventory_items(item_type, is_active);
 CREATE INDEX IF NOT EXISTS idx_aliases_item ON inventory_aliases(item_id);
 CREATE INDEX IF NOT EXISTS idx_conv_item ON inventory_unit_conversions(item_id);

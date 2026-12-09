@@ -104,7 +104,7 @@ describe('Inventory 4-Bucket Ingredient Extractor', () => {
       '- oil or butter for the pan',
       '- *40g* raisins (optional)',
       '- water (if needed for blending)',
-      '- _Serve warm with maple syrup_',
+      '- (Serve warm with maple syrup)',
       '> Plain blockquote note ignored silently',
       '- ## Topping:',
       '- 1. *1 cup* Rice',
@@ -123,16 +123,12 @@ describe('Inventory 4-Bucket Ingredient Extractor', () => {
     const cream = results.find((r) => r.normalizedName === 'soured cream')
     expect(cream?.note).toBe('Schmand')
 
-    // Milk emits primary (default=true) + optional +4tbsp add-on (default=false)
+    // Milk ignores everything inside `(+*4tbsp* if needed)` consistently
     const milkEntries = results.filter((r) => r.normalizedName === 'milk')
-    expect(milkEntries).toHaveLength(2)
+    expect(milkEntries).toHaveLength(1)
     expect(milkEntries[0].amountFactor).toBe(200)
     expect(milkEntries[0].isDefault).toBe(true)
     expect(milkEntries[0].isOptional).toBe(false)
-    expect(milkEntries[1].amountFactor).toBe(4)
-    expect(milkEntries[1].amountUnit).toBe('tbsp')
-    expect(milkEntries[1].isDefault).toBe(false)
-    expect(milkEntries[1].isOptional).toBe(true)
 
     // `*2 large* eggs` strips size modifier and singularizes
     const eggs = results.find((r) => r.normalizedName === 'egg')
@@ -157,13 +153,13 @@ describe('Inventory 4-Bucket Ingredient Extractor', () => {
     expect(raisins?.isOptional).toBe(true)
     expect(raisins?.isDefault).toBe(false)
 
-    // Trivial `water` and italicized bullet are auto-ignored
+    // Parenthesized whole-line `(Serve warm...)` is auto-ignored; `water` is no longer hardcoded in extractor
     const water = results.find((r) => r.normalizedName === 'water')
-    expect(water?.status).toBe('ignored')
-    expect(water?.classification).toBe('auto_ignored')
-    const italicNote = results.find((r) => r.rawLine.startsWith('_Serve'))
-    expect(italicNote?.status).toBe('ignored')
-    expect(italicNote?.classification).toBe('auto_ignored')
+    expect(water?.status).toBe('unmatched')
+    const parenNote = results.find((r) => r.rawLine.startsWith('(Serve'))
+    expect(parenNote?.status).toBe('ignored')
+    expect(parenNote?.classification).toBe('auto_ignored')
+    expect(parenNote?.note).toBe('Ignored via ()')
 
     // Bullet-wrapped heading -> Malformed with 1-click fix `### Topping`
     const badHeading = results.find((r) => r.classification === 'malformed_heading')

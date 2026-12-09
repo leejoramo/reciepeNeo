@@ -2102,6 +2102,11 @@ button.comment-composer-trigger:focus-visible {
   margin: 0;
 }
 
+.inventory-status-bar[hidden],
+.inventory-bulk-bar[hidden] {
+  display: none;
+}
+
 .inventory-status-bar {
   display: flex;
   align-items: center;
@@ -2169,6 +2174,45 @@ button.comment-composer-trigger:focus-visible {
 
 .inventory-table-wrap {
   overflow-x: auto;
+}
+
+.inventory-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.85rem;
+  margin-bottom: 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--rs-chip-accent-border);
+  background: var(--rs-chip-accent-bg);
+}
+
+.inventory-bulk-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.inventory-bulk-controls button {
+  width: auto;
+  margin: 0;
+  padding: 0.28rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.inventory-checkbox-col {
+  width: 2rem;
+  text-align: center;
+}
+
+.inventory-checkbox-col input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  vertical-align: middle;
 }
 
 .inventory-table {
@@ -2334,6 +2378,19 @@ button.comment-composer-trigger:focus-visible {
   font-size: 0.85rem;
 }
 
+.inventory-ignored-details {
+  margin-top: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rs-border);
+  border-radius: 0.55rem;
+  background: var(--pico-card-background-color);
+}
+
+.inventory-ignored-details summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .inventory-detail-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -2485,7 +2542,9 @@ button.inv-ingredient-hl.is-out {
 }
 
 .made-this-row input[type='checkbox'] {
-  width: auto;
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
   margin: 0;
 }
 

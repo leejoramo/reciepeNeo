@@ -53,10 +53,25 @@ block content
             : undefined
         )
       else
+        if canManage && allItems.length > 1
+          .inventory-bulk-bar(data-bulk-merge-bar="true")
+            span(data-bulk-merge-count="true") Check items below to merge
+            .inventory-bulk-controls
+              label.sr-only(for="bulk-merge-target") Merge selected items into
+              select#bulk-merge-target.unmatched-alias-select(data-bulk-merge-target="true")
+                option(value="") Merge selected into...
+                each it in allItems
+                  option(value=it.slug)= `${it.name} (${it.formattedQty} · ${it.base_unit})`
+              button(type="button", data-action="bulk-merge-items", data-bulk-merge-submit="true", disabled) Merge
+              button.outline(type="button", data-action="clear-bulk-select", data-bulk-merge-clear="true", hidden) Clear
+
         .inventory-table-wrap
           table.inventory-table
             thead
               tr
+                if canManage && allItems.length > 1
+                  th.inventory-checkbox-col(scope="col")
+                    span.sr-only Select
                 th(scope="col") Ingredient
                 th(scope="col") On Hand
                 th(scope="col") Status
@@ -66,6 +81,14 @@ block content
             tbody
               each item in items
                 tr(data-item-row=item.slug)
+                  if canManage && allItems.length > 1
+                    td.inventory-checkbox-col
+                      input(
+                        type="checkbox",
+                        data-bulk-select-item=item.slug,
+                        data-bulk-item-name=item.name,
+                        aria-label=`Select ${item.name} for bulk merge`
+                      )
                   td
                     a.inventory-item-link(href=url(`/inventory/${encodeURIComponent(item.slug)}`))= item.name
                     if item.location_path
@@ -126,6 +149,15 @@ block content
                         data-raw-line=occ.rawLine,
                         data-replacement=fixedLine
                       )= `Fix typo -> ${entry.suggestedFix}`
+                    if entry.status !== 'malformed' && canEditRecipes
+                      button.outline.unmatched-inline-btn(
+                        type="button",
+                        data-action="fix-recipe-line",
+                        data-recipe-id=occ.recipeId,
+                        data-raw-line=occ.rawLine,
+                        data-replacement=`- (${occ.rawLine})`,
+                        title=`Wrap line in parentheses in ${occ.recipeId} so inventory ignores it`
+                      ) Ignore via ()
 
               if canWrite && entry.status !== 'malformed'
                 footer.unmatched-card-actions
@@ -152,7 +184,25 @@ block content
                     data-action="ignore-unmatched",
                     data-normalized=entry.normalizedName,
                     data-sample=entry.occurrences[0].rawLine
-                  ) Ignore
+                  ) Ignore Always
+
+      if ignoredLines && ignoredLines.length > 0
+        details.inventory-ignored-details
+          summary= `Ignored Always (${ignoredLines.length})`
+          ul.inventory-meta-list
+            each ig in ignoredLines
+              li(data-ignored-row="true")
+                div
+                  strong= ig.normalized_text
+                  if ig.sample_raw_line
+                    |  
+                    code.unmatched-raw= ig.sample_raw_line
+                if canWrite
+                  button.outline.unmatched-inline-btn(
+                    type="button",
+                    data-action="unignore-line",
+                    data-normalized=ig.normalized_text
+                  ) Restore
 
     if canWrite
       +modalDialog({

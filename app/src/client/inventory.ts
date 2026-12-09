@@ -49,6 +49,32 @@ function initInventoryUi(): void {
 
   const addDialog = document.getElementById('add-inventory-dialog') as HTMLDialogElement | null
   const addForm = page.querySelector<HTMLFormElement>('[data-add-item-form="true"]')
+  const bulkBar = page.querySelector<HTMLElement>('[data-bulk-merge-bar="true"]')
+  const bulkCountEl = page.querySelector<HTMLElement>('[data-bulk-merge-count="true"]')
+  const bulkSubmitBtn = page.querySelector<HTMLButtonElement>('[data-bulk-merge-submit="true"]')
+  const bulkClearBtn = page.querySelector<HTMLButtonElement>('[data-bulk-merge-clear="true"]')
+
+  const syncBulkBar = () => {
+    if (!bulkBar || !bulkCountEl) {
+      return
+    }
+    const checked = page.querySelectorAll<HTMLInputElement>('[data-bulk-select-item]:checked')
+    bulkCountEl.textContent =
+      checked.length > 0 ? `${checked.length} selected` : 'Check items below to merge'
+    if (bulkSubmitBtn) {
+      bulkSubmitBtn.disabled = checked.length === 0
+    }
+    if (bulkClearBtn) {
+      bulkClearBtn.hidden = checked.length === 0
+    }
+  }
+
+  page.addEventListener('change', (event) => {
+    const target = event.target as HTMLElement | null
+    if (target?.matches('[data-bulk-select-item]')) {
+      syncBulkBar()
+    }
+  })
 
   const updateAddPlaceholders = (unit: string) => {
     if (!addForm) {
@@ -289,9 +315,24 @@ function initInventoryUi(): void {
       btn.disabled = false
       if (res.ok) {
         card?.remove()
-        showStatus('Line ignored across future rescans.')
+        showStatus('Added to "Ignore Always" across future rescans.')
       } else {
         showStatus(res.error || 'Failed to ignore line.', true)
+      }
+      return
+    }
+    if (action === 'unignore-line') {
+      const normalizedText = btn.dataset.normalized || ''
+      if (!normalizedText) {
+        return
+      }
+      btn.disabled = true
+      const res = await apiClient.post('/api/inventory/unmatched/unignore', { normalizedText })
+      btn.disabled = false
+      if (res.ok) {
+        window.location.reload()
+      } else {
+        showStatus(res.error || 'Failed to restore line.', true)
       }
       return
     }
@@ -308,6 +349,89 @@ function initInventoryUi(): void {
         window.setTimeout(() => window.location.reload(), 300)
       } else {
         showStatus(res.error || 'Failed to fix recipe line.', true)
+      }
+      return
+    }
+    if (action === 'clear-bulk-select') {
+      const boxes = page.querySelectorAll<HTMLInputElement>('[data-bulk-select-item]:checked')
+      for (const cb of boxes) {
+        cb.checked = false
+      }
+      syncBulkBar()
+      return
+    }
+    if (action === 'bulk-merge-items') {
+      const checked = Array.from(
+        page.querySelectorAll<HTMLInputElement>('[data-bulk-select-item]:checked'),
+      )
+      const targetSel = page.querySelector<HTMLSelectElement>('[data-bulk-merge-target="true"]')
+      const targetSlug = targetSel?.value || ''
+      if (!targetSlug) {
+        showStatus('Choose a target item to merge into.', true)
+        targetSel?.focus()
+        return
+      }
+      const sources = checked
+        .map((cb) => ({
+          slug: cb.dataset.bulkSelectItem || '',
+          name: cb.dataset.bulkItemName || '',
+        }))
+        .filter((s) => s.slug && s.slug !== targetSlug)
+      if (sources.length === 0) {
+        showStatus('Select at least one other item (different from the target) to merge.', true)
+        return
+      }
+      const targetLabel = targetSel?.selectedOptions[0]?.textContent || targetSlug
+      const msg = `Merge ${sources.map((s) => `"${s.name}"`).join(', ')} into "${targetLabel}"?\n\nAliases, recipe links, compatible stock, conversions, and history will move to the target item.`
+      if (!window.confirm(msg)) {
+        return
+      }
+      btn.disabled = true
+      const res = await apiClient.post<{
+        target: { slug: string; name: string }
+        mergedCount: number
+        unitWarnings: string[]
+      }>('/api/inventory/merge', {
+        sourceSlugs: sources.map((s) => s.slug),
+        targetSlug,
+      })
+      btn.disabled = false
+      if (res.ok && res.data) {
+        window.location.href = buildClientUrl(`/inventory/${encodeURIComponent(res.data.target.slug)}`)
+      } else {
+        showStatus(res.error || 'Failed to merge items.', true)
+      }
+      return
+    }
+    if (action === 'merge-single-item') {
+      const sourceSlug = btn.dataset.sourceSlug || ''
+      const sourceName = btn.dataset.sourceName || sourceSlug
+      const targetSel = page.querySelector<HTMLSelectElement>('[data-merge-target-select="true"]')
+      const targetSlug = targetSel?.value || ''
+      if (!sourceSlug || !targetSlug) {
+        showStatus('Choose a target item to merge into.', true)
+        targetSel?.focus()
+        return
+      }
+      const targetLabel = targetSel?.selectedOptions[0]?.textContent || targetSlug
+      const msg = `Merge "${sourceName}" into "${targetLabel}"?\n\nIts aliases, recipe links, compatible stock, conversions, and history will move to the target item, and "${sourceName}" will be removed.`
+      if (!window.confirm(msg)) {
+        return
+      }
+      btn.disabled = true
+      const res = await apiClient.post<{
+        target: { slug: string; name: string }
+        mergedCount: number
+        unitWarnings: string[]
+      }>('/api/inventory/merge', {
+        sourceSlugs: [sourceSlug],
+        targetSlug,
+      })
+      btn.disabled = false
+      if (res.ok && res.data) {
+        window.location.href = buildClientUrl(`/inventory/${encodeURIComponent(res.data.target.slug)}`)
+      } else {
+        showStatus(res.error || 'Failed to merge item.', true)
       }
       return
     }

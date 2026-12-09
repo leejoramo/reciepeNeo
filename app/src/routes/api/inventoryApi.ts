@@ -18,15 +18,18 @@ import {
   getUnmatchedInbox,
   ignoreUnmatchedLine,
   InventoryServiceError,
+  listIgnoredLines,
   listInventoryItems,
   listLocations,
   logRecipeProduction,
+  mergeInventoryItems,
   previewRecipeProduction,
   type ProductionDeductionSelection,
   removeInventoryAlias,
   removeUnitConversion,
   syncAllPublishedRecipes,
   undoInventoryTransactions,
+  unignoreLine,
   updateInventoryItem,
   upsertUnitConversion,
 } from '@/modules/inventory/inventoryService'
@@ -338,7 +341,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
   )
   .get(
     '/unmatched',
-    () => ({ entries: getUnmatchedInbox() }),
+    () => ({ entries: getUnmatchedInbox(), ignoredLines: listIgnoredLines() }),
     { beforeHandle: requirePermission('inventory:read') },
   )
   .post(
@@ -353,6 +356,19 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return { ignored: true }
       } catch (err) {
         return sendInventoryError(set, err, 'Failed to ignore line')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .post(
+    '/unmatched/unignore',
+    ({ body, set }) => {
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        unignoreLine(String(payload.normalizedText ?? ''))
+        return { restored: true }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to restore ignored line')
       }
     },
     { beforeHandle: requirePermission('inventory:write') },
@@ -379,6 +395,25 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
     '/rescan',
     () => syncAllPublishedRecipes(),
     { beforeHandle: requirePermission('inventory:write') },
+  )
+  .post(
+    '/merge',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const payload = (ctx.body ?? {}) as Record<string, unknown>
+      const sourceSlugs = Array.isArray(payload.sourceSlugs)
+        ? payload.sourceSlugs.map((s) => String(s))
+        : typeof payload.sourceSlug === 'string'
+          ? [payload.sourceSlug]
+          : []
+      const targetSlug = typeof payload.targetSlug === 'string' ? payload.targetSlug : ''
+      try {
+        return mergeInventoryItems(sourceSlugs, targetSlug, user?.id ?? null)
+      } catch (err) {
+        return sendInventoryError(ctx.set, err, 'Failed to merge inventory items')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage') },
   )
   .post(
     '/undo',

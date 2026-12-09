@@ -8,6 +8,7 @@ import { type AuthUser, requirePermission, userHasPermission } from '@/guards/au
 import {
   getInventoryItemBySlug,
   getUnmatchedInbox,
+  listIgnoredLines,
   listInventoryItems,
   listLocations,
   syncAllPublishedRecipes,
@@ -41,6 +42,7 @@ export const webInventoryRoutes = new Elysia()
       const items = listInventoryItems({ itemType: 'ingredient', stockFilter, q })
       const lowCount = allItems.filter((i) => i.status === 'low' || i.status === 'out').length
       const unmatchedEntries = getUnmatchedInbox()
+      const ignoredLines = listIgnoredLines()
       const locations = listLocations()
 
       const renderPug = (
@@ -54,6 +56,7 @@ export const webInventoryRoutes = new Elysia()
         totalCount: allItems.length,
         lowCount,
         unmatchedEntries,
+        ignoredLines,
         locations,
         activeTab: tab,
         stockFilter,
@@ -84,6 +87,9 @@ export const webInventoryRoutes = new Elysia()
       }
 
       const locations = listLocations()
+      const otherItems = listInventoryItems({ itemType: detail.item.item_type }).filter(
+        (i) => i.slug !== detail.item.slug,
+      )
       const renderPug = (
         ctx as unknown as { renderPug: (v: string, d?: Record<string, unknown>) => string }
       ).renderPug
@@ -91,6 +97,7 @@ export const webInventoryRoutes = new Elysia()
       return renderPug('inventory_detail.pug', {
         title: `${detail.item.name} · Inventory`,
         detail,
+        otherItems,
         locations,
         canWrite: userHasPermission(user, 'inventory:write'),
         canManage: userHasPermission(user, 'inventory:manage'),

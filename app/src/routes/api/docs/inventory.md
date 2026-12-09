@@ -18,10 +18,12 @@ SQLite-backed inventory for recipe ingredients (with unified schema ready for pr
 | `DELETE` | `/api/inventory/conversions/:id` | `inventory:manage` | Remove a custom unit conversion |
 | `GET` | `/api/inventory/locations` | `inventory:read` | List hierarchical storage locations (`room › unit › shelf › bin`) |
 | `POST` | `/api/inventory/locations` | `inventory:manage` | Create a storage location |
-| `GET` | `/api/inventory/unmatched` | `inventory:read` | Fetch grouped unmatched & malformed ingredient lines across Published recipes |
-| `POST` | `/api/inventory/unmatched/ignore` | `inventory:write` | Permanently ignore a prose/serving-suggestion line across rescans |
+| `GET` | `/api/inventory/unmatched` | `inventory:read` | Fetch grouped unmatched & malformed ingredient lines plus `ignoredLines` |
+| `POST` | `/api/inventory/unmatched/ignore` | `inventory:write` | Add a normalized phrase/line to `Ignore Always` (`inventory_ignored_lines`) |
+| `POST` | `/api/inventory/unmatched/unignore` | `inventory:write` | Restore a line from `Ignore Always` and rescan published recipes |
 | `POST` | `/api/inventory/unmatched/fix-recipe` | `content:edit` | Apply a 1-click spelling/formatting fix to a recipe `.md` file (with Git commit) |
 | `POST` | `/api/inventory/rescan` | `inventory:write` | Rescan all Published recipes and refresh `recipe_ingredient_links` |
+| `POST` | `/api/inventory/merge` | `inventory:manage` | Atomically merge one or more `sourceSlugs` into `targetSlug` (moves aliases, links, conversions, history, and compatible stock) |
 | `POST` | `/api/inventory/undo` | `inventory:write` | Reverse one or more ledger transactions (`{ txIds: [...] }`) |
 | `GET` | `/api/inventory/recipes/:category/:slug/preview` | `inventory:read` | Preview scale-aware deductions (`?scale=2`) for the 1-click "Made This" dialog |
 | `POST` | `/api/inventory/recipes/:category/:slug/produce` | `inventory:write` | Atomically deduct selected ingredients and return `transactionIds` for Undo |

@@ -2,11 +2,10 @@
  * @file 4-bucket heuristic ingredient extractor & normalizer for RecipeMD `## Ingredients` sections.
  *
  * Buckets:
- * 1. Auto-Ignore (silent): non-bullet lines (`> ` / plain text), entire `_italicized_` bullets
- *    with no scalable `*amount*`, and configurable trivial staples (`water`).
- * 2. Auto-Classify & Normalize: strips benign leading `+`, extracts parenthetical notes &
- *    optional add-ons (`(+*4tbsp* if needed)`), splits `A or B` alternatives (default = first),
- *    strips prep/size adjectives, and singularizes.
+ * 1. Auto-Ignore (silent): non-bullet lines (`> ` / plain text) and any words/lines wrapped in
+ *    parentheses `(...)` (e.g. `- (Or you can use the jam of your choice!)`).
+ * 2. Auto-Classify & Normalize: strips benign leading `+`, strips `(...)` parentheticals,
+ *    splits `A or B` alternatives (default = first), strips prep/size adjectives, and singularizes.
  * 3. Malformed / 1-Click Fix: bullet-wrapped sub-headings (`- ## Cake:` -> `### Cake`),
  *    numbered prefixes inside bullets (`- 1. *1 cup* Rice` -> `- *1 cup* Rice`), and close
  *    spelling matches against known canonical items.
@@ -17,9 +16,6 @@
 import { parseAmount } from '@/modules/recipes/parser'
 import type { ParsedIngredientCandidate } from './types'
 import { isVagueUnit } from './units'
-
-/** Default trivial staples silently ignored unless explicitly created by the user. */
-export const DEFAULT_AUTO_IGNORE_NAMES: readonly string[] = ['water']
 
 /** Size/qualifier words that frequently appear inside `*2 large*` amount tokens. */
 const SIZE_MODIFIERS = new Set(['small', 'medium', 'large', 'extra-large', 'xl', 'big', 'tiny'])
@@ -255,7 +251,7 @@ export function findCloseSpellingSuggestion(
 
 /** Options for `extractRecipeIngredientLines()`. */
 export interface ExtractIngredientsOptions {
-  /** Normalized names that should be silently auto-ignored (defaults to `['water']`). */
+  /** Optional normalized names to silently auto-ignore during extraction (defaults to none). */
   autoIgnoreNames?: readonly string[]
 }
 
@@ -272,7 +268,7 @@ export function extractRecipeIngredientLines(
   options: ExtractIngredientsOptions = {},
 ): ParsedIngredientCandidate[] {
   const autoIgnoreSet = new Set(
-    (options.autoIgnoreNames ?? DEFAULT_AUTO_IGNORE_NAMES).map((n) => n.toLowerCase()),
+    (options.autoIgnoreNames ?? []).map((n) => n.toLowerCase()),
   )
   const candidates: ParsedIngredientCandidate[] = []
   const lines = rawIngredientsSection.split(/\r?\n/)
@@ -294,27 +290,7 @@ export function extractRecipeIngredientLines(
       continue
     }
 
-    // 1. Entire bullet wrapped in `_italics_` with no scalable `*amount*` -> Auto-Ignore note
-    if (/^_[^_*]+_$/.test(rawLine)) {
-      candidates.push({
-        lineIndex,
-        rawLine,
-        parsedName: rawLine.slice(1, -1).trim(),
-        normalizedName: normalizeIngredientName(rawLine),
-        amountFactor: null,
-        amountUnit: null,
-        status: 'ignored',
-        classification: 'auto_ignored',
-        suggestedFix: null,
-        altGroup: null,
-        isDefault: false,
-        isOptional: true,
-        note: 'Italicized note line',
-      })
-      continue
-    }
-
-    // 2. Malformed: Bullet-wrapped sub-heading (`- ## Cake:` -> `### Cake`)
+    // 1. Malformed: Bullet-wrapped sub-heading (`- ## Cake:` -> `### Cake`)
     const badHeadingMatch = rawLine.match(/^#{2,6}\s+(.+?):?\s*$/)
     if (badHeadingMatch) {
       const headingTitle = badHeadingMatch[1].trim()
@@ -336,7 +312,7 @@ export function extractRecipeIngredientLines(
       continue
     }
 
-    // 3. Malformed: Numbered prefix inside bullet (`- 1. *1 cup* Rice` -> `- *1 cup* Rice`)
+    // 2. Malformed: Numbered prefix inside bullet (`- 1. *1 cup* Rice` -> `- *1 cup* Rice`)
     const badNumberedMatch = rawLine.match(/^\d+\.\s+(.+)$/)
     if (badNumberedMatch) {
       const fixedBody = badNumberedMatch[1].trim()
@@ -358,8 +334,44 @@ export function extractRecipeIngredientLines(
       continue
     }
 
+    // 3. Strip ALL parenthetical content `(...)` consistently — anything inside parens is ignored
+    const parens: string[] = []
+    let withoutParens = rawLine
+    let prev = ''
+    while (withoutParens !== prev) {
+      prev = withoutParens
+      withoutParens = withoutParens.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
+        const t = inner.trim()
+        if (t) {
+          parens.push(t)
+        }
+        return ' '
+      })
+    }
+    withoutParens = withoutParens.replace(/\s+/g, ' ').trim()
+
+    // Entire line was wrapped in `(...)` -> Auto-Ignore silently
+    if (!withoutParens) {
+      candidates.push({
+        lineIndex,
+        rawLine,
+        parsedName: parens.join(' ').trim() || rawLine,
+        normalizedName: normalizeIngredientName(rawLine),
+        amountFactor: null,
+        amountUnit: null,
+        status: 'ignored',
+        classification: 'auto_ignored',
+        suggestedFix: null,
+        altGroup: null,
+        isDefault: false,
+        isOptional: true,
+        note: 'Ignored via ()',
+      })
+      continue
+    }
+
     // 4. Parse leading amount (stripping benign leading `+` like `+*1tsp* baking soda`)
-    const working = rawLine.replace(/^\+\s*/, '')
+    const working = withoutParens.replace(/^\+\s*/, '')
     let amountFactor: number | null = null
     let amountUnit: string | null = null
     let rest = working
@@ -369,7 +381,7 @@ export function extractRecipeIngredientLines(
       const parsedAmt = parseAmount(emphMatch[1])
       if (parsedAmt) {
         amountFactor = parsedAmt.factor
-        // Handle size qualifiers inside amount like `*2 large* eggs` -> unit: null, note: 'large'
+        // Handle size qualifiers inside amount like `*2 large* eggs` -> unit: null
         if (parsedAmt.unit && SIZE_MODIFIERS.has(parsedAmt.unit.toLowerCase())) {
           amountUnit = null
         } else {
@@ -379,49 +391,25 @@ export function extractRecipeIngredientLines(
       }
     }
 
-    // Detect optional add-on inside parentheses like `(+*4tbsp* if needed)`
-    let extraAmount: { factor: number; unit: string | null; note: string } | null = null
-    const extraMatch = rest.match(/\(\s*\+\s*(?:\*|\*\*|__)?([^*_)]+?)(?:\*|\*\*|__)?\s+([^)]*)\)/i)
-    if (extraMatch) {
-      const parsedExtra = parseAmount(extraMatch[1])
-      if (parsedExtra) {
-        extraAmount = {
-          factor: parsedExtra.factor,
-          unit: parsedExtra.unit ?? null,
-          note: extraMatch[2].trim() || 'if needed',
-        }
-        rest = rest.replace(extraMatch[0], '').trim()
-      }
-    }
-
-    // Detect parenthetical notes & optional markers
-    const parens: string[] = []
-    const restNoParens = rest
-      .replace(/\(([^)]+)\)/g, (_m, inner: string) => {
-        parens.push(inner.trim())
-        return ' '
-      })
-      .replace(/\s+/g, ' ')
-      .trim()
-
     const combinedNote = parens.join('; ')
     const isOptional =
+      /\b(?:optional|garnish)\b/i.test(combinedNote) ||
       /\b(?:optional|if needed|garnish)\b/i.test(rest) ||
-      /^additional\b/i.test(restNoParens) ||
+      /^additional\b/i.test(rest) ||
       isVagueUnit(amountUnit)
 
     // Check prose / serving-suggestion heuristic BEFORE splitting alternatives
-    if (isLikelyProseLine(rawLine, amountFactor !== null)) {
+    if (isLikelyProseLine(withoutParens, amountFactor !== null)) {
       candidates.push({
         lineIndex,
         rawLine,
-        parsedName: restNoParens || rawLine,
-        normalizedName: normalizeIngredientName(restNoParens || rawLine),
+        parsedName: rest || withoutParens,
+        normalizedName: normalizeIngredientName(rest || withoutParens),
         amountFactor,
         amountUnit,
         status: 'unmatched',
         classification: 'prose',
-        suggestedFix: `> ${rawLine}`,
+        suggestedFix: `- (${rawLine})`,
         altGroup: null,
         isDefault: false,
         isOptional: true,
@@ -431,7 +419,7 @@ export function extractRecipeIngredientLines(
     }
 
     // Split `A or B` alternatives (e.g. `oil or butter for the pan`, `light corn syrup or golden syrup`)
-    const altParts = restNoParens
+    const altParts = rest
       .split(/\s+or\s+/i)
       .map((p) => p.trim())
       .filter(Boolean)
@@ -462,28 +450,6 @@ export function extractRecipeIngredientLines(
         isOptional,
         note: combinedNote,
       })
-    }
-
-    // Emit secondary optional add-on candidate if `(+*4tbsp* if needed)` was present (default = NONE)
-    if (extraAmount && altParts.length > 0) {
-      const primaryNorm = normalizeIngredientName(altParts[0])
-      if (primaryNorm && !autoIgnoreSet.has(primaryNorm)) {
-        candidates.push({
-          lineIndex,
-          rawLine,
-          parsedName: altParts[0],
-          normalizedName: primaryNorm,
-          amountFactor: extraAmount.factor,
-          amountUnit: extraAmount.unit,
-          status: 'unmatched',
-          classification: 'ingredient',
-          suggestedFix: null,
-          altGroup: null,
-          isDefault: false,
-          isOptional: true,
-          note: `+${extraAmount.factor}${extraAmount.unit ?? ''} ${extraAmount.note}`.trim(),
-        })
-      }
     }
   }
 

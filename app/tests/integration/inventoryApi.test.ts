@@ -277,6 +277,45 @@ describe('Integration: Inventory API, Unmatched Inbox, 1-Click Fix, and Made Thi
     const updatedMd = fs.readFileSync(path.join(tmpDir, 'breakfast', 'pancakes', 'pancakes.md'), 'utf-8')
     expect(updatedMd).toContain('### Topping')
     expect(updatedMd).not.toContain('- ## Topping:')
+
+    // Ignore Always + Restore (unignore) round-trip
+    const ignoreRes = await app.handle(
+      new Request('http://localhost/api/inventory/unmatched/ignore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({
+          normalizedText: 'or you can use the jam of your choice',
+          sampleRawLine: 'Or you can use the jam of your choice!',
+        }),
+      }),
+    )
+    expect(ignoreRes.status).toBe(200)
+
+    const afterIgnore = (await (
+      await app.handle(
+        new Request('http://localhost/api/inventory/unmatched', {
+          headers: { Cookie: `rs_session=${adminSession}` },
+        }),
+      )
+    ).json()) as { ignoredLines: Array<{ normalized_text: string }> }
+    expect(afterIgnore.ignoredLines.some((l) => l.normalized_text === 'or you can use the jam of your choice')).toBe(true)
+
+    const restoreRes = await app.handle(
+      new Request('http://localhost/api/inventory/unmatched/unignore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ normalizedText: 'or you can use the jam of your choice' }),
+      }),
+    )
+    expect(restoreRes.status).toBe(200)
   })
 
   it('previews 2x recipe production, deducts atomically, and reverses cleanly via Undo', async () => {
@@ -366,5 +405,75 @@ describe('Integration: Inventory API, Unmatched Inbox, 1-Click Fix, and Made Thi
     const detailHtml = await detailPage.text()
     expect(detailHtml).toContain('Flour')
     expect(detailHtml).toContain('Recent Stock History')
+    expect(detailHtml).toContain('Merge into Another Item')
+  })
+
+  it('merges multiple items (oil + vegetable-oil -> canola-oil) atomically, moving aliases and combining compatible stock', async () => {
+    const adminCsrf = generateCsrfToken(adminSession)
+    const makeItem = async (name: string, initialQtyExpression: string) => {
+      const res = await app.handle(
+        new Request('http://localhost/api/inventory/items', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: JSON.stringify({ name, baseUnit: 'ml', initialQtyExpression }),
+        }),
+      )
+      expect(res.status).toBe(201)
+    }
+
+    await makeItem('Oil', '500 ml')
+    await makeItem('Vegetable Oil', '1 L')
+    await makeItem('Canola Oil', '2 L')
+
+    const mergeRes = await app.handle(
+      new Request('http://localhost/api/inventory/merge', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({
+          sourceSlugs: ['oil', 'vegetable-oil'],
+          targetSlug: 'canola-oil',
+        }),
+      }),
+    )
+    expect(mergeRes.status).toBe(200)
+    const merged = (await mergeRes.json()) as {
+      target: { slug: string; current_qty: number; formattedQty: string }
+      mergedCount: number
+      unitWarnings: string[]
+    }
+    expect(merged.mergedCount).toBe(2)
+    expect(merged.unitWarnings).toEqual([])
+    expect(merged.target.current_qty).toBe(3500)
+    expect(merged.target.formattedQty).toBe('3.5 L')
+
+    // Source items are deleted; aliases moved to canola-oil
+    const oldOilRes = await app.handle(
+      new Request('http://localhost/api/inventory/items/oil', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(oldOilRes.status).toBe(404)
+
+    const canolaRes = await app.handle(
+      new Request('http://localhost/api/inventory/items/canola-oil', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(canolaRes.status).toBe(200)
+    const canolaDetail = (await canolaRes.json()) as {
+      aliases: Array<{ alias_normalized: string }>
+    }
+    const aliasNames = canolaDetail.aliases.map((a) => a.alias_normalized)
+    expect(aliasNames).toContain('canola oil')
+    expect(aliasNames).toContain('oil')
+    expect(aliasNames).toContain('vegetable oil')
   })
 })

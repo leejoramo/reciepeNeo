@@ -497,6 +497,158 @@ export function deleteInventoryItem(slug: string, db: Database = getDatabase()):
   })()
 }
 
+/** Result returned by `mergeInventoryItems()`. */
+export interface MergeInventoryResult {
+  target: InventoryItem
+  mergedCount: number
+  mergedNames: string[]
+  unitWarnings: string[]
+}
+
+/**
+ * Atomically merges one or more source inventory items into a single target item inside
+ * one SQLite transaction: moves aliases, recipe links, non-conflicting unit conversions,
+ * and transaction history; combines `current_qty` when `base_unit` matches; deletes sources.
+ *
+ * @param sourceSlugs - One or more source item slugs to fold into `targetSlug`
+ * @param targetSlug - Surviving target item slug
+ * @param actorUserId - Acting user ID
+ * @param db - Optional SQLite database
+ * @returns MergeInventoryResult with updated target item and any cross-unit warnings
+ */
+export function mergeInventoryItems(
+  sourceSlugs: string[],
+  targetSlug: string,
+  actorUserId: number | null = null,
+  db: Database = getDatabase(),
+): MergeInventoryResult {
+  const cleanTarget = targetSlug.trim().toLowerCase()
+  const uniqueSources = Array.from(
+    new Set(sourceSlugs.map((s) => s.trim().toLowerCase()).filter((s) => s && s !== cleanTarget)),
+  )
+  if (!cleanTarget) {
+    throw new InventoryServiceError(400, 'Target item slug is required.')
+  }
+  if (uniqueSources.length === 0) {
+    throw new InventoryServiceError(400, 'Select at least one other item to merge into the target.')
+  }
+
+  const targetRow = db
+    .query<RawItemRow, [string]>('SELECT * FROM inventory_items WHERE slug = ?')
+    .get(cleanTarget)
+  if (!targetRow) {
+    throw new InventoryServiceError(404, 'Target inventory item not found.')
+  }
+
+  const sourceRows: RawItemRow[] = []
+  for (const slug of uniqueSources) {
+    const row = db
+      .query<RawItemRow, [string]>('SELECT * FROM inventory_items WHERE slug = ?')
+      .get(slug)
+    if (!row) {
+      throw new InventoryServiceError(404, `Source inventory item "${slug}" not found.`)
+    }
+    sourceRows.push(row)
+  }
+
+  const now = formatMountainTimestamp()
+  const unitWarnings: string[] = []
+  const mergedNames: string[] = []
+
+  db.transaction(() => {
+    let runningQty = targetRow.current_qty
+
+    for (const src of sourceRows) {
+      mergedNames.push(src.name)
+
+      // 1. Move aliases (avoiding unique conflicts) + ensure source name itself becomes an alias
+      const srcAliases = db
+        .query<InventoryAlias, [number]>('SELECT * FROM inventory_aliases WHERE item_id = ?')
+        .all(src.id)
+      db.query('DELETE FROM inventory_aliases WHERE item_id = ?').run(src.id)
+      for (const a of srcAliases) {
+        db.query(
+          'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+        ).run(targetRow.id, a.alias_normalized, a.alias_display)
+      }
+      const srcNorm = normalizeIngredientName(src.name)
+      if (srcNorm) {
+        db.query(
+          'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+        ).run(targetRow.id, srcNorm, src.name)
+      }
+
+      // 2. Re-point recipe ingredient links
+      db.query('UPDATE recipe_ingredient_links SET item_id = ? WHERE item_id = ?').run(
+        targetRow.id,
+        src.id,
+      )
+
+      // 3. Move non-conflicting custom unit conversions
+      const srcConvs = db
+        .query<InventoryUnitConversion, [number]>(
+          'SELECT * FROM inventory_unit_conversions WHERE item_id = ?',
+        )
+        .all(src.id)
+      if (src.base_unit === targetRow.base_unit) {
+        for (const c of srcConvs) {
+          db.query(
+            'INSERT OR IGNORE INTO inventory_unit_conversions (item_id, unit_name, to_base_factor, notes) VALUES (?, ?, ?, ?)',
+          ).run(targetRow.id, c.unit_name, c.to_base_factor, c.notes)
+        }
+      }
+
+      // 4. Preserve historical ledger entries on target
+      db.query('UPDATE inventory_transactions SET item_id = ? WHERE item_id = ?').run(
+        targetRow.id,
+        src.id,
+      )
+
+      // 5. Combine stock when base units match; otherwise record warning without mixing units
+      if (src.base_unit === targetRow.base_unit) {
+        if (src.current_qty !== 0) {
+          runningQty = Math.round((runningQty + src.current_qty) * 1000) / 1000
+          db.query(
+            `INSERT INTO inventory_transactions
+              (item_id, tx_type, delta_base_qty, resulting_qty, input_display, ref_type, ref_id, actor_user_id, note, created_at)
+             VALUES (?, 'transfer', ?, ?, ?, 'merge', ?, ?, ?, ?)`,
+          ).run(
+            targetRow.id,
+            src.current_qty,
+            runningQty,
+            `+${formatStockQuantity(src.current_qty, src.base_unit)} (from ${src.name})`,
+            src.slug,
+            actorUserId && actorUserId > 0 ? actorUserId : null,
+            `Merged "${src.name}" into "${targetRow.name}"`,
+            now,
+          )
+        }
+      } else if (src.current_qty !== 0) {
+        unitWarnings.push(
+          `${src.name} had ${formatStockQuantity(src.current_qty, src.base_unit)} (${src.base_unit}) which was not added to ${targetRow.name} (${targetRow.base_unit}).`,
+        )
+      }
+
+      // 6. Remove now-merged source item
+      db.query('DELETE FROM inventory_items WHERE id = ?').run(src.id)
+    }
+
+    db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+      runningQty,
+      now,
+      targetRow.id,
+    )
+    relinkUnmatchedForItem(targetRow.id, db)
+  })()
+
+  return {
+    target: getInventoryItemBySlug(targetRow.slug, db)!.item,
+    mergedCount: sourceRows.length,
+    mergedNames,
+    unitWarnings,
+  }
+}
+
 function relinkUnmatchedForItem(itemId: number, db: Database): number {
   const aliases = db
     .query<{ alias_normalized: string }, [number]>(
@@ -1109,6 +1261,48 @@ export function getUnmatchedInbox(db: Database = getDatabase()): UnmatchedInboxE
     }
   }
   return Array.from(grouped.values())
+}
+
+/** Persisted "Ignore Always" entry stored in `inventory_ignored_lines`. */
+export interface IgnoredLineEntry {
+  normalized_text: string
+  sample_raw_line: string
+  created_at: string
+}
+
+/**
+ * Lists all permanently ignored ingredient phrases/lines from `inventory_ignored_lines`.
+ *
+ * @param db - Optional SQLite database
+ * @returns Array of IgnoredLineEntry rows
+ */
+export function listIgnoredLines(db: Database = getDatabase()): IgnoredLineEntry[] {
+  return db
+    .query<IgnoredLineEntry, []>(
+      'SELECT normalized_text, sample_raw_line, created_at FROM inventory_ignored_lines ORDER BY normalized_text ASC',
+    )
+    .all()
+}
+
+/**
+ * Removes an entry from `inventory_ignored_lines` and rescans published recipes so any
+ * matching lines reappear in the Unmatched Inbox or match canonical items cleanly.
+ *
+ * @param normalizedText - Normalized phrase key to restore
+ * @param db - Optional SQLite database
+ * @param recipesDir - Optional override for recipes directory
+ */
+export function unignoreLine(
+  normalizedText: string,
+  db: Database = getDatabase(),
+  recipesDir?: string,
+): void {
+  const norm = normalizedText.trim().toLowerCase()
+  if (!norm) {
+    throw new InventoryServiceError(400, 'Restore key cannot be empty.')
+  }
+  db.query('DELETE FROM inventory_ignored_lines WHERE normalized_text = ?').run(norm)
+  syncAllPublishedRecipes(db, recipesDir)
 }
 
 /**
