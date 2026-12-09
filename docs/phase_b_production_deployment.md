@@ -1,6 +1,17 @@
 # Phase B — Production Readiness & Deployment Plan
 
-This document specifies the production container, reverse proxy, secret management, backup, and Ansible deployment architecture for **recipeNeo** (public internet, login required for all content, OIDC SSO + break-glass local admin).
+This document specifies the target host, production container, reverse proxy, secret management, backup, and Ansible deployment architecture for **recipeNeo** (public internet, login required for all content, OIDC SSO + break-glass local admin).
+
+---
+
+## 0. Target Host, Sizing & Stack Decisions
+
+| Component | Decision | Notes |
+| :--- | :--- | :--- |
+| **Host OS** | **Fedora Server Minimal** vs **AlmaLinux 9 Minimal** *(to be decided)* | Both share `dnf`, SELinux, `systemd`, and first-class Podman Quadlets; Fedora tracks latest packages while AlmaLinux 9 offers a 10-year low-maintenance lifecycle |
+| **Container Runtime** | **Podman** | Rootless Podman Quadlets (`recipeneo.container`) managed by `systemd` |
+| **Reverse Proxy & TLS** | **Caddy** | Automatic Let's Encrypt HTTPS provisioning & renewal with minimal `Caddyfile` config |
+| **Minimum Sizing** *(≤ 8 concurrent mostly-read users, no Playwright)* | **1 vCPU · 1 GB RAM · 10–20 GB SSD** | Bun + ElysiaJS + in-process `bun:sqlite` idles at ~60–120 MB RAM; install with `bun install --production` (no Playwright/Chromium) |
 
 ---
 
@@ -30,19 +41,19 @@ This document specifies the production container, reverse proxy, secret manageme
 
 ---
 
-## 2. Reverse Proxy (`nginx/recipeNeo.prod.conf`)
+## 2. Reverse Proxy (`Caddyfile`)
 
-- TLS termination (Let's Encrypt / Certbot or internal CA) with HTTP → HTTPS `301` redirect.
-- Forward real client IP for in-app rate limiting & audit logs:
-  ```nginx
-  proxy_set_header Host $host;
-  proxy_set_header X-Real-IP $remote_addr;
-  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-  proxy_set_header X-Forwarded-Proto $scheme;
+- **Caddy** handles automatic Let's Encrypt TLS provisioning, renewal, and HTTP → HTTPS redirects out of the box, and forwards `X-Forwarded-For` / `X-Forwarded-Proto` / `Host` automatically for in-app rate limiting & audit logs:
+  ```caddyfile
+  recipes.example.com {
+      request_body {
+          max_size 20MB
+      }
+      reverse_proxy 127.0.0.1:5003
+  }
   ```
-- Dedicated Nginx `limit_req_zone` (`5r/m`, burst `10`) on `/login` and `/login/local` as defense-in-depth in front of the app's `(IP, identifier)` rate limiter.
-- `client_max_body_size 20m;` (aligned with `MAX_UPLOAD_BYTES=16777216`).
-- **Important:** Do **not** serve `/recipes/*/images/*` directly via Nginx `try_files` — all images must pass through Elysia so session auth, Draft/Archived checks, and `Cache-Control: private` are enforced.
+- `max_size 20MB` aligns with `MAX_UPLOAD_BYTES=16777216`.
+- **Important:** Do **not** serve `/recipes/*/images/*` or `/avatars/*` directly from disk via Caddy `file_server` — all images and avatars must pass through Elysia so session auth, Draft/Archived checks, and `Cache-Control: private` are enforced.
 
 ---
 
@@ -64,6 +75,6 @@ This document specifies the production container, reverse proxy, secret manageme
 - Playbook tasks:
   1. Provision `recipeneo` user, `/srv/recipeneo/{recipes,sqlite,backups}` directories, and SELinux/Podman volume labels (`:Z`).
   2. Deploy rootless Podman Quadlet (`recipeneo.container`) managed by `systemd` (`Restart=always`).
-  3. Deploy Nginx site config + TLS certificate renewal hook.
+  3. Deploy Caddy (`Caddyfile`) with automatic HTTPS for the production hostname.
   4. Install daily systemd timers for `rs_tools backup-db` and `recipes/` Git remote push.
   5. Run post-deploy smoke test (`GET /heartbeat` → `200`, `GET /recipes` unauthenticated → `302 /login`).
