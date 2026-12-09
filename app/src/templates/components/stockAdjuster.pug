@@ -1,0 +1,104 @@
+//- Reusable unit-smart stock adjustment widget (`+stockAdjuster`).
+//- Renders an integrated `[ + | − | = ] [ qty ] [ unit ▾ ] [ ✓ ]` segmented control
+//- that auto-selects the item's `defaultReceiveUnit` on `+` and `defaultCountUnit` on `−`/`=`.
+
+mixin stockAdjuster(opts)
+  - if (typeof useScript === 'function') useScript('/static/js/stock-adjuster.js')
+  - const o = opts || {}
+  - const slug = o.slug || ''
+  - const itemName = o.name || 'item'
+  - const mode = o.defaultMode || 'add'
+  - const receiveQty = o.defaultReceiveQty != null ? String(o.defaultReceiveQty) : ''
+  - const receiveUnit = o.defaultReceiveUnit || 'kg'
+  - const countUnit = o.defaultCountUnit || 'kg'
+  - const initialUnit = mode === 'add' ? receiveUnit : countUnit
+  - const unitOptions = Array.isArray(o.unitOptions) ? o.unitOptions : []
+  - const customOpts = unitOptions.filter((u) => u.group === 'custom')
+  - const standardOpts = unitOptions.filter((u) => u.group !== 'custom')
+  - const idPrefix = o.idPrefix || `sa_${slug || 'dynamic'}`
+
+  form.stock-adjuster(
+    data-stock-adjuster="true",
+    data-slug=slug,
+    data-mode=mode,
+    data-default-receive-qty=receiveQty,
+    data-default-receive-unit=receiveUnit,
+    data-default-count-unit=countUnit,
+    class=(o.compact ? 'is-compact' : '')
+  )
+    .stock-adjuster-modes(role="group", aria-label=`Adjustment mode for ${itemName}`)
+      button.stock-mode-btn(
+        type="button",
+        data-sa-mode="add",
+        aria-pressed=(mode === 'add' ? 'true' : 'false'),
+        class=(mode === 'add' ? 'is-active' : ''),
+        title="Add / Receive stock"
+      ) +
+      button.stock-mode-btn(
+        type="button",
+        data-sa-mode="use",
+        aria-pressed=(mode === 'use' ? 'true' : 'false'),
+        class=(mode === 'use' ? 'is-active' : ''),
+        title="Subtract / Use stock"
+      ) −
+      button.stock-mode-btn(
+        type="button",
+        data-sa-mode="set",
+        aria-pressed=(mode === 'set' ? 'true' : 'false'),
+        class=(mode === 'set' ? 'is-active' : ''),
+        title="Set exact stock count"
+      ) =
+
+    .stock-adjuster-inputs
+      label.sr-only(for=`${idPrefix}_qty`)= `Quantity for ${itemName}`
+      input.stock-adjuster-qty(
+        id=`${idPrefix}_qty`,
+        type="text",
+        inputmode="decimal",
+        autocomplete="off",
+        name="qty",
+        placeholder="0",
+        aria-label=`Quantity for ${itemName}`
+      )
+      label.sr-only(for=`${idPrefix}_unit`)= `Unit for ${itemName}`
+      select.stock-adjuster-unit(
+        id=`${idPrefix}_unit`,
+        name="unit",
+        aria-label=`Unit for ${itemName}`
+      )
+        if customOpts.length > 0
+          optgroup(label="Pack Units")
+            each u in customOpts
+              option(
+                value=u.value,
+                data-factor=u.toBaseFactor,
+                data-unit-group="custom",
+                selected=(u.value === initialUnit)
+              )= u.label
+          optgroup(label="Standard Units")
+            each u in standardOpts
+              option(
+                value=u.value,
+                data-factor=u.toBaseFactor,
+                data-unit-group="standard",
+                selected=(u.value === initialUnit)
+              )= u.label
+        else
+          each u in standardOpts
+            option(
+              value=u.value,
+              data-factor=u.toBaseFactor,
+              data-unit-group="standard",
+              selected=(u.value === initialUnit)
+            )= u.label
+      button.stock-adjuster-submit(
+        type="submit",
+        aria-label=`Apply stock update for ${itemName}`,
+        title="Apply update"
+      ) ✓
+      if receiveQty
+        button.outline.stock-quick-pill(
+          type="button",
+          data-sa-fill-default="true",
+          title="Tap to fill or increment by default receive amount"
+        )= `+${receiveQty} ${receiveUnit}`

@@ -2208,6 +2208,14 @@ button.comment-composer-trigger:focus-visible {
   text-align: center;
 }
 
+.inventory-merge-col {
+  display: none;
+}
+
+.inventory-page.is-merge-mode .inventory-merge-col {
+  display: table-cell;
+}
+
 .inventory-checkbox-col input[type='checkbox'] {
   width: 1.15rem;
   height: 1.15rem;
@@ -2516,6 +2524,13 @@ button.inv-ingredient-hl.is-out {
   border-bottom-color: var(--rs-danger-fg);
 }
 
+.inv-out-icon {
+  display: inline-block;
+  vertical-align: -0.15em;
+  margin-left: 0.22rem;
+  color: var(--rs-danger-fg);
+}
+
 .recipe-made-this-btn {
   width: auto;
   margin: 0;
@@ -2546,6 +2561,242 @@ button.inv-ingredient-hl.is-out {
   width: 1.15rem;
   height: 1.15rem;
   margin: 0;
+}
+
+/* Reusable +stockAdjuster segmented widget & Bulk Update Mode */
+form.stock-adjuster {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  max-width: 100%;
+}
+
+[role='group'].stock-adjuster-modes,
+.stock-adjuster-modes {
+  display: inline-flex;
+  align-items: stretch;
+  width: auto;
+  margin: 0;
+  border: 1px solid var(--rs-border);
+  border-radius: 0.4rem;
+  box-shadow: none;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+form.stock-adjuster [role='group'].stock-adjuster-modes > button.stock-mode-btn,
+form.stock-adjuster button.stock-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 1.75rem;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--rs-border);
+  border-radius: 0;
+  background: var(--rs-surface-muted);
+  color: inherit;
+  font-weight: 700;
+  font-size: 0.88rem;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.bulk-mode-bar [role='group'].stock-adjuster-modes > button.stock-mode-btn,
+.bulk-mode-bar button.stock-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  height: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0 0.7rem;
+  border: 0;
+  border-right: 1px solid var(--rs-border);
+  border-radius: 0;
+  background: var(--rs-surface-muted);
+  color: inherit;
+  font-weight: 600;
+  font-size: 0.85rem;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+form.stock-adjuster button.stock-mode-btn:last-child,
+.bulk-mode-bar button.stock-mode-btn:last-child {
+  border-right: 0;
+}
+
+form.stock-adjuster button.stock-mode-btn:hover,
+.bulk-mode-bar button.stock-mode-btn:hover {
+  background: var(--rs-chip-accent-bg);
+}
+
+form.stock-adjuster button.stock-mode-btn.is-active,
+.bulk-mode-bar button.stock-mode-btn.is-active {
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+}
+
+.stock-adjuster-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 1 auto;
+}
+
+form.stock-adjuster input.stock-adjuster-qty,
+.bulk-row-inputs input.stock-adjuster-qty {
+  width: 3.75rem;
+  min-width: 3.25rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0.15rem 0.35rem;
+  font-size: 0.86rem;
+  line-height: 1.2;
+  text-align: right;
+}
+
+form.stock-adjuster select.stock-adjuster-unit,
+.bulk-row-inputs select.stock-adjuster-unit {
+  width: auto;
+  min-width: 4.75rem;
+  max-width: 8.5rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0.15rem 1.5rem 0.15rem 0.4rem;
+  font-size: 0.84rem;
+  line-height: 1.2;
+}
+
+form.stock-adjuster button.stock-adjuster-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0;
+  font-weight: 700;
+  font-size: 0.88rem;
+  line-height: 1;
+}
+
+form.stock-adjuster button.stock-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+form.stock-adjuster[data-mode='use'] button.stock-quick-pill,
+form.stock-adjuster[data-mode='set'] button.stock-quick-pill {
+  display: none;
+}
+
+.bulk-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+
+.bulk-mode-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.bulk-row-inputs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bulk-row-inputs button.bulk-quick-pill {
+  width: auto;
+  height: 2rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0 0.55rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-bulk-mode='set'] .bulk-quick-pill,
+[data-bulk-mode='use'] .bulk-quick-pill {
+  display: none;
+}
+
+.bulk-preview-cell {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+tr.is-bulk-dirty {
+  background: var(--rs-chip-accent-bg);
+}
+
+.bulk-update-footer {
+  position: sticky;
+  bottom: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.7rem 1rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--rs-chip-accent-border);
+  background: var(--pico-card-background-color);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+@media (max-width: 640px) {
+  .stock-adjuster {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .stock-adjuster-modes,
+  .stock-adjuster-inputs {
+    width: 100%;
+  }
+
+  .stock-mode-btn,
+  .stock-adjuster-submit {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+
+  .stock-adjuster-qty,
+  .stock-adjuster-unit {
+    min-height: 44px;
+    flex: 1 1 0;
+  }
 }
 
 /* ===== src/styles/editors.css ===== */

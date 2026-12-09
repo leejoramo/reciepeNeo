@@ -9,12 +9,14 @@ SQLite-backed inventory for recipe ingredients (with unified schema ready for pr
 | `GET` | `/api/inventory/items` | `inventory:read` | List inventory items (`?type=ingredient`, `?stock=all\|low\|out`, `?q=`) |
 | `POST` | `/api/inventory/items` | `inventory:write` | Create an inventory item and auto-link matching recipe lines |
 | `GET` | `/api/inventory/items/:slug` | `inventory:read` | Fetch item details, aliases, custom conversions, recent ledger, and referencing recipes |
-| `PUT` | `/api/inventory/items/:slug` | `inventory:manage` | Update item metadata (`name`, `baseUnit`, `lowStockThreshold`, `locationId`, `notes`) |
+| `PUT` | `/api/inventory/items/:slug` | `inventory:manage` | Update item metadata (`name`, `baseUnit`, `defaultReceiveUnit`, `defaultCountUnit`, `lowStockThreshold`, `locationId`, `notes`) |
 | `DELETE` | `/api/inventory/items/:slug` | `inventory:manage` | Delete item and reset linked recipe lines to `unmatched` |
 | `POST` | `/api/inventory/items/:slug/adjust` | `inventory:write` | Fast stock adjustment (`mode: "add" \| "use" \| "set"`, `expression: "+2 bags"` or `qty`/`unit`) |
+| `POST` | `/api/inventory/bulk-adjust` | `inventory:write` | Atomically apply a batch of stock adjustments (`{ entries: [{ slug, mode, qty, unit }] }`) and return `transactionIds` for Undo |
 | `POST` | `/api/inventory/items/:slug/aliases` | `inventory:write` | Link a synonym/alias (e.g. `Schmand`) and auto-link matching recipe lines |
 | `DELETE` | `/api/inventory/aliases/:id` | `inventory:manage` | Remove an alias |
-| `POST` | `/api/inventory/items/:slug/conversions` | `inventory:write` | Upsert a pack or cross-family conversion (`unitName: "bag"`, `toBaseFactor: 2000`) |
+| `POST` | `/api/inventory/items/:slug/conversions` | `inventory:write` | Upsert a single pack/density conversion (`unitName`, `amountExpression` or `toBaseFactor`) |
+| `PUT` | `/api/inventory/items/:slug/conversions` | `inventory:write` | Replace all pack conversions from multi-line text (`bag, 50 lbs`, `case, 32`, `case, 6, 1 gal`) |
 | `DELETE` | `/api/inventory/conversions/:id` | `inventory:manage` | Remove a custom unit conversion |
 | `GET` | `/api/inventory/locations` | `inventory:read` | List hierarchical storage locations (`room › unit › shelf › bin`) |
 | `POST` | `/api/inventory/locations` | `inventory:manage` | Create a storage location |

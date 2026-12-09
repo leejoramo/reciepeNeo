@@ -17,6 +17,9 @@ function escapeRegExp(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+const OUT_OF_STOCK_ICON_SVG =
+  '<svg class="inv-out-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>'
+
 /**
  * Decorates already-rendered `## Ingredients` HTML with subtle `.inv-ingredient-hl` triggers
  * for matched inventory items without modifying HTML tags or existing links/buttons.
@@ -75,7 +78,8 @@ export function decorateIngredientsHtml(
           return matched
         }
         const tip = `${h.itemName} · ${h.status === 'out' ? 'Out of stock' : `${h.formattedQty} on hand`}`
-        return `<button type="button" class="inv-ingredient-hl is-${h.status}" data-action="inspect-ingredient" data-inv-slug="${escapeHtmlAttr(h.itemSlug)}" data-inv-name="${escapeHtmlAttr(h.itemName)}" data-inv-qty="${escapeHtmlAttr(h.formattedQty)}" data-inv-status="${h.status}" data-inv-unit="${h.baseUnit}" data-inv-location="${escapeHtmlAttr(h.locationPath ?? '')}" title="${escapeHtmlAttr(tip)}">${matched}</button>`
+        const outIcon = h.status === 'out' ? OUT_OF_STOCK_ICON_SVG : ''
+        return `<button type="button" class="inv-ingredient-hl is-${h.status}" data-action="inspect-ingredient" data-inv-slug="${escapeHtmlAttr(h.itemSlug)}" data-inv-name="${escapeHtmlAttr(h.itemName)}" data-inv-qty="${escapeHtmlAttr(h.formattedQty)}" data-inv-status="${h.status}" data-inv-unit="${h.baseUnit}" data-inv-location="${escapeHtmlAttr(h.locationPath ?? '')}" title="${escapeHtmlAttr(tip)}">${matched}${outIcon}</button>`
       })
     })
     .join('')

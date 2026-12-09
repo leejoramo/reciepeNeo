@@ -10,8 +10,12 @@ import { decorateIngredientsHtml } from '@/modules/inventory/highlight'
 import {
   convertToBaseUnit,
   formatStockQuantity,
+  getUnitOptionsForItem,
   normalizeUnitName,
+  parsePackConversionExpression,
+  parsePackLinesTextarea,
   parseQuantityExpression,
+  resolveDefaultUnit,
   suggestBaseUnitFromRecipeUnit,
 } from '@/modules/inventory/units'
 
@@ -68,6 +72,61 @@ describe('Inventory Units Engine', () => {
     expect(suggestBaseUnitFromRecipeUnit('kg')).toBe('g')
     expect(suggestBaseUnitFromRecipeUnit('tbsp')).toBe('ml')
     expect(suggestBaseUnitFromRecipeUnit(null)).toBe('each')
+  })
+
+  it('builds grouped unit options (including fl oz), resolves receive/count defaults, and parses natural pack expressions', () => {
+    const bagPack = parsePackConversionExpression('50 lb', 'g')
+    expect(bagPack?.displayAmount).toBe('50 lb')
+    expect(bagPack?.toBaseFactor).toBeCloseTo(22679.619, 2)
+
+    // Chained pack conversion: 1 case = 12 bags
+    const casePack = parsePackConversionExpression('12 bags', 'g', [
+      { unit_name: 'bag', to_base_factor: bagPack!.toBaseFactor },
+    ])
+    expect(casePack?.toBaseFactor).toBeCloseTo(22679.619 * 12, 0)
+
+    const flourOpts = getUnitOptionsForItem('g', [
+      { unit_name: 'bag', to_base_factor: bagPack!.toBaseFactor, display_amount: '50 lb' },
+    ])
+    expect(flourOpts[0]).toMatchObject({ value: 'bag', label: 'bag (50 lb)', group: 'custom' })
+    expect(flourOpts.map((u) => u.value)).toContain('kg')
+    expect(flourOpts.map((u) => u.value)).toContain('lb')
+
+    const volOpts = getUnitOptionsForItem('ml')
+    expect(volOpts.map((u) => u.value)).toContain('fl oz')
+    expect(volOpts.map((u) => u.value)).toContain('gal')
+
+    expect(resolveDefaultUnit('g', 'add', 'bag', 'kg')).toBe('bag')
+    expect(resolveDefaultUnit('g', 'set', 'bag', 'kg')).toBe('kg')
+    expect(resolveDefaultUnit('g', 'add', null, null)).toBe('kg')
+    expect(resolveDefaultUnit('ml', 'set', null, null)).toBe('l')
+    expect(resolveDefaultUnit('each', 'add', null, null)).toBe('each')
+  })
+
+  it('parses multi-line pack conversion textareas (weights, counts, and 3-part multi-pack measures)', () => {
+    const weights = parsePackLinesTextarea(
+      'bag, 50 lbs\nbag, 25 lbs\nbox, 10 kg\nbag, 5 lbs',
+      'g',
+    )
+    expect(weights.errors).toEqual([])
+    expect(weights.rules).toHaveLength(4)
+    expect(weights.rules[0].unitName).toBe('bag (50 lbs)')
+    expect(weights.rules[1].unitName).toBe('bag (25 lbs)')
+    expect(weights.rules[2].toBaseFactor).toBe(10000)
+
+    const counts = parsePackLinesTextarea('case, 32\ncase, 12', 'each')
+    expect(counts.errors).toEqual([])
+    expect(counts.rules.map((r) => [r.unitName, r.toBaseFactor])).toEqual([
+      ['case (32)', 32],
+      ['case (12)', 12],
+    ])
+
+    const multiVol = parsePackLinesTextarea('case, 6, 1 gal\ncase, 12, 0.5 l', 'ml')
+    expect(multiVol.errors).toEqual([])
+    expect(multiVol.rules[0].unitName).toBe('case (6 × 1 gal)')
+    expect(multiVol.rules[0].toBaseFactor).toBeCloseTo(6 * 3785.411784, 1)
+    expect(multiVol.rules[1].unitName).toBe('case (12 × 0.5 l)')
+    expect(multiVol.rules[1].toBaseFactor).toBe(6000)
   })
 })
 
@@ -192,11 +251,25 @@ describe('Inventory 4-Bucket Ingredient Extractor', () => {
         status: 'ok',
         locationPath: 'Dry Pantry › Shelf 1',
       },
+      {
+        lineIndex: 1,
+        rawLine: '*2* eggs',
+        parsedName: 'eggs',
+        itemId: 2,
+        itemSlug: 'egg',
+        itemName: 'Egg',
+        baseUnit: 'each',
+        currentQty: 0,
+        formattedQty: '0',
+        status: 'out',
+        locationPath: null,
+      },
     ])
     expect(decorated).toContain('class="inv-ingredient-hl is-ok"')
     expect(decorated).toContain('data-inv-slug="flour"')
     expect(decorated).toContain('data-inv-qty="2.4 kg"')
     expect(decorated).toContain('>flour</button>')
-    expect(decorated).toContain('eggs</li>')
+    expect(decorated).toContain('class="inv-ingredient-hl is-out"')
+    expect(decorated).toContain('class="inv-out-icon"')
   })
 })

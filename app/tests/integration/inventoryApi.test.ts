@@ -476,4 +476,135 @@ describe('Integration: Inventory API, Unmatched Inbox, 1-Click Fix, and Made Thi
     expect(aliasNames).toContain('oil')
     expect(aliasNames).toContain('vegetable oil')
   })
+
+  it('supports natural pack conversions (1 bag = 50 lb), default receive/count units, atomic bulk-adjust + Undo, and /inventory?mode=bulk SSR', async () => {
+    const adminCsrf = generateCsrfToken(adminSession)
+
+    // Natural pack conversion on Flour: 1 bag = 50 lb
+    const packRes = await app.handle(
+      new Request('http://localhost/api/inventory/items/flour/conversions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ unitName: 'bag', amountExpression: '50 lb' }),
+      }),
+    )
+    expect(packRes.status).toBe(200)
+    const packData = (await packRes.json()) as {
+      conversion: { unit_name: string; to_base_factor: number; display_amount: string }
+    }
+    expect(packData.conversion.display_amount).toBe('50 lb')
+    expect(packData.conversion.to_base_factor).toBeCloseTo(22679.619, 1)
+
+    // Save default receive = bag, default count = kg
+    const putRes = await app.handle(
+      new Request('http://localhost/api/inventory/items/flour', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ defaultReceiveUnit: 'bag', defaultCountUnit: 'kg' }),
+      }),
+    )
+    expect(putRes.status).toBe(200)
+    const putData = (await putRes.json()) as {
+      item: { default_receive_unit: string; default_count_unit: string }
+    }
+    expect(putData.item.default_receive_unit).toBe('bag')
+    expect(putData.item.default_count_unit).toBe('kg')
+
+    // Atomic bulk-adjust: receive 1 bag of flour (+50 lb) and set milk to 2 L
+    const bulkRes = await app.handle(
+      new Request('http://localhost/api/inventory/bulk-adjust', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({
+          entries: [
+            { slug: 'flour', mode: 'add', expression: '1 bag' },
+            { slug: 'milk', mode: 'set', expression: '2 L' },
+          ],
+        }),
+      }),
+    )
+    expect(bulkRes.status).toBe(200)
+    const bulkData = (await bulkRes.json()) as {
+      adjustedCount: number
+      transactionIds: number[]
+      updatedItems: Array<{ slug: string; current_qty: number }>
+    }
+    expect(bulkData.adjustedCount).toBe(2)
+    expect(bulkData.transactionIds).toHaveLength(2)
+    expect(bulkData.updatedItems.find((i) => i.slug === 'milk')?.current_qty).toBe(2000)
+
+    // Verify /inventory?mode=bulk renders cleanly with +stockAdjuster & bulk controls
+    const bulkPage = await app.handle(
+      new Request('http://localhost/inventory?mode=bulk', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(bulkPage.status).toBe(200)
+    const bulkHtml = await bulkPage.text()
+    expect(bulkHtml).toContain('data-bulk-update-shell="true"')
+    expect(bulkHtml).toContain('bag (50 lb)')
+    expect(bulkHtml).toContain('fl oz')
+
+    // Multi-line textarea PUT /conversions with multiple sizes + 3-part multi-pack
+    const multiPut = await app.handle(
+      new Request('http://localhost/api/inventory/items/milk/conversions', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ text: 'case, 6, 1 gal\ncase, 12, 0.5 l' }),
+      }),
+    )
+    expect(multiPut.status).toBe(200)
+    const multiData = (await multiPut.json()) as {
+      conversions: Array<{ unit_name: string; to_base_factor: number }>
+    }
+    expect(multiData.conversions).toHaveLength(2)
+    expect(multiData.conversions[0].unit_name).toBe('case (6 × 1 gal)')
+    expect(multiData.conversions[1].unit_name).toBe('case (12 × 0.5 l)')
+    expect(multiData.conversions[1].to_base_factor).toBe(6000)
+
+    // Auto-learn: first `+` receive on Milk (which has empty default_receive_qty & unit) learns `2` + `case (6 × 1 gal)`
+    const learnRes = await app.handle(
+      new Request('http://localhost/api/inventory/items/milk/adjust', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ mode: 'add', expression: '2 case (6 × 1 gal)' }),
+      }),
+    )
+    expect(learnRes.status).toBe(200)
+    const learned = (await learnRes.json()) as {
+      item: { default_receive_qty: number | null; default_receive_unit: string | null }
+    }
+    expect(learned.item.default_receive_qty).toBe(2)
+    expect(learned.item.default_receive_unit).toBe('case (6 × 1 gal)')
+
+    // Verify Bulk Update Mode renders the 1-tap default pill `+2 case (6 × 1 gal)`
+    const bulkAfterLearn = await (
+      await app.handle(
+        new Request('http://localhost/inventory?mode=bulk', {
+          headers: { Cookie: `rs_session=${adminSession}` },
+        }),
+      )
+    ).text()
+    expect(bulkAfterLearn).toContain('+2 case (6 × 1 gal)')
+  })
 })

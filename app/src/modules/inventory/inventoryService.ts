@@ -33,6 +33,8 @@ import {
   convertToBaseUnit,
   formatStockQuantity,
   normalizeUnitName,
+  parsePackConversionExpression,
+  parsePackLinesTextarea,
   parseQuantityExpression,
 } from './units'
 
@@ -59,6 +61,9 @@ interface RawItemRow {
   name: string
   item_type: InventoryItemType
   base_unit: BaseStockUnit
+  default_receive_qty: number | null
+  default_receive_unit: string | null
+  default_count_unit: string | null
   current_qty: number
   low_stock_threshold: number | null
   location_id: number | null
@@ -91,13 +96,19 @@ export function computeStockStatus(
   return 'ok'
 }
 
-function hydrateItemRow(row: RawItemRow): InventoryItem {
+function hydrateItemRow(
+  row: RawItemRow,
+  conversions?: InventoryUnitConversion[],
+): InventoryItem {
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
     item_type: row.item_type,
     base_unit: row.base_unit,
+    default_receive_qty: row.default_receive_qty ?? null,
+    default_receive_unit: row.default_receive_unit ?? null,
+    default_count_unit: row.default_count_unit ?? null,
     current_qty: row.current_qty,
     low_stock_threshold: row.low_stock_threshold,
     location_id: row.location_id,
@@ -110,6 +121,7 @@ function hydrateItemRow(row: RawItemRow): InventoryItem {
     formattedQty: formatStockQuantity(row.current_qty, row.base_unit),
     status: computeStockStatus(row.current_qty, row.low_stock_threshold),
     recipeCount: row.recipe_count ?? 0,
+    ...(conversions ? { conversions } : {}),
   }
 }
 
@@ -165,7 +177,19 @@ export function listInventoryItems(
     )
     .all(...params)
 
-  let items = rows.map(hydrateItemRow)
+  const allConvs = db
+    .query<InventoryUnitConversion, []>(
+      'SELECT * FROM inventory_unit_conversions ORDER BY unit_name ASC',
+    )
+    .all()
+  const convByItem = new Map<number, InventoryUnitConversion[]>()
+  for (const c of allConvs) {
+    const list = convByItem.get(c.item_id) ?? []
+    list.push(c)
+    convByItem.set(c.item_id, list)
+  }
+
+  let items = rows.map((r) => hydrateItemRow(r, convByItem.get(r.id) ?? []))
   if (opts.stockFilter === 'low') {
     items = items.filter((i) => i.status === 'low' || i.status === 'out')
   } else if (opts.stockFilter === 'out') {
@@ -421,6 +445,9 @@ export function createInventoryItem(
 export interface UpdateInventoryItemInput {
   name?: string
   baseUnit?: BaseStockUnit
+  defaultReceiveQty?: number | null
+  defaultReceiveUnit?: string | null
+  defaultCountUnit?: string | null
   lowStockThreshold?: number | null
   locationId?: number | null
   notes?: string
@@ -452,6 +479,32 @@ export function updateInventoryItem(
     throw new InventoryServiceError(400, 'Item name cannot be empty.')
   }
   const nextBaseUnit = input.baseUnit ?? existing.base_unit
+  const nextDefaultReceiveQty =
+    input.defaultReceiveQty === undefined
+      ? existing.default_receive_qty
+      : input.defaultReceiveQty !== null &&
+          Number.isFinite(input.defaultReceiveQty) &&
+          input.defaultReceiveQty > 0
+        ? input.defaultReceiveQty
+        : null
+  const nextDefaultReceive =
+    input.defaultReceiveUnit === undefined
+      ? existing.default_receive_unit
+      : input.defaultReceiveUnit === 'manual'
+        ? 'manual'
+        : input.defaultReceiveUnit
+          ? input.defaultReceiveUnit.trim().includes('(')
+            ? input.defaultReceiveUnit.trim()
+            : normalizeUnitName(input.defaultReceiveUnit) || null
+          : null
+  const nextDefaultCount =
+    input.defaultCountUnit === undefined
+      ? existing.default_count_unit
+      : input.defaultCountUnit
+        ? input.defaultCountUnit.trim().includes('(')
+          ? input.defaultCountUnit.trim()
+          : normalizeUnitName(input.defaultCountUnit) || null
+        : null
   const nextThreshold =
     input.lowStockThreshold === undefined ? existing.low_stock_threshold : input.lowStockThreshold
   const nextLocationId =
@@ -462,9 +515,23 @@ export function updateInventoryItem(
 
   db.query(
     `UPDATE inventory_items
-        SET name = ?, base_unit = ?, low_stock_threshold = ?, location_id = ?, notes = ?, is_active = ?, updated_at = ?
+        SET name = ?, base_unit = ?, default_receive_qty = ?, default_receive_unit = ?,
+            default_count_unit = ?, low_stock_threshold = ?, location_id = ?, notes = ?,
+            is_active = ?, updated_at = ?
       WHERE id = ?`,
-  ).run(nextName, nextBaseUnit, nextThreshold, nextLocationId, nextNotes, nextActive, now, existing.id)
+  ).run(
+    nextName,
+    nextBaseUnit,
+    nextDefaultReceive === 'manual' ? null : nextDefaultReceiveQty,
+    nextDefaultReceive,
+    nextDefaultCount,
+    nextThreshold,
+    nextLocationId,
+    nextNotes,
+    nextActive,
+    now,
+    existing.id,
+  )
 
   const norm = normalizeIngredientName(nextName)
   if (norm) {
@@ -728,11 +795,11 @@ export function removeInventoryAlias(aliasId: number, db: Database = getDatabase
 
 /**
  * Creates or updates a custom pack or cross-family unit conversion rule on an item
- * (e.g. `bag` -> `2000` g, `cup` -> `120` g).
+ * (accepting either a natural expression like `"50 lb"` / `"12 bags"` or numeric `toBaseFactor`).
  *
  * @param itemId - Target item ID
  * @param unitName - Custom unit name (singularized automatically)
- * @param toBaseFactor - Positive multiplier into the item's `base_unit`
+ * @param toBaseFactorOrExpr - Positive multiplier in base unit OR natural amount string like `"50 lb"`
  * @param notes - Optional notes
  * @param db - Optional SQLite database
  * @returns Upserted InventoryUnitConversion
@@ -740,7 +807,7 @@ export function removeInventoryAlias(aliasId: number, db: Database = getDatabase
 export function upsertUnitConversion(
   itemId: number,
   unitName: string,
-  toBaseFactor: number,
+  toBaseFactorOrExpr: number | string,
   notes = '',
   db: Database = getDatabase(),
 ): InventoryUnitConversion {
@@ -748,20 +815,107 @@ export function upsertUnitConversion(
   if (!norm) {
     throw new InventoryServiceError(400, 'Unit name is required.')
   }
-  if (!Number.isFinite(toBaseFactor) || toBaseFactor <= 0) {
-    throw new InventoryServiceError(400, 'Conversion factor must be a positive number.')
+
+  const itemRow = db
+    .query<{ base_unit: BaseStockUnit }, [number]>(
+      'SELECT base_unit FROM inventory_items WHERE id = ?',
+    )
+    .get(itemId)
+  if (!itemRow) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
   }
+
+  let toBaseFactor: number
+  let displayAmount = ''
+
+  if (typeof toBaseFactorOrExpr === 'string') {
+    const existingConvs = db
+      .query<InventoryUnitConversion, [number]>(
+        'SELECT * FROM inventory_unit_conversions WHERE item_id = ?',
+      )
+      .all(itemId)
+      .filter((c) => normalizeUnitName(c.unit_name) !== norm)
+    const parsed = parsePackConversionExpression(
+      toBaseFactorOrExpr,
+      itemRow.base_unit,
+      existingConvs,
+    )
+    if (!parsed) {
+      throw new InventoryServiceError(
+        400,
+        `Could not convert "${toBaseFactorOrExpr}" into "${itemRow.base_unit}".`,
+      )
+    }
+    toBaseFactor = parsed.toBaseFactor
+    displayAmount = parsed.displayAmount
+  } else {
+    if (!Number.isFinite(toBaseFactorOrExpr) || toBaseFactorOrExpr <= 0) {
+      throw new InventoryServiceError(400, 'Conversion factor must be a positive number.')
+    }
+    toBaseFactor = toBaseFactorOrExpr
+    displayAmount = formatStockQuantity(toBaseFactor, itemRow.base_unit)
+  }
+
   db.query(
-    `INSERT INTO inventory_unit_conversions (item_id, unit_name, to_base_factor, notes)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(item_id, unit_name) DO UPDATE SET to_base_factor = excluded.to_base_factor, notes = excluded.notes`,
-  ).run(itemId, norm, toBaseFactor, notes.trim())
+    `INSERT INTO inventory_unit_conversions (item_id, unit_name, to_base_factor, display_amount, notes)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(item_id, unit_name) DO UPDATE
+       SET to_base_factor = excluded.to_base_factor,
+           display_amount = excluded.display_amount,
+           notes = excluded.notes`,
+  ).run(itemId, norm, toBaseFactor, displayAmount, notes.trim())
 
   return db
     .query<InventoryUnitConversion, [number, string]>(
       'SELECT * FROM inventory_unit_conversions WHERE item_id = ? AND unit_name = ?',
     )
     .get(itemId, norm)!
+}
+
+/**
+ * Replaces all custom pack & unit conversions for an item from a multi-line textarea
+ * (`bag, 50 lbs`, `case, 32`, `case, 6, 1 gal`, etc.) atomically inside one transaction.
+ *
+ * @param itemId - Target item ID
+ * @param rawText - Multi-line conversion rules text
+ * @param db - Optional SQLite database
+ * @returns Updated array of InventoryUnitConversion rows
+ */
+export function replaceUnitConversionsFromText(
+  itemId: number,
+  rawText: string,
+  db: Database = getDatabase(),
+): InventoryUnitConversion[] {
+  const itemRow = db
+    .query<{ base_unit: BaseStockUnit }, [number]>(
+      'SELECT base_unit FROM inventory_items WHERE id = ?',
+    )
+    .get(itemId)
+  if (!itemRow) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
+  }
+
+  const { rules, errors } = parsePackLinesTextarea(rawText, itemRow.base_unit)
+  if (errors.length > 0) {
+    throw new InventoryServiceError(400, errors.join(' '))
+  }
+
+  db.transaction(() => {
+    db.query('DELETE FROM inventory_unit_conversions WHERE item_id = ?').run(itemId)
+    const stmt = db.query(
+      `INSERT INTO inventory_unit_conversions (item_id, unit_name, to_base_factor, display_amount, notes)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    for (const r of rules) {
+      stmt.run(itemId, r.unitName, r.toBaseFactor, r.displayAmount, r.sourceLine)
+    }
+  })()
+
+  return db
+    .query<InventoryUnitConversion, [number]>(
+      'SELECT * FROM inventory_unit_conversions WHERE item_id = ? ORDER BY id ASC',
+    )
+    .all(itemId)
 }
 
 /**
@@ -914,11 +1068,25 @@ export function adjustInventoryStock(
   const now = formatMountainTimestamp()
 
   const txId = db.transaction(() => {
-    db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
-      nextQty,
-      now,
-      item.id,
-    )
+    const shouldAutoLearn =
+      effectiveMode === 'add' &&
+      factor > 0 &&
+      item.default_receive_qty === null &&
+      item.default_receive_unit === null
+
+    if (shouldAutoLearn) {
+      db.query(
+        `UPDATE inventory_items
+            SET current_qty = ?, default_receive_qty = ?, default_receive_unit = ?, updated_at = ?
+          WHERE id = ?`,
+      ).run(nextQty, factor, converted.normalizedUnit, now, item.id)
+    } else {
+      db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+        nextQty,
+        now,
+        item.id,
+      )
+    }
     const res = db
       .query(
         `INSERT INTO inventory_transactions
@@ -944,6 +1112,61 @@ export function adjustInventoryStock(
     .get(txId)!
 
   return { item: updated, transaction: tx }
+}
+
+/** Single row payload for `bulkAdjustInventoryStock()`. */
+export interface BulkAdjustEntry {
+  slug: string
+  mode: 'add' | 'use' | 'set'
+  qty?: number
+  unit?: string | null
+  expression?: string
+  note?: string
+}
+
+/**
+ * Atomically applies a batch of stock adjustments inside one SQLite transaction
+ * (for Bulk Receive / Stock-Take / Use), returning all created transaction IDs for 1-click Undo.
+ *
+ * @param entries - Array of BulkAdjustEntry items
+ * @param actorUserId - Acting user ID
+ * @param db - Optional SQLite database
+ * @returns `{ updatedItems, transactionIds, adjustedCount }`
+ */
+export function bulkAdjustInventoryStock(
+  entries: BulkAdjustEntry[],
+  actorUserId: number | null = null,
+  db: Database = getDatabase(),
+): { updatedItems: InventoryItem[]; transactionIds: number[]; adjustedCount: number } {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new InventoryServiceError(400, 'At least one inventory adjustment is required.')
+  }
+
+  return db.transaction(() => {
+    const updatedItems: InventoryItem[] = []
+    const transactionIds: number[] = []
+    for (const entry of entries) {
+      const { item, transaction } = adjustInventoryStock(
+        entry.slug,
+        {
+          mode: entry.mode,
+          qty: entry.qty,
+          unit: entry.unit,
+          expression: entry.expression,
+          note: entry.note,
+        },
+        actorUserId,
+        db,
+      )
+      updatedItems.push(item)
+      transactionIds.push(transaction.id)
+    }
+    return {
+      updatedItems,
+      transactionIds,
+      adjustedCount: transactionIds.length,
+    }
+  })()
 }
 
 /**

@@ -3,6 +3,7 @@ include /templates/components/contentHeader
 include /templates/components/imageGallery
 include /templates/components/scalingControl
 include /templates/components/commentsSection
+include /templates/components/stockAdjuster
 include /templates/components/icon
 
 block content
@@ -105,16 +106,13 @@ block content
           strong(data-inspect-title="true")
         p.inventory-help-text(data-inspect-meta="true")
         if canWriteInventory
-          .inventory-quick-form
-            label.sr-only(for="popover-inv-expr") Quick stock adjustment
-            input#popover-inv-expr.inventory-quick-input(
-              type="text",
-              name="expression",
-              placeholder="e.g. 500g, 2 bags, 6"
-            )
-            button(type="button", data-action="inspect-adjust", data-mode="add") + Add
-            button.outline(type="button", data-action="inspect-adjust", data-mode="use") − Use
-            button.outline(type="button", data-action="inspect-adjust", data-mode="set") Set
+          +stockAdjuster({
+            slug: '',
+            name: 'ingredient',
+            defaultMode: 'set',
+            unitOptions: [],
+            idPrefix: 'sa_popover',
+          })
         p
           a(href=url('/inventory'), data-inspect-link="true") View full item &amp; history →
 

@@ -4,6 +4,30 @@
  */
 
 import { apiClient } from './apiClient'
+import { configureStockAdjuster, type DynamicUnitOption } from './stock-adjuster'
+
+const STANDARD_UNITS_CLIENT: Record<string, DynamicUnitOption[]> = {
+  g: [
+    { value: 'kg', label: 'kg', toBaseFactor: 1000, group: 'standard' },
+    { value: 'g', label: 'g', toBaseFactor: 1, group: 'standard' },
+    { value: 'lb', label: 'lb', toBaseFactor: 453.59237, group: 'standard' },
+    { value: 'oz', label: 'oz', toBaseFactor: 28.349523125, group: 'standard' },
+  ],
+  ml: [
+    { value: 'l', label: 'L', toBaseFactor: 1000, group: 'standard' },
+    { value: 'ml', label: 'ml', toBaseFactor: 1, group: 'standard' },
+    { value: 'gal', label: 'gal', toBaseFactor: 3785.411784, group: 'standard' },
+    { value: 'qt', label: 'qt', toBaseFactor: 946.352946, group: 'standard' },
+    { value: 'cup', label: 'cup', toBaseFactor: 236.5882365, group: 'standard' },
+    { value: 'fl oz', label: 'fl oz', toBaseFactor: 29.5735295625, group: 'standard' },
+    { value: 'tbsp', label: 'tbsp', toBaseFactor: 14.78676478125, group: 'standard' },
+    { value: 'tsp', label: 'tsp', toBaseFactor: 4.92892159375, group: 'standard' },
+  ],
+  each: [
+    { value: 'each', label: 'each', toBaseFactor: 1, group: 'standard' },
+    { value: 'dozen', label: 'dozen', toBaseFactor: 12, group: 'standard' },
+  ],
+}
 
 interface PreviewLineDto {
   linkId: number
@@ -71,7 +95,45 @@ function initRecipeInventory(): void {
 
   let activeRecipeId = ''
   let activeScale = 1
-  let activeInspectSlug = ''
+
+  inspectDialog?.addEventListener('stock-adjusted', (event) => {
+    const detail = (event as CustomEvent<{
+      item: { slug: string; name: string; formattedQty: string; status: string }
+      transaction: { id: number }
+    }>).detail
+    if (!detail) {
+      return
+    }
+    inspectDialog.close()
+    const pills = document.querySelectorAll<HTMLButtonElement>(
+      `[data-inv-slug="${CSS.escape(detail.item.slug)}"]`,
+    )
+    for (const p of pills) {
+      p.dataset.invQty = detail.item.formattedQty
+      p.dataset.invStatus = detail.item.status
+      p.className = `inv-ingredient-hl is-${detail.item.status}`
+      p.title = `${detail.item.name} · ${detail.item.status === 'out' ? 'Out of stock' : `${detail.item.formattedQty} on hand`}`
+      const existingIcon = p.querySelector('.inv-out-icon')
+      if (detail.item.status === 'out' && !existingIcon) {
+        p.insertAdjacentHTML(
+          'beforeend',
+          '<svg class="inv-out-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>',
+        )
+      } else if (detail.item.status !== 'out' && existingIcon) {
+        existingIcon.remove()
+      }
+    }
+    showRecipeInvBanner(
+      `Updated ${detail.item.name} -> ${detail.item.formattedQty}.`,
+      false,
+      [detail.transaction.id],
+    )
+  })
+
+  inspectDialog?.addEventListener('stock-adjust-error', (event) => {
+    const detail = (event as CustomEvent<{ error: string }>).detail
+    showRecipeInvBanner(detail?.error || 'Failed to adjust stock.', true)
+  })
 
   document.addEventListener('click', async (event) => {
     const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-action]')
@@ -85,13 +147,15 @@ function initRecipeInventory(): void {
       const name = btn.dataset.invName || ''
       const qty = btn.dataset.invQty || ''
       const status = btn.dataset.invStatus || 'ok'
+      const baseUnit = btn.dataset.invUnit || 'g'
       const loc = btn.dataset.invLocation || ''
-      activeInspectSlug = slug
 
       const titleEl = inspectDialog.querySelector<HTMLElement>('[data-inspect-title="true"]')
       const metaEl = inspectDialog.querySelector<HTMLElement>('[data-inspect-meta="true"]')
       const linkEl = inspectDialog.querySelector<HTMLAnchorElement>('[data-inspect-link="true"]')
-      const inputEl = inspectDialog.querySelector<HTMLInputElement>('input[name="expression"]')
+      const adjusterForm = inspectDialog.querySelector<HTMLFormElement>(
+        '[data-stock-adjuster="true"]',
+      )
 
       if (titleEl) {
         titleEl.textContent = name
@@ -103,55 +167,59 @@ function initRecipeInventory(): void {
       if (linkEl) {
         linkEl.href = `${getBasePath()}/inventory/${encodeURIComponent(slug)}`
       }
-      if (inputEl) {
-        inputEl.value = ''
+
+      if (adjusterForm) {
+        const fallbackUnit = baseUnit === 'g' ? 'kg' : baseUnit === 'ml' ? 'l' : 'each'
+        configureStockAdjuster(adjusterForm, {
+          slug,
+          defaultMode: 'set',
+          defaultReceiveUnit: fallbackUnit,
+          defaultCountUnit: fallbackUnit,
+          unitOptions: STANDARD_UNITS_CLIENT[baseUnit] ?? STANDARD_UNITS_CLIENT.each,
+        })
       }
+
       inspectDialog.showModal()
+
+      // Lazily hydrate custom pack units and configured defaults from API
+      if (adjusterForm && slug) {
+        const res = await apiClient.get<{
+          item: {
+            base_unit: string
+            default_receive_unit: string | null
+            default_count_unit: string | null
+          }
+          conversions: Array<{ unit_name: string; to_base_factor: number; display_amount: string }>
+        }>(`/api/inventory/items/${encodeURIComponent(slug)}`)
+        if (res.ok && res.data) {
+          const bUnit = res.data.item.base_unit
+          const fallbackUnit = bUnit === 'g' ? 'kg' : bUnit === 'ml' ? 'l' : 'each'
+          const customOpts: DynamicUnitOption[] = res.data.conversions.map((c) => ({
+            value: c.unit_name,
+            label: c.unit_name.includes('(')
+              ? c.unit_name
+              : `${c.unit_name} (${c.display_amount || `${c.to_base_factor} ${bUnit}`})`,
+            toBaseFactor: c.to_base_factor,
+            group: 'custom',
+          }))
+          const customNames = new Set(customOpts.map((c) => c.value))
+          const stdOpts = (STANDARD_UNITS_CLIENT[bUnit] ?? STANDARD_UNITS_CLIENT.each).filter(
+            (u) => !customNames.has(u.value),
+          )
+          configureStockAdjuster(adjusterForm, {
+            slug,
+            defaultMode: 'set',
+            defaultReceiveUnit: res.data.item.default_receive_unit || fallbackUnit,
+            defaultCountUnit: res.data.item.default_count_unit || fallbackUnit,
+            unitOptions: [...customOpts, ...stdOpts],
+          })
+        }
+      }
       return
     }
 
     if (action === 'close-inspect-ingredient') {
       inspectDialog?.close()
-      return
-    }
-
-    if (action === 'inspect-adjust' && activeInspectSlug && inspectDialog) {
-      const mode = (btn.dataset.mode || 'set') as 'add' | 'use' | 'set'
-      const input = inspectDialog.querySelector<HTMLInputElement>('input[name="expression"]')
-      const expression = input?.value.trim() || ''
-      if (!expression) {
-        input?.focus()
-        return
-      }
-      btn.disabled = true
-      const res = await apiClient.post<{
-        item: { name: string; formattedQty: string; status: string }
-        transaction: { id: number }
-      }>(`/api/inventory/items/${encodeURIComponent(activeInspectSlug)}/adjust`, {
-        mode,
-        expression,
-      })
-      btn.disabled = false
-      if (res.ok && res.data) {
-        inspectDialog.close()
-        // Update matching highlights on page immediately
-        const pills = document.querySelectorAll<HTMLButtonElement>(
-          `[data-inv-slug="${CSS.escape(activeInspectSlug)}"]`,
-        )
-        for (const p of pills) {
-          p.dataset.invQty = res.data.item.formattedQty
-          p.dataset.invStatus = res.data.item.status
-          p.className = `inv-ingredient-hl is-${res.data.item.status}`
-          p.title = `${res.data.item.name} · ${res.data.item.formattedQty} on hand`
-        }
-        showRecipeInvBanner(
-          `Updated ${res.data.item.name} -> ${res.data.item.formattedQty}.`,
-          false,
-          [res.data.transaction.id],
-        )
-      } else {
-        showRecipeInvBanner(res.error || 'Failed to adjust stock.', true)
-      }
       return
     }
 

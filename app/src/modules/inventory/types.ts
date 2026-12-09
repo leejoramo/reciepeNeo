@@ -54,6 +54,9 @@ export interface InventoryItem {
   name: string
   item_type: InventoryItemType
   base_unit: BaseStockUnit
+  default_receive_qty: number | null
+  default_receive_unit: string | null
+  default_count_unit: string | null
   current_qty: number
   low_stock_threshold: number | null
   location_id: number | null
@@ -66,6 +69,7 @@ export interface InventoryItem {
   formattedQty: string
   status: StockStatus
   recipeCount?: number
+  conversions?: InventoryUnitConversion[]
 }
 
 /** Normalized alias mapping a recipe phrase/synonym to an inventory item. */
@@ -82,7 +86,16 @@ export interface InventoryUnitConversion {
   item_id: number
   unit_name: string
   to_base_factor: number
+  display_amount: string
   notes: string
+}
+
+/** Selectable unit option rendered inside `+stockAdjuster` and Bulk Update Mode. */
+export interface UnitOption {
+  value: string
+  label: string
+  toBaseFactor: number
+  group: 'custom' | 'standard'
 }
 
 /** Immutable ledger entry recording a stock change. */

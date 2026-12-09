@@ -1,6 +1,7 @@
 extends /templates/layout
 include /templates/components/modalDialog
 include /templates/components/emptyState
+include /templates/components/stockAdjuster
 
 block content
   - if (typeof useScript === 'function') useScript('/static/js/inventory.js')
@@ -12,7 +13,18 @@ block content
         p.inventory-subtitle Ingredients tracked across your published recipes.
       .inventory-header-actions
         if canWrite
+          if isBulkMode
+            a.outline(href=url('/inventory'), role="button") Exit Bulk Mode
+          else
+            a.outline(href=url('/inventory?mode=bulk'), role="button") Bulk Update
           button.outline(type="button", data-action="rescan-recipes") Rescan Recipes
+          if canManage && allItems.length > 1 && !isBulkMode && activeTab === 'stock'
+            button.outline(
+              type="button",
+              data-action="toggle-merge-mode",
+              data-merge-toggle-btn="true",
+              aria-pressed="false"
+            ) Merge
           button(type="button", data-action="open-add-item") + Add Ingredient
 
     .inventory-status-bar(data-inventory-status="true", role="status", aria-live="polite", hidden)
@@ -52,9 +64,81 @@ block content
             ? { label: `Review ${unmatchedEntries.length} Unmatched Ingredients`, href: url('/inventory?tab=unmatched') }
             : undefined
         )
+      else if isBulkMode && canWrite
+        section.bulk-update-shell(data-bulk-update-shell="true", data-bulk-mode="add")
+          .bulk-mode-bar
+            span.bulk-mode-label Mode:
+            .stock-adjuster-modes(role="group", aria-label="Bulk update mode")
+              button.stock-mode-btn.is-active(type="button", data-bulk-mode-btn="add", aria-pressed="true") Receive (+)
+              button.stock-mode-btn(type="button", data-bulk-mode-btn="set", aria-pressed="false") Stock-Take (=)
+              button.stock-mode-btn(type="button", data-bulk-mode-btn="use", aria-pressed="false") Use (−)
+            small.inventory-help-text Tab moves between rows · Preview updates live
+
+          .inventory-table-wrap
+            table.inventory-table
+              thead
+                tr
+                  th(scope="col") Ingredient
+                  th(scope="col") Current
+                  th(scope="col") Quantity &amp; Unit
+                  th(scope="col") Projected
+              tbody
+                each item in items
+                  tr(
+                    data-bulk-row=item.slug,
+                    data-current-qty=item.current_qty,
+                    data-base-unit=item.base_unit,
+                    data-default-receive-qty=(item.default_receive_qty != null ? item.default_receive_qty : ''),
+                    data-default-receive-unit=item.defaultReceiveUnit,
+                    data-default-count-unit=item.defaultCountUnit
+                  )
+                    td
+                      strong= item.name
+                      if item.location_path
+                        small.inventory-location-meta= item.location_path
+                    td= item.formattedQty
+                    td
+                      .bulk-row-inputs
+                        label.sr-only(for=`bulk_qty_${item.slug}`)= `Quantity for ${item.name}`
+                        input.stock-adjuster-qty(
+                          id=`bulk_qty_${item.slug}`,
+                          type="text",
+                          inputmode="decimal",
+                          autocomplete="off",
+                          data-bulk-qty="true",
+                          placeholder="—"
+                        )
+                        label.sr-only(for=`bulk_unit_${item.slug}`)= `Unit for ${item.name}`
+                        select.stock-adjuster-unit(
+                          id=`bulk_unit_${item.slug}`,
+                          data-bulk-unit="true",
+                          tabindex="-1"
+                        )
+                          each u in item.unitOptions
+                            option(
+                              value=u.value,
+                              data-factor=u.toBaseFactor,
+                              data-unit-group=u.group,
+                              selected=(u.value === item.defaultReceiveUnit)
+                            )= u.label
+                        if item.default_receive_qty != null
+                          button.outline.bulk-quick-pill(
+                            type="button",
+                            data-action="bulk-fill-default",
+                            tabindex="-1",
+                            title="Tap to fill or increment by default receive amount"
+                          )= `+${item.default_receive_qty} ${item.defaultReceiveUnit}`
+                    td.bulk-preview-cell(data-bulk-preview="true") —
+
+          .bulk-update-footer(data-bulk-footer="true")
+            strong(data-bulk-changed-count="true") 0 items changed
+            .inventory-bulk-controls
+              button.outline(type="button", data-action="clear-bulk-update") Clear
+              button(type="button", data-action="apply-bulk-update", data-bulk-apply-btn="true", disabled) Apply All (0)
+
       else
         if canManage && allItems.length > 1
-          .inventory-bulk-bar(data-bulk-merge-bar="true")
+          .inventory-bulk-bar(data-bulk-merge-bar="true", hidden)
             span(data-bulk-merge-count="true") Check items below to merge
             .inventory-bulk-controls
               label.sr-only(for="bulk-merge-target") Merge selected items into
@@ -64,13 +148,14 @@ block content
                   option(value=it.slug)= `${it.name} (${it.formattedQty} · ${it.base_unit})`
               button(type="button", data-action="bulk-merge-items", data-bulk-merge-submit="true", disabled) Merge
               button.outline(type="button", data-action="clear-bulk-select", data-bulk-merge-clear="true", hidden) Clear
+              button.outline(type="button", data-action="toggle-merge-mode") Close
 
         .inventory-table-wrap
           table.inventory-table
             thead
               tr
                 if canManage && allItems.length > 1
-                  th.inventory-checkbox-col(scope="col")
+                  th.inventory-checkbox-col.inventory-merge-col(scope="col")
                     span.sr-only Select
                 th(scope="col") Ingredient
                 th(scope="col") On Hand
@@ -82,7 +167,7 @@ block content
               each item in items
                 tr(data-item-row=item.slug)
                   if canManage && allItems.length > 1
-                    td.inventory-checkbox-col
+                    td.inventory-checkbox-col.inventory-merge-col
                       input(
                         type="checkbox",
                         data-bulk-select-item=item.slug,
@@ -100,18 +185,16 @@ block content
                   td= item.recipeCount || 0
                   if canWrite
                     td
-                      form.inventory-quick-form(data-quick-adjust-form=item.slug)
-                        label.sr-only(for=`adj_${item.slug}`)= `Adjust ${item.name}`
-                        input.inventory-quick-input(
-                          id=`adj_${item.slug}`,
-                          type="text",
-                          name="expression",
-                          placeholder=(item.base_unit === 'each' ? 'e.g. 6' : `e.g. 500${item.base_unit} or 1 bag`),
-                          aria-label=`Quantity for ${item.name}`
-                        )
-                        button.outline(type="button", data-action="quick-adjust", data-mode="add", data-slug=item.slug, title="Add to stock") +
-                        button.outline(type="button", data-action="quick-adjust", data-mode="use", data-slug=item.slug, title="Deduct from stock") −
-                        button.outline(type="button", data-action="quick-adjust", data-mode="set", data-slug=item.slug, title="Set exact count") Set
+                      +stockAdjuster({
+                        slug: item.slug,
+                        name: item.name,
+                        defaultMode: 'add',
+                        defaultReceiveQty: item.default_receive_qty,
+                        defaultReceiveUnit: item.defaultReceiveUnit,
+                        defaultCountUnit: item.defaultCountUnit,
+                        unitOptions: item.unitOptions,
+                        compact: true,
+                      })
 
     else
       if unmatchedEntries.length === 0

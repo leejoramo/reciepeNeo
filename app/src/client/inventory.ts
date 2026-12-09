@@ -49,6 +49,246 @@ function initInventoryUi(): void {
 
   const addDialog = document.getElementById('add-inventory-dialog') as HTMLDialogElement | null
   const addForm = page.querySelector<HTMLFormElement>('[data-add-item-form="true"]')
+  page.addEventListener('stock-adjusted', (event) => {
+    const detail = (event as CustomEvent<{
+      item: { name: string; formattedQty: string }
+      transaction: { id: number; input_display: string }
+    }>).detail
+    if (detail) {
+      showStatus(
+        `Updated ${detail.item.name} (${detail.transaction.input_display} -> ${detail.item.formattedQty}).`,
+        false,
+        [detail.transaction.id],
+      )
+    }
+  })
+
+  page.addEventListener('stock-adjust-error', (event) => {
+    const detail = (event as CustomEvent<{ error: string }>).detail
+    showStatus(detail?.error || 'Failed to update stock.', true)
+  })
+
+  // Bulk Update Mode (/inventory?mode=bulk)
+  const bulkShell = page.querySelector<HTMLElement>('[data-bulk-update-shell="true"]')
+  if (bulkShell) {
+    const changedCountEl = bulkShell.querySelector<HTMLElement>('[data-bulk-changed-count="true"]')
+    const applyBtn = bulkShell.querySelector<HTMLButtonElement>('[data-bulk-apply-btn="true"]')
+
+    const parseSimpleQty = (raw: string): number | null => {
+      const cleaned = raw.trim().replace(',', '.')
+      if (!cleaned) {
+        return null
+      }
+      const mixed = cleaned.match(/^(\d+)\s+(\d+)\/(\d+)$/)
+      if (mixed && Number(mixed[3]) !== 0) {
+        return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3])
+      }
+      const frac = cleaned.match(/^(\d+)\/(\d+)$/)
+      if (frac && Number(frac[2]) !== 0) {
+        return Number(frac[1]) / Number(frac[2])
+      }
+      const n = Number(cleaned)
+      return Number.isFinite(n) && n >= 0 ? n : null
+    }
+
+    const formatBaseClient = (qty: number, baseUnit: string): string => {
+      const round = (v: number) => {
+        const r = Math.round(v * 100) / 100
+        return Object.is(r, -0) ? '0' : String(r)
+      }
+      if (baseUnit === 'g') {
+        return Math.abs(qty) >= 1000 ? `${round(qty / 1000)} kg` : `${round(qty)} g`
+      }
+      if (baseUnit === 'ml') {
+        return Math.abs(qty) >= 1000 ? `${round(qty / 1000)} L` : `${round(qty)} ml`
+      }
+      return round(qty)
+    }
+
+    const refreshBulkPreviews = () => {
+      const mode = (bulkShell.dataset.bulkMode || 'add') as 'add' | 'set' | 'use'
+      const rows = bulkShell.querySelectorAll<HTMLTableRowElement>('[data-bulk-row]')
+      let changed = 0
+      for (const row of rows) {
+        const qtyInput = row.querySelector<HTMLInputElement>('[data-bulk-qty="true"]')
+        const unitSel = row.querySelector<HTMLSelectElement>('[data-bulk-unit="true"]')
+        const previewEl = row.querySelector<HTMLElement>('[data-bulk-preview="true"]')
+        const val = parseSimpleQty(qtyInput?.value || '')
+        if (val === null) {
+          row.classList.remove('is-bulk-dirty')
+          if (previewEl) {
+            previewEl.textContent = '—'
+          }
+          continue
+        }
+        changed++
+        row.classList.add('is-bulk-dirty')
+        const factor = Number(unitSel?.selectedOptions[0]?.dataset.factor || 1)
+        const current = Number(row.dataset.currentQty || 0)
+        const baseUnit = row.dataset.baseUnit || 'g'
+        const deltaBase = val * factor
+        const nextQty =
+          mode === 'add' ? current + deltaBase : mode === 'use' ? current - deltaBase : deltaBase
+        if (previewEl) {
+          previewEl.textContent = `→ ${formatBaseClient(nextQty, baseUnit)}`
+        }
+      }
+      if (changedCountEl) {
+        changedCountEl.textContent = `${changed} ${changed === 1 ? 'item' : 'items'} changed`
+      }
+      if (applyBtn) {
+        applyBtn.disabled = changed === 0
+        applyBtn.textContent = `Apply All (${changed})`
+      }
+    }
+
+    bulkShell.addEventListener('input', (e) => {
+      if ((e.target as HTMLElement | null)?.matches('[data-bulk-qty="true"]')) {
+        refreshBulkPreviews()
+      }
+    })
+    bulkShell.addEventListener('change', (e) => {
+      const target = e.target as HTMLSelectElement | null
+      if (target?.matches('[data-bulk-unit="true"]')) {
+        const row = target.closest<HTMLElement>('[data-bulk-row]')
+        if (row) {
+          row.dataset.unitTouched = 'true'
+          const selected = target.selectedOptions[0]
+          const qtyInput = row.querySelector<HTMLInputElement>('[data-bulk-qty="true"]')
+          if (selected?.dataset.unitGroup === 'custom' && qtyInput) {
+            const cur = qtyInput.value.trim()
+            if (cur === '' || Number(cur) === 0) {
+              qtyInput.value = '1'
+            }
+          }
+        }
+        refreshBulkPreviews()
+      }
+    })
+    bulkShell.addEventListener('keydown', (e) => {
+      const target = e.target as HTMLElement | null
+      if (e.key === 'Enter' && target?.matches('[data-bulk-qty="true"]')) {
+        e.preventDefault()
+        const inputs = Array.from(
+          bulkShell.querySelectorAll<HTMLInputElement>('[data-bulk-qty="true"]'),
+        )
+        const idx = inputs.indexOf(target as HTMLInputElement)
+        if (idx >= 0 && idx + 1 < inputs.length) {
+          inputs[idx + 1].focus()
+        }
+      }
+    })
+    bulkShell.addEventListener('click', async (e) => {
+      const modeBtn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-bulk-mode-btn]',
+      )
+      if (modeBtn) {
+        const nextMode = (modeBtn.dataset.bulkModeBtn || 'add') as 'add' | 'set' | 'use'
+        bulkShell.dataset.bulkMode = nextMode
+        for (const b of bulkShell.querySelectorAll<HTMLButtonElement>('[data-bulk-mode-btn]')) {
+          const active = b.dataset.bulkModeBtn === nextMode
+          b.classList.toggle('is-active', active)
+          b.setAttribute('aria-pressed', String(active))
+        }
+        for (const row of bulkShell.querySelectorAll<HTMLTableRowElement>('[data-bulk-row]')) {
+          if (row.dataset.unitTouched === 'true') {
+            continue
+          }
+          const sel = row.querySelector<HTMLSelectElement>('[data-bulk-unit="true"]')
+          const targetUnit =
+            nextMode === 'add'
+              ? row.dataset.defaultReceiveUnit || ''
+              : row.dataset.defaultCountUnit || ''
+          if (sel && targetUnit && Array.from(sel.options).some((o) => o.value === targetUnit)) {
+            sel.value = targetUnit
+          }
+        }
+        refreshBulkPreviews()
+        return
+      }
+
+      const actionBtn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-action]')
+      if (!actionBtn) {
+        return
+      }
+      if (actionBtn.dataset.action === 'bulk-fill-default') {
+        const row = actionBtn.closest<HTMLTableRowElement>('[data-bulk-row]')
+        if (!row) {
+          return
+        }
+        const defQty = Number(row.dataset.defaultReceiveQty || 0)
+        const defUnit = row.dataset.defaultReceiveUnit || ''
+        const qtyInput = row.querySelector<HTMLInputElement>('[data-bulk-qty="true"]')
+        const unitSel = row.querySelector<HTMLSelectElement>('[data-bulk-unit="true"]')
+        if (unitSel && defUnit && Array.from(unitSel.options).some((o) => o.value === defUnit)) {
+          unitSel.value = defUnit
+        }
+        if (qtyInput && defQty > 0) {
+          const cur = parseSimpleQty(qtyInput.value) ?? 0
+          const next = Math.round((cur + defQty) * 1000) / 1000
+          qtyInput.value = String(next)
+        }
+        refreshBulkPreviews()
+        return
+      }
+      if (actionBtn.dataset.action === 'clear-bulk-update') {
+        for (const inp of bulkShell.querySelectorAll<HTMLInputElement>('[data-bulk-qty="true"]')) {
+          inp.value = ''
+        }
+        refreshBulkPreviews()
+        return
+      }
+      if (actionBtn.dataset.action === 'apply-bulk-update') {
+        const mode = (bulkShell.dataset.bulkMode || 'add') as 'add' | 'set' | 'use'
+        const entries: Array<{ slug: string; mode: 'add' | 'set' | 'use'; expression: string }> = []
+        for (const row of bulkShell.querySelectorAll<HTMLTableRowElement>('[data-bulk-row]')) {
+          const slug = row.dataset.bulkRow || ''
+          const rawQty = row.querySelector<HTMLInputElement>('[data-bulk-qty="true"]')?.value.trim() || ''
+          const unit = row.querySelector<HTMLSelectElement>('[data-bulk-unit="true"]')?.value || ''
+          if (slug && rawQty) {
+            entries.push({ slug, mode, expression: unit ? `${rawQty} ${unit}` : rawQty })
+          }
+        }
+        if (entries.length === 0) {
+          return
+        }
+        actionBtn.disabled = true
+        const res = await apiClient.post<{
+          updatedItems: Array<{ slug: string; current_qty: number; formattedQty: string }>
+          transactionIds: number[]
+          adjustedCount: number
+        }>('/api/inventory/bulk-adjust', { entries })
+        actionBtn.disabled = false
+        if (!res.ok || !res.data) {
+          showStatus(res.error || 'Failed to apply bulk updates.', true)
+          return
+        }
+        for (const u of res.data.updatedItems) {
+          const row = bulkShell.querySelector<HTMLTableRowElement>(
+            `[data-bulk-row="${CSS.escape(u.slug)}"]`,
+          )
+          if (row) {
+            row.dataset.currentQty = String(u.current_qty)
+            const curCell = row.children[1]
+            if (curCell) {
+              curCell.textContent = u.formattedQty
+            }
+            const inp = row.querySelector<HTMLInputElement>('[data-bulk-qty="true"]')
+            if (inp) {
+              inp.value = ''
+            }
+          }
+        }
+        refreshBulkPreviews()
+        showStatus(
+          `Updated ${res.data.adjustedCount} inventory ${res.data.adjustedCount === 1 ? 'item' : 'items'}.`,
+          false,
+          res.data.transactionIds,
+        )
+      }
+    })
+  }
+
   const bulkBar = page.querySelector<HTMLElement>('[data-bulk-merge-bar="true"]')
   const bulkCountEl = page.querySelector<HTMLElement>('[data-bulk-merge-count="true"]')
   const bulkSubmitBtn = page.querySelector<HTMLButtonElement>('[data-bulk-merge-submit="true"]')
@@ -150,19 +390,18 @@ function initInventoryUi(): void {
     window.location.reload()
   })
 
-  page.querySelector<HTMLFormElement>('[data-add-conversion-form]')?.addEventListener('submit', async (e) => {
+  page.querySelector<HTMLFormElement>('[data-pack-textarea-form]')?.addEventListener('submit', async (e) => {
     e.preventDefault()
     const form = e.currentTarget as HTMLFormElement
-    const slug = form.dataset.addConversionForm || ''
+    const slug = form.dataset.packTextareaForm || ''
     const fd = new FormData(form)
-    const res = await apiClient.post(`/api/inventory/items/${encodeURIComponent(slug)}/conversions`, {
-      unitName: String(fd.get('unitName') || ''),
-      toBaseFactor: Number(fd.get('toBaseFactor') || 0),
+    const res = await apiClient.put(`/api/inventory/items/${encodeURIComponent(slug)}/conversions`, {
+      text: String(fd.get('text') || ''),
     })
     if (res.ok) {
       window.location.reload()
     } else {
-      showStatus(res.error || 'Failed to save conversion.', true)
+      showStatus(res.error || 'Failed to save pack conversions.', true)
     }
   })
 
@@ -186,8 +425,13 @@ function initInventoryUi(): void {
     const form = e.currentTarget as HTMLFormElement
     const slug = form.dataset.editItemForm || ''
     const fd = new FormData(form)
+    const rawDefQty = String(fd.get('defaultReceiveQty') || '').trim()
     const res = await apiClient.put(`/api/inventory/items/${encodeURIComponent(slug)}`, {
       name: String(fd.get('name') || ''),
+      defaultReceiveQty:
+        !rawDefQty || rawDefQty.toLowerCase() === 'x' ? null : Number(rawDefQty),
+      defaultReceiveUnit: String(fd.get('defaultReceiveUnit') || '') || null,
+      defaultCountUnit: String(fd.get('defaultCountUnit') || '') || null,
       lowStockThreshold: fd.get('lowStockThreshold') ? Number(fd.get('lowStockThreshold')) : null,
       locationId: fd.get('locationId') ? Number(fd.get('locationId')) : null,
       notes: String(fd.get('notes') || ''),
@@ -349,6 +593,25 @@ function initInventoryUi(): void {
         window.setTimeout(() => window.location.reload(), 300)
       } else {
         showStatus(res.error || 'Failed to fix recipe line.', true)
+      }
+      return
+    }
+    if (action === 'toggle-merge-mode') {
+      const nextOpen = !page.classList.contains('is-merge-mode')
+      page.classList.toggle('is-merge-mode', nextOpen)
+      if (bulkBar) {
+        bulkBar.hidden = !nextOpen
+      }
+      const toggleBtn = page.querySelector<HTMLButtonElement>('[data-merge-toggle-btn="true"]')
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-pressed', String(nextOpen))
+        toggleBtn.textContent = nextOpen ? 'Done Merging' : 'Merge'
+      }
+      if (!nextOpen) {
+        for (const cb of page.querySelectorAll<HTMLInputElement>('[data-bulk-select-item]:checked')) {
+          cb.checked = false
+        }
+        syncBulkBar()
       }
       return
     }

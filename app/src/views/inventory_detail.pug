@@ -1,5 +1,6 @@
 extends /templates/layout
 include /templates/components/breadcrumbs
+include /templates/components/stockAdjuster
 
 block content
   - if (typeof useScript === 'function') useScript('/static/js/inventory.js')
@@ -29,35 +30,59 @@ block content
     if canWrite
       article.inventory-panel
         h2 Quick Stock Update
-        form.inventory-quick-form(data-quick-adjust-form=item.slug)
-          label.sr-only(for="detail-adjust-input") Quantity expression
-          input#detail-adjust-input.inventory-quick-input(
-            type="text",
-            name="expression",
-            placeholder=`e.g. 500${item.base_unit}, 1.5 kg, 2 bags`
-          )
-          button(type="button", data-action="quick-adjust", data-mode="add", data-slug=item.slug) + Add
-          button.outline(type="button", data-action="quick-adjust", data-mode="use", data-slug=item.slug) − Use
-          button.outline(type="button", data-action="quick-adjust", data-mode="set", data-slug=item.slug) Set Count
+        +stockAdjuster({
+          slug: item.slug,
+          name: item.name,
+          defaultMode: 'add',
+          defaultReceiveQty: item.default_receive_qty,
+          defaultReceiveUnit,
+          defaultCountUnit,
+          unitOptions,
+        })
 
     .inventory-detail-grid
       article.inventory-panel
         h2 Pack &amp; Unit Conversions
-        p.inventory-help-text Define how you buy or measure this item (e.g. 1 bag = 2000 g, 1 cup = 120 g).
-        if detail.conversions.length > 0
+        - const convLinesText = detail.conversions.map((c) => c.notes || `${c.unit_name.split(' (')[0]}, ${c.display_amount || `${c.to_base_factor} ${item.base_unit}`}`).join('\n')
+        p.inventory-help-text
+          | One pack per line: 
+          if item.base_unit === 'g'
+            code bag, 50 lbs
+            | , 
+            code bag, 25 lbs
+            | , 
+            code box, 10 kg
+            | , or 
+            code case, 6, 5 lbs
+          else if item.base_unit === 'ml'
+            code jug, 1 gal
+            | , 
+            code case, 6, 1 gal
+            | , or 
+            code case, 12, 0.5 l
+          else
+            code case, 32
+            | , 
+            code case, 12
+            | , or 
+            code flat, 30
+        if canWrite
+          form.inventory-pack-textarea-form(data-pack-textarea-form=item.slug)
+            label.sr-only(for="pack-conversions-text") Pack and unit conversions
+            textarea#pack-conversions-text(
+              name="text",
+              rows="5",
+              placeholder=(item.base_unit === 'g' ? 'bag, 50 lbs\nbag, 25 lbs\nbox, 10 kg' : item.base_unit === 'ml' ? 'case, 6, 1 gal\ncase, 12, 0.5 l' : 'case, 32\ncase, 12')
+            )= convLinesText
+            button.outline(type="submit") Save Pack Conversions
+        else if detail.conversions.length > 0
           ul.inventory-meta-list
             each c in detail.conversions
               li
-                span= `1 ${c.unit_name} = ${c.to_base_factor} ${item.base_unit}`
-                if canManage
-                  button.outline.unmatched-inline-btn(type="button", data-action="delete-conversion", data-id=c.id) Remove
+                span= c.unit_name
+                small= `${c.to_base_factor} ${item.base_unit}`
         else
-          p.inventory-empty-note No custom pack or density conversions yet (standard same-family units convert automatically).
-        if canWrite
-          form.inventory-inline-add(data-add-conversion-form=item.slug)
-            input(type="text", name="unitName", required, placeholder="Unit (e.g. bag, cup)")
-            input(type="number", step="any", min="0.001", name="toBaseFactor", required, placeholder=`Amount in ${item.base_unit}`)
-            button.outline(type="submit") Save Rule
+          p.inventory-empty-note No custom pack conversions yet (standard same-family units convert automatically).
 
       article.inventory-panel
         h2 Aliases &amp; Synonyms
@@ -81,6 +106,29 @@ block content
             div
               label(for="edit-item-name") Name
               input#edit-item-name(type="text", name="name", value=item.name, required)
+            div
+              label(for="edit-item-receive-qty") Default Receive (+) Amount
+              .inventory-inline-add
+                input#edit-item-receive-qty(
+                  type="text",
+                  inputmode="decimal",
+                  name="defaultReceiveQty",
+                  value=(item.default_receive_qty != null ? item.default_receive_qty : ''),
+                  placeholder="Qty or x (blank)"
+                )
+                label.sr-only(for="edit-item-receive-unit") Default Receive Unit
+                select#edit-item-receive-unit(name="defaultReceiveUnit")
+                  option(value="", selected=(!item.default_receive_unit)) Auto-learn on next receive
+                  option(value="manual", selected=(item.default_receive_unit === 'manual')) Manual (x — always enter)
+                  each u in unitOptions
+                    option(value=u.value, selected=(item.default_receive_unit === u.value))= u.label
+            div
+              label(for="edit-item-count-unit") Default Count/Use (= / −) Unit
+              select#edit-item-count-unit(name="defaultCountUnit")
+                option(value="") Auto (smart default)
+                each u in unitOptions
+                  option(value=u.value, selected=(item.default_count_unit === u.value))= u.label
+          .inventory-form-row
             div
               label(for="edit-item-low")= `Low-Stock Threshold (${item.base_unit})`
               input#edit-item-low(type="number", step="any", name="lowStockThreshold", value=(item.low_stock_threshold != null ? item.low_stock_threshold : ''))

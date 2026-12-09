@@ -11,6 +11,8 @@ import {
   addInventoryAlias,
   adjustInventoryStock,
   applyRecipeLineFix,
+  bulkAdjustInventoryStock,
+  type BulkAdjustEntry,
   createInventoryItem,
   createLocation,
   deleteInventoryItem,
@@ -27,6 +29,7 @@ import {
   type ProductionDeductionSelection,
   removeInventoryAlias,
   removeUnitConversion,
+  replaceUnitConversionsFromText,
   syncAllPublishedRecipes,
   undoInventoryTransactions,
   unignoreLine,
@@ -164,6 +167,26 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
           name: typeof payload.name === 'string' ? payload.name : undefined,
           baseUnit:
             typeof payload.baseUnit === 'string' ? (payload.baseUnit as BaseStockUnit) : undefined,
+          defaultReceiveQty:
+            payload.defaultReceiveQty === undefined
+              ? undefined
+              : payload.defaultReceiveQty === null ||
+                  payload.defaultReceiveQty === '' ||
+                  String(payload.defaultReceiveQty).trim().toLowerCase() === 'x'
+                ? null
+                : Number(payload.defaultReceiveQty),
+          defaultReceiveUnit:
+            payload.defaultReceiveUnit === undefined
+              ? undefined
+              : payload.defaultReceiveUnit === null || payload.defaultReceiveUnit === ''
+                ? null
+                : String(payload.defaultReceiveUnit),
+          defaultCountUnit:
+            payload.defaultCountUnit === undefined
+              ? undefined
+              : payload.defaultCountUnit === null || payload.defaultCountUnit === ''
+                ? null
+                : String(payload.defaultCountUnit),
           lowStockThreshold:
             payload.lowStockThreshold === undefined
               ? undefined
@@ -283,15 +306,45 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       }
       const payload = (body ?? {}) as Record<string, unknown>
       try {
+        const exprOrFactor =
+          typeof payload.amountExpression === 'string' && payload.amountExpression.trim()
+            ? payload.amountExpression.trim()
+            : Number(payload.toBaseFactor)
         const conversion = upsertUnitConversion(
           detail.item.id,
           String(payload.unitName ?? ''),
-          Number(payload.toBaseFactor),
+          exprOrFactor,
           typeof payload.notes === 'string' ? payload.notes : '',
         )
         return { conversion }
       } catch (err) {
         return sendInventoryError(set, err, 'Failed to save unit conversion')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .put(
+    '/items/:slug/conversions',
+    ({ params, body, set }) => {
+      const slug = safeDecode(params.slug)
+      if (!slug) {
+        set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      const detail = getInventoryItemBySlug(slug)
+      if (!detail) {
+        set.status = 404
+        return { error: 'Inventory item not found' }
+      }
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        const conversions = replaceUnitConversionsFromText(
+          detail.item.id,
+          String(payload.text ?? ''),
+        )
+        return { conversions }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to save pack conversions')
       }
     },
     { beforeHandle: requirePermission('inventory:write') },
@@ -394,6 +447,32 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
   .post(
     '/rescan',
     () => syncAllPublishedRecipes(),
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .post(
+    '/bulk-adjust',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const payload = (ctx.body ?? {}) as Record<string, unknown>
+      const rawEntries = Array.isArray(payload.entries) ? payload.entries : []
+      const entries: BulkAdjustEntry[] = rawEntries.map((raw) => {
+        const e = (raw ?? {}) as Record<string, unknown>
+        const mode = e.mode === 'add' || e.mode === 'use' || e.mode === 'set' ? e.mode : 'set'
+        return {
+          slug: String(e.slug ?? ''),
+          mode,
+          qty: typeof e.qty === 'number' ? e.qty : undefined,
+          unit: typeof e.unit === 'string' ? e.unit : undefined,
+          expression: typeof e.expression === 'string' ? e.expression : undefined,
+          note: typeof e.note === 'string' ? e.note : undefined,
+        }
+      })
+      try {
+        return bulkAdjustInventoryStock(entries, user?.id ?? null)
+      } catch (err) {
+        return sendInventoryError(ctx.set, err, 'Failed to apply bulk stock adjustments')
+      }
+    },
     { beforeHandle: requirePermission('inventory:write') },
   )
   .post(

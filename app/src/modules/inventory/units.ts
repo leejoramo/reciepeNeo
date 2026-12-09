@@ -4,7 +4,7 @@
  */
 
 import { parseNumberOrFraction } from '@/modules/recipes/parser'
-import type { BaseStockUnit, InventoryUnitConversion } from './types'
+import type { BaseStockUnit, InventoryUnitConversion, UnitOption } from './types'
 
 /** Built-in mass conversion factors to grams (`g`). */
 const MASS_TO_GRAMS: Readonly<Record<string, number>> = {
@@ -233,12 +233,36 @@ export function convertToBaseUnit(
   const norm = normalizeUnitName(rawUnit)
 
   // 1. Custom item-specific pack or cross-family conversion takes priority
+  const rawLower = rawUnit?.trim().toLowerCase() ?? ''
+  if (rawLower) {
+    const exact = customConversions.find((c) => c.unit_name.trim().toLowerCase() === rawLower)
+    if (exact && Number.isFinite(exact.to_base_factor) && exact.to_base_factor > 0) {
+      return {
+        baseQty: roundQty(qty * exact.to_base_factor),
+        normalizedUnit: exact.unit_name,
+      }
+    }
+  }
   if (norm) {
     const custom = customConversions.find((c) => normalizeUnitName(c.unit_name) === norm)
     if (custom && Number.isFinite(custom.to_base_factor) && custom.to_base_factor > 0) {
       return {
         baseQty: roundQty(qty * custom.to_base_factor),
-        normalizedUnit: norm,
+        normalizedUnit: custom.unit_name,
+      }
+    }
+    // Unambiguous prefix match (e.g. `2 bags` matches `bag (50 lbs)` when only one bag size exists)
+    const prefixMatches = customConversions.filter((c) =>
+      c.unit_name.trim().toLowerCase().startsWith(`${norm} (`),
+    )
+    if (
+      prefixMatches.length === 1 &&
+      Number.isFinite(prefixMatches[0].to_base_factor) &&
+      prefixMatches[0].to_base_factor > 0
+    ) {
+      return {
+        baseQty: roundQty(qty * prefixMatches[0].to_base_factor),
+        normalizedUnit: prefixMatches[0].unit_name,
       }
     }
   }
@@ -326,6 +350,262 @@ export function formatStockQuantity(baseQty: number, baseUnit: BaseStockUnit): s
     return `${formatCleanNumber(safe)} ml`
   }
   return `${formatCleanNumber(safe)}`
+}
+
+/** Standard same-family unit options shown in `+stockAdjuster` dropdowns. */
+const STANDARD_UNITS_BY_BASE: Readonly<Record<BaseStockUnit, readonly { value: string; label: string; factor: number }[]>> = {
+  g: [
+    { value: 'kg', label: 'kg', factor: 1000 },
+    { value: 'g', label: 'g', factor: 1 },
+    { value: 'lb', label: 'lb', factor: 453.59237 },
+    { value: 'oz', label: 'oz', factor: 28.349523125 },
+  ],
+  ml: [
+    { value: 'l', label: 'L', factor: 1000 },
+    { value: 'ml', label: 'ml', factor: 1 },
+    { value: 'gal', label: 'gal', factor: 3785.411784 },
+    { value: 'qt', label: 'qt', factor: 946.352946 },
+    { value: 'cup', label: 'cup', factor: 236.5882365 },
+    { value: 'fl oz', label: 'fl oz', factor: 29.5735295625 },
+    { value: 'tbsp', label: 'tbsp', factor: 14.78676478125 },
+    { value: 'tsp', label: 'tsp', factor: 4.92892159375 },
+  ],
+  each: [
+    { value: 'each', label: 'each', factor: 1 },
+    { value: 'dozen', label: 'dozen', factor: 12 },
+  ],
+}
+
+/**
+ * Returns the standard same-family unit options for a base stock unit.
+ *
+ * @param baseUnit - Item's base stock unit (`g`, `ml`, or `each`)
+ * @returns Ordered standard UnitOption array
+ */
+export function getStandardUnitsForBase(baseUnit: BaseStockUnit): UnitOption[] {
+  return (STANDARD_UNITS_BY_BASE[baseUnit] ?? STANDARD_UNITS_BY_BASE.each).map((u) => ({
+    value: u.value,
+    label: u.label,
+    toBaseFactor: u.factor,
+    group: 'standard' as const,
+  }))
+}
+
+/**
+ * Builds the complete ordered list of selectable unit options for an inventory item:
+ * custom pack/density units first (e.g. `bag (50 lb)`), followed by same-family standard units.
+ *
+ * @param baseUnit - Item's base stock unit
+ * @param conversions - Optional custom pack/density conversions for this item
+ * @returns Ordered UnitOption array with `toBaseFactor` for instant client previews
+ */
+export function getUnitOptionsForItem(
+  baseUnit: BaseStockUnit,
+  conversions: readonly Pick<InventoryUnitConversion, 'unit_name' | 'to_base_factor' | 'display_amount'>[] = [],
+): UnitOption[] {
+  const customOptions: UnitOption[] = []
+  const seen = new Set<string>()
+
+  for (const c of conversions) {
+    const rawName = c.unit_name.trim()
+    if (!rawName) {
+      continue
+    }
+    const key = rawName.toLowerCase()
+    if (seen.has(key)) {
+      continue
+    }
+    seen.add(key)
+    const hasParens = rawName.includes('(')
+    const detail = c.display_amount?.trim()
+      ? c.display_amount.trim()
+      : formatStockQuantity(c.to_base_factor, baseUnit)
+    customOptions.push({
+      value: rawName,
+      label: hasParens ? rawName : `${rawName} (${detail})`,
+      toBaseFactor: c.to_base_factor,
+      group: 'custom',
+    })
+  }
+
+  const standardOptions = getStandardUnitsForBase(baseUnit).filter((u) => !seen.has(u.value))
+  return [...customOptions, ...standardOptions]
+}
+
+/**
+ * Resolves the smartest default unit for an inventory item in a given operation mode:
+ * - `add` (Receive) uses `defaultReceiveUnit` if configured
+ * - `use` / `set` (Use / Stock-Take) uses `defaultCountUnit` if configured
+ * - Falls back automatically to `kg` (weight), `l` (volume), or `each` (count)
+ *
+ * @param baseUnit - Item's base stock unit
+ * @param mode - Operation mode (`add` | `use` | `set`)
+ * @param defaultReceiveUnit - Optional configured receive unit
+ * @param defaultCountUnit - Optional configured count/use unit
+ * @returns Normalized unit key matching an option in `getUnitOptionsForItem()`
+ */
+export function resolveDefaultUnit(
+  baseUnit: BaseStockUnit,
+  mode: 'add' | 'use' | 'set',
+  defaultReceiveUnit?: string | null,
+  defaultCountUnit?: string | null,
+): string {
+  const preferred = mode === 'add' ? defaultReceiveUnit : defaultCountUnit
+  const trimmedPreferred = preferred?.trim() ?? ''
+  if (trimmedPreferred && trimmedPreferred !== 'manual') {
+    return trimmedPreferred.includes('(') ? trimmedPreferred : normalizeUnitName(trimmedPreferred)
+  }
+  if (baseUnit === 'g') {
+    return 'kg'
+  }
+  if (baseUnit === 'ml') {
+    return 'l'
+  }
+  return 'each'
+}
+
+/**
+ * Parses a natural pack conversion expression such as `"50 lb"`, `"2 kg"`, `"12 bags"`,
+ * or `"120 g"` into a base-unit multiplier and clean display label.
+ *
+ * @param rawAmountExpr - Natural amount expression (e.g. `50 lb`)
+ * @param baseUnit - Item's base stock unit
+ * @param existingConversions - Existing custom conversions on this item (enables chaining like `1 case = 12 bags`)
+ * @returns `{ toBaseFactor, displayAmount }` or `null` if invalid/incompatible
+ */
+export function parsePackConversionExpression(
+  rawAmountExpr: string,
+  baseUnit: BaseStockUnit,
+  existingConversions: readonly Pick<InventoryUnitConversion, 'unit_name' | 'to_base_factor'>[] = [],
+): { toBaseFactor: number; displayAmount: string } | null {
+  const trimmed = rawAmountExpr.trim()
+  if (!trimmed) {
+    return null
+  }
+  const parsed = parseQuantityExpression(trimmed)
+  if (!parsed || parsed.factor <= 0) {
+    return null
+  }
+  const unitToConvert = parsed.unit ?? baseUnit
+  const converted = convertToBaseUnit(parsed.factor, unitToConvert, baseUnit, existingConversions)
+  if (!converted || converted.baseQty <= 0) {
+    return null
+  }
+  const displayAmount = parsed.unit ? `${parsed.factor} ${parsed.unit}` : formatStockQuantity(converted.baseQty, baseUnit)
+  return {
+    toBaseFactor: converted.baseQty,
+    displayAmount,
+  }
+}
+
+/** Parsed pack conversion rule from a multi-line textarea entry. */
+export interface ParsedPackRule {
+  unitName: string
+  toBaseFactor: number
+  displayAmount: string
+  sourceLine: string
+}
+
+/**
+ * Parses a multi-line pack & unit conversion textarea where each line is one of:
+ * - 2-part weight/volume/count: `bag, 50 lbs` | `box, 10 kg` | `case, 32`
+ * - 3-part multi-pack with per-unit measure: `case, 6, 1 gal` | `case, 12, 0.5 l`
+ *
+ * Blank lines and `#` comment lines are skipped. Duplicate pack types with different sizes
+ * (e.g. `bag, 50 lbs` and `bag, 25 lbs`) produce distinct `unitName` labels (`bag (50 lbs)`, `bag (25 lbs)`).
+ *
+ * @param rawText - Multi-line textarea content
+ * @param baseUnit - Target item's `base_unit` (`g`, `ml`, or `each`)
+ * @returns `{ rules, errors }`
+ */
+export function parsePackLinesTextarea(
+  rawText: string,
+  baseUnit: BaseStockUnit,
+): { rules: ParsedPackRule[]; errors: string[] } {
+  const rules: ParsedPackRule[] = []
+  const errors: string[] = []
+  const seenNames = new Set<string>()
+  const lines = rawText.split(/\r?\n/)
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim()
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue
+    }
+    const lineNum = i + 1
+    const parts = trimmed
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0)
+
+    if (parts.length < 2 || parts.length > 3) {
+      errors.push(
+        `Line ${lineNum} ("${trimmed}"): expected "unit, amount" (e.g. "bag, 50 lbs") or "unit, count, per-unit" (e.g. "case, 6, 1 gal").`,
+      )
+      continue
+    }
+
+    const packType = normalizeUnitName(parts[0])
+    if (!packType) {
+      errors.push(`Line ${lineNum}: missing unit name before comma.`)
+      continue
+    }
+
+    if (parts.length === 2) {
+      const parsed = parsePackConversionExpression(parts[1], baseUnit)
+      if (!parsed) {
+        errors.push(
+          `Line ${lineNum} ("${trimmed}"): "${parts[1]}" cannot be converted to ${baseUnit}.`,
+        )
+        continue
+      }
+      const displayAmount = parts[1]
+      const unitName = `${packType} (${displayAmount})`
+      const key = unitName.toLowerCase()
+      if (seenNames.has(key)) {
+        errors.push(`Line ${lineNum}: duplicate pack "${unitName}".`)
+        continue
+      }
+      seenNames.add(key)
+      rules.push({
+        unitName,
+        toBaseFactor: parsed.toBaseFactor,
+        displayAmount,
+        sourceLine: `${packType}, ${displayAmount}`,
+      })
+    } else {
+      // 3-part: `case, 6, 1 gal` -> count * per-unit measure
+      const count = parseNumberOrFraction(parts[1])
+      if (count === null || !Number.isFinite(count) || count <= 0) {
+        errors.push(`Line ${lineNum} ("${trimmed}"): "${parts[1]}" must be a positive count.`)
+        continue
+      }
+      const perUnit = parsePackConversionExpression(parts[2], baseUnit)
+      if (!perUnit) {
+        errors.push(
+          `Line ${lineNum} ("${trimmed}"): "${parts[2]}" cannot be converted to ${baseUnit}.`,
+        )
+        continue
+      }
+      const totalBase = roundQty(count * perUnit.toBaseFactor)
+      const displayAmount = `${count} × ${parts[2]}`
+      const unitName = `${packType} (${displayAmount})`
+      const key = unitName.toLowerCase()
+      if (seenNames.has(key)) {
+        errors.push(`Line ${lineNum}: duplicate pack "${unitName}".`)
+        continue
+      }
+      seenNames.add(key)
+      rules.push({
+        unitName,
+        toBaseFactor: totalBase,
+        displayAmount,
+        sourceLine: `${packType}, ${parts[1]}, ${parts[2]}`,
+      })
+    }
+  }
+
+  return { rules, errors }
 }
 
 function roundQty(value: number): number {
