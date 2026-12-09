@@ -28,35 +28,19 @@ This document specifies the architecture, data models, RBAC scopes, and UI patte
 
 ---
 
-## 2. Comments on Content (`app/src/modules/comments/`)
+## 2. Comments & Notification Hub (`app/src/modules/comments/`, `app/src/modules/notifications/`) — ✅ Implemented
 
-- **Storage Backend:** SQLite (`004_comments.sql`):
-  ```sql
-  CREATE TABLE IF NOT EXISTS comments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    content_type TEXT NOT NULL,       -- e.g. 'recipes', 'blog'
-    content_id TEXT NOT NULL,         -- e.g. 'dessert/creme-brulee'
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    body TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE INDEX IF NOT EXISTS idx_comments_target ON comments (content_type, content_id, created_at);
-  ```
-- **Authorization:** Viewing comments requires `canReadContentItem()` on the parent document; posting requires `content:read` (authenticated employee); editing/deleting requires comment `Owner` or `Publisher` / `Super User` on the parent scope.
-- **UI:** Reusable Pug component `+commentsSection(contentType, contentId, comments)` + native ESM controller (`src/client/comments.ts`) calling `POST/DELETE /api/comments` via `ApiClient` (sanitizing rendered Markdown comments with `renderMarkdownHtml()` / `HTMLRewriter`).
+- **Storage Backend:** Git-backed sibling `comments.md` files (co-located inside each recipe page-bundle) paired with SQLite Notification Hub (`004_notifications_and_mentions.sql`) and user avatars (`005_user_avatars.sql`).
+- **Features Shipped:** GitHub Discussions-inspired 2-level threading (top-level + flat 1-level replies), inline `{avatar} username` `@mention` pills with explicit acknowledgment (`needs_ack`), 4-emoji single-choice reactions (`👍`, `❤️`, `🎉`, `👀`), `Author` badge, `⋯` overflow menu (`Copy link`, `Edit`, `Delete` with cascade), 7-day inline `Resolve`/`Reopen`, reply collapsing (>4 replies), per-item mute backend, and private revocable Atom 1.0 RSS feeds (`/feeds/notifications/:token.atom`).
+- **UI:** Modular Pug components (`+userAvatar`, `+commentCard`, `+commentsSection`) + split client ESM modules (`src/client/comments.ts`, `comments/dom.ts`, `comments/editors.ts`) + `/notifications` hub.
 
 ---
 
-## 3. Simple Inventory System (`app/src/modules/inventory/`)
+## 3. Unified Inventory System (`app/src/modules/inventory/`) — ✅ Phase 1 Implemented (Phases 2–4 Planned)
 
-- **Storage Backend:** SQLite (`005_inventory.sql`):
-  - `inventory_items (id, name, category, location, quantity, unit, min_threshold, notes, updated_by, updated_at)`
-- **RBAC Scope:** `/inventory` (and `/inventory/<category>`).
-- **UI & Interactions:**
-  - Filterable table/grid with low-stock alert badge (`quantity <= min_threshold`).
-  - Inline `+numberStepper` quick `− / +` quantity adjustments persisted via `PATCH /api/inventory/:id/quantity` using `ApiClient` (optimistic UI + rollback on error).
-  - Full create/edit form driven by `src/modules/inventory/schema.json`.
+- **Storage Backend:** Unified SQLite core (`006_inventory_core.sql`, `007_inventory_units_and_defaults.sql`, `008_inventory_default_receive_qty.sql`) supporting `ingredient` (live) and future `prepared`, `consumable`, and `tool` domains + hierarchical `room › unit › shelf › bin` locations.
+- **Phase 1 Shipped:** 4-bucket heuristic recipe ingredient extractor (`(...)` ignore filtering, malformed 1-click fixes, typo suggestions), Unmatched Review Inbox (**Ignore Always** + **Ignore via ()** + **Restore**), reusable `+stockAdjuster` widget (`[ + | − | = ]`), multi-line Pack & Unit Conversions (`bag, 50 lbs`, `case, 32`, `case, 6, 1 gal`), Default Receive (+) Amount with auto-learn & 1-tap pills, toggleable Bulk Update Mode (`/inventory?mode=bulk`) & Bulk Merge, sub-millisecond dotted-underline recipe highlighting with circle-slash out-of-stock icons, and 1-click scale-aware "Made This" production deduction with Undo.
+- **Next Phases:** See [Inventory System Framework](inventory_system_framework.md) for Phases 2–4 (Produced Recipes, Non-Recipe Consumables, and Tools/Equipment with Locations).
 
 ---
 

@@ -2,7 +2,7 @@
 
 ## `GET /api/search/index`
 
-Returns a lightweight JSON array of recipes, categories, and tags used by the client-side `Ctrl+K` Global Command Palette for instant fuzzy filtering.
+Returns a lightweight JSON array of readable recipes, categories, tags, and (when the caller has `inventory:read`) active inventory items used by the client-side `Ctrl+K` Global Command Palette for instant fuzzy filtering.
 
 ```json
 {
@@ -14,6 +14,14 @@ Returns a lightweight JSON array of recipes, categories, and tags used by the cl
       "subtitle": "dessert · vegetarian, dessert, star",
       "keywords": "creme brulee dessert vegetarian star ...",
       "url": "/recipes/dessert/creme-brulee"
+    },
+    {
+      "type": "inventory",
+      "id": "inventory:flour",
+      "title": "Inventory: Flour",
+      "subtitle": "22.68 kg on hand",
+      "keywords": "inventory ingredient flour ...",
+      "url": "/inventory/flour"
     }
   ]
 }

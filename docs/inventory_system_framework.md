@@ -1,6 +1,6 @@
 # Inventory System Framework & Architecture Plan
 
-> **Status:** Living Planning Framework (Pre-Implementation)
+> **Status:** Living Framework — **Phase 1 (Recipe Ingredients) Implemented** (`006`–`008` migrations, `+stockAdjuster`, multi-line Pack Conversions, Bulk Update Mode, Default Receive Amount + auto-learn, Bulk Merge, recipe highlights + out-of-stock circle-slash icon, and 1-click "Made This"); **Phases 2–4 Planned**
 > **Scope:** Unified inventory architecture starting with **Phase 1: Recipe Ingredients**, designed to expand cleanly into **Produced Recipes**, **Consumables**, and **Tools & Resources with Locations**.
 
 ---

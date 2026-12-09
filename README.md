@@ -39,4 +39,10 @@ bun run dev
 
 ## Documentation
 
-- [Components, Schema Widgets & Styles Guide](docs/components_and_schemas.md) — Reference for Pug components, `useScript()`, schema widgets, `extractSchemaFormValues()`, and `src/styles/`.
+- [Project Overview & Developer Onboarding](docs/project_overview.md) — Start here: architecture, directory map, core subsystems, engineering guardrails, and future roadmap.
+- [Components, Schema Widgets & Styles Guide](docs/components_and_schemas.md) — Reference for Pug components (`+stockAdjuster`, `+commentsSection`, `+userAvatar`, etc.), `useScript()`, schema widgets, and `src/styles/`.
+- [Permissions & Authorization Architecture](docs/permissions_architecture.md) — Plone-Lite scoped RBAC (`content:*`, `inventory:*`, `admin:*`, dynamic `Owner`).
+- [Inventory System Framework](docs/inventory_system_framework.md) — Unified SQLite inventory model, Phase 1 (Ingredients) architecture, and Phases 2–4 roadmap.
+- [Phase C CMS Modules](docs/phase_c_cms_modules.md) — Status of shipped modules (Comments, Inventory) and planned CMS modules (Blog, Tasks, Calendar).
+- [Production Deployment Guide](docs/phase_b_production_deployment.md) — Nginx, Podman, and production operations guide.
+- **Interactive API Docs:** Available in-app at `/api/docs` (sources in `app/src/routes/api/docs/`).

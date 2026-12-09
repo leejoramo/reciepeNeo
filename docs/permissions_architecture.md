@@ -23,6 +23,9 @@
      - `content:edit` — Edit any item within scope
      - `content:publish` — Publish, unpublish, or archive items
      - `content:delete` — Permanently delete items
+     - `inventory:read` — View `/inventory`, recipe ingredient highlights, and stock tooltips
+     - `inventory:write` — Log recipe usage ("Made This"), receive/adjust stock, bulk update, and manage aliases/conversions
+     - `inventory:manage` — Edit/delete/merge inventory items, configure default receive/count units, and manage storage locations
      - `admin:stats` — View collection statistics
      - `admin:validate` — Run compliance audits
      - `admin:export` — Download ZIP exports
@@ -34,11 +37,11 @@
 
    | Role | Granted Powers | Typical Use |
    | --- | --- | --- |
-   | **`Reader`** | `content:read` | Read-only access to published content in scope |
-   | **`Writer`** | `content:read`, `content:create` | Author new drafts and edit own drafts (via dynamic `Owner`) |
-   | **`Editor`** | `content:read`, `content:create`, `content:edit` | Edit any content item within scope |
-   | **`Publisher`** | `Editor` + `content:publish`, `content:delete` | Publish, unpublish, archive, and delete content in scope |
-   | **`Super User`** | All powers site-wide (`admin:*`, `api:docs`, `content:*`) | Full site administration |
+   | **`Reader`** | `content:read`, `inventory:read` | Read-only access to published content & inventory levels in scope |
+   | **`Writer`** | `Reader` + `content:create`, `inventory:write` | Author new drafts (edit own via `Owner`), log production & update stock |
+   | **`Editor`** | `Writer` + `content:edit` | Edit any content item within scope & update inventory stock |
+   | **`Publisher`** | `Editor` + `content:publish`, `content:delete`, `inventory:manage` | Publish, unpublish, archive, delete content, and manage/merge inventory items |
+   | **`Super User`** | All powers site-wide (`admin:*`, `api:docs`, `content:*`, `inventory:*`) | Full site administration |
 
 5. **Dynamic `Owner` Role**
    - Not stored in `role_grants`—computed at request time when `record.author === user.username` (from Markdown frontmatter `author:` or SQLite `created_by`).
@@ -84,4 +87,4 @@
   | Archived | Restore to Draft [outline] | Publisher, Super User | Draft |
   ```
 - **`schema.json`** uses the same Role names in `visibleIf`, `readonlyIf`, and `requiredIf` (with `"*"` matching any role).
-- While `AUTH_ENABLED=false` (Phase 1 development), `src/guards/auth.ts` injects a synthetic `Super User` dev principal so all routes and workflow transitions work seamlessly until `/login` and `002_scoped_rbac.sql` are implemented.
+- When `AUTH_ENABLED=false` (local dev passthrough), `src/guards/auth.ts` injects a synthetic `Super User` principal. When `AUTH_ENABLED=true`, users authenticate via `/login` (Argon2id + HTTP-only SQLite `sessions`), manage display names & 160×160 JPEG avatars at `/profile`, and administrators manage users, groups, and scoped grants at `/admin/users`.

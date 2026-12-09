@@ -10,7 +10,8 @@ import { listInventoryItems } from '@/modules/inventory/inventoryService'
 import { listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
 
 /**
- * Elysia router providing a lightweight JSON search index of recipes, categories, and tags.
+ * Elysia router providing a lightweight JSON search index of readable recipes, categories,
+ * tags, and active inventory items (when caller holds `inventory:read`).
  */
 export const searchApi = new Elysia({ prefix: '/api/search' }).get(
   '/index',
