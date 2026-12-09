@@ -6,6 +6,8 @@ include /templates/components/commentsSection
 include /templates/components/icon
 
 block content
+  if hasInventoryHighlights
+    - if (typeof useScript === 'function') useScript('/static/js/recipe-inventory.js')
   article
     header
       +contentHeader({
@@ -41,9 +43,19 @@ block content
         servingsDisplay,
       })
 
+    .inventory-status-bar.no-print(data-recipe-inv-banner="true", role="status", aria-live="polite", hidden)
+
     .recipe-layout
       section(aria-labelledby="ingredients-heading")
-        h2#ingredients-heading Ingredients
+        .recipe-section-header
+          h2#ingredients-heading Ingredients
+          if hasInventoryHighlights && canWriteInventory
+            button.outline.recipe-made-this-btn.no-print(
+              type="button",
+              data-action="open-made-this",
+              data-recipe-id=stored.id,
+              data-scale=scale
+            ) Made This
         #recipe-ingredients!= ingredientsHtml
 
       section(aria-labelledby="instructions-heading")
@@ -80,6 +92,45 @@ block content
 
     footer.no-print
       small= `Last updated: ${formatMountainDateTime(stored.updatedAt)}`
+
+    if hasInventoryHighlights
+      +modalDialog({
+        id: 'ingredient-inspect-dialog',
+        ariaLabel: 'Ingredient Inventory Details',
+        title: 'Ingredient Stock',
+        closeAction: 'close-inspect-ingredient',
+        closeLabel: 'Close',
+      })
+        p
+          strong(data-inspect-title="true")
+        p.inventory-help-text(data-inspect-meta="true")
+        if canWriteInventory
+          .inventory-quick-form
+            label.sr-only(for="popover-inv-expr") Quick stock adjustment
+            input#popover-inv-expr.inventory-quick-input(
+              type="text",
+              name="expression",
+              placeholder="e.g. 500g, 2 bags, 6"
+            )
+            button(type="button", data-action="inspect-adjust", data-mode="add") + Add
+            button.outline(type="button", data-action="inspect-adjust", data-mode="use") − Use
+            button.outline(type="button", data-action="inspect-adjust", data-mode="set") Set
+        p
+          a(href=url('/inventory'), data-inspect-link="true") View full item &amp; history →
+
+      if canWriteInventory
+        +modalDialog({
+          id: 'made-this-dialog',
+          ariaLabel: 'Log Recipe Production',
+          title: `Made ${recipe.title}`,
+          closeAction: 'close-made-this',
+          closeLabel: 'Close',
+        })
+          form(data-made-this-form="true")
+            div(data-made-this-body="true")
+            .inventory-modal-actions
+              button.outline(type="button", data-action="close-made-this") Cancel
+              button(type="submit") Deduct &amp; Log
 
 block scripts
   script(type="module", src=url(`/static/js/recipe-view.js?v=${assetVersion}`), nonce=nonce)

@@ -1,0 +1,438 @@
+/**
+ * @file REST API routes for the unified Inventory System (`/api/inventory/*`):
+ * item CRUD, fast stock adjustments, undo, aliases, custom unit conversions, hierarchical
+ * locations, Unmatched Review Inbox, 1-click recipe line fixes, and scale-aware "Made This"
+ * production preview & deduction.
+ */
+
+import { Elysia } from 'elysia'
+import { type AuthUser, requirePermission } from '@/guards/auth'
+import {
+  addInventoryAlias,
+  adjustInventoryStock,
+  applyRecipeLineFix,
+  createInventoryItem,
+  createLocation,
+  deleteInventoryItem,
+  getInventoryItemBySlug,
+  getUnmatchedInbox,
+  ignoreUnmatchedLine,
+  InventoryServiceError,
+  listInventoryItems,
+  listLocations,
+  logRecipeProduction,
+  previewRecipeProduction,
+  type ProductionDeductionSelection,
+  removeInventoryAlias,
+  removeUnitConversion,
+  syncAllPublishedRecipes,
+  undoInventoryTransactions,
+  updateInventoryItem,
+  upsertUnitConversion,
+} from '@/modules/inventory/inventoryService'
+import type { BaseStockUnit, InventoryItemType, LocationType } from '@/modules/inventory/types'
+
+function sendInventoryError(
+  set: { status?: number | string },
+  err: unknown,
+  fallback: string,
+): { error: string } {
+  if (err instanceof InventoryServiceError) {
+    set.status = err.statusCode
+    return { error: err.message }
+  }
+  set.status = 400
+  return { error: err instanceof Error ? err.message : fallback }
+}
+
+function safeDecode(raw: string | undefined): string | null {
+  if (!raw) {
+    return null
+  }
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Elysia router mounted under `/api/inventory`.
+ */
+export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
+  .get(
+    '/items',
+    ({ query }) => {
+      const itemType =
+        typeof query.type === 'string' &&
+        ['ingredient', 'prepared', 'consumable', 'tool'].includes(query.type)
+          ? (query.type as InventoryItemType)
+          : undefined
+      const stockFilter =
+        query.stock === 'low' || query.stock === 'out' ? query.stock : 'all'
+      const q = typeof query.q === 'string' ? query.q : undefined
+      return { items: listInventoryItems({ itemType, stockFilter, q }) }
+    },
+    { beforeHandle: requirePermission('inventory:read') },
+  )
+  .post(
+    '/items',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const body = (ctx.body ?? {}) as Record<string, unknown>
+      try {
+        const item = createInventoryItem(
+          {
+            name: String(body.name ?? ''),
+            itemType:
+              typeof body.itemType === 'string'
+                ? (body.itemType as InventoryItemType)
+                : 'ingredient',
+            baseUnit:
+              typeof body.baseUnit === 'string' ? (body.baseUnit as BaseStockUnit) : 'g',
+            initialQty:
+              typeof body.initialQty === 'number'
+                ? body.initialQty
+                : body.initialQty !== undefined && body.initialQty !== '' && !Number.isNaN(Number(body.initialQty))
+                  ? Number(body.initialQty)
+                  : 0,
+            initialQtyExpression:
+              typeof body.initialQtyExpression === 'string' ? body.initialQtyExpression : undefined,
+            lowStockThreshold:
+              typeof body.lowStockThreshold === 'number'
+                ? body.lowStockThreshold
+                : body.lowStockThreshold !== undefined &&
+                    body.lowStockThreshold !== '' &&
+                    body.lowStockThreshold !== null &&
+                    !Number.isNaN(Number(body.lowStockThreshold))
+                  ? Number(body.lowStockThreshold)
+                  : null,
+            lowStockExpression:
+              typeof body.lowStockExpression === 'string' ? body.lowStockExpression : undefined,
+            locationId:
+              body.locationId !== undefined &&
+              body.locationId !== '' &&
+              body.locationId !== null
+                ? Number(body.locationId)
+                : null,
+            notes: typeof body.notes === 'string' ? body.notes : '',
+            extraAliases: Array.isArray(body.extraAliases)
+              ? body.extraAliases.map((a) => String(a))
+              : [],
+          },
+          user?.id ?? null,
+        )
+        ctx.set.status = 201
+        return { item }
+      } catch (err) {
+        return sendInventoryError(ctx.set, err, 'Failed to create inventory item')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .get(
+    '/items/:slug',
+    ({ params, set }) => {
+      const slug = safeDecode(params.slug)
+      if (!slug) {
+        set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      const detail = getInventoryItemBySlug(slug)
+      if (!detail) {
+        set.status = 404
+        return { error: 'Inventory item not found' }
+      }
+      return detail
+    },
+    { beforeHandle: requirePermission('inventory:read') },
+  )
+  .put(
+    '/items/:slug',
+    ({ params, body, set }) => {
+      const slug = safeDecode(params.slug)
+      if (!slug) {
+        set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        const item = updateInventoryItem(slug, {
+          name: typeof payload.name === 'string' ? payload.name : undefined,
+          baseUnit:
+            typeof payload.baseUnit === 'string' ? (payload.baseUnit as BaseStockUnit) : undefined,
+          lowStockThreshold:
+            payload.lowStockThreshold === undefined
+              ? undefined
+              : payload.lowStockThreshold === null || payload.lowStockThreshold === ''
+                ? null
+                : Number(payload.lowStockThreshold),
+          locationId:
+            payload.locationId === undefined
+              ? undefined
+              : payload.locationId === null || payload.locationId === ''
+                ? null
+                : Number(payload.locationId),
+          notes: typeof payload.notes === 'string' ? payload.notes : undefined,
+          isActive: typeof payload.isActive === 'boolean' ? payload.isActive : undefined,
+        })
+        return { item }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to update inventory item')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage') },
+  )
+  .delete(
+    '/items/:slug',
+    ({ params, set }) => {
+      const slug = safeDecode(params.slug)
+      if (!slug) {
+        set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      try {
+        deleteInventoryItem(slug)
+        return { deleted: true, slug }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to delete inventory item')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage') },
+  )
+  .post(
+    '/items/:slug/adjust',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const slug = safeDecode(ctx.params.slug)
+      if (!slug) {
+        ctx.set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      const body = (ctx.body ?? {}) as Record<string, unknown>
+      const mode =
+        body.mode === 'add' || body.mode === 'use' || body.mode === 'set' ? body.mode : 'set'
+      try {
+        return adjustInventoryStock(
+          slug,
+          {
+            mode,
+            expression: typeof body.expression === 'string' ? body.expression : undefined,
+            qty: typeof body.qty === 'number' ? body.qty : undefined,
+            unit: typeof body.unit === 'string' ? body.unit : undefined,
+            note: typeof body.note === 'string' ? body.note : undefined,
+          },
+          user?.id ?? null,
+        )
+      } catch (err) {
+        return sendInventoryError(ctx.set, err, 'Failed to adjust stock')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .post(
+    '/items/:slug/aliases',
+    ({ params, body, set }) => {
+      const slug = safeDecode(params.slug)
+      if (!slug) {
+        set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      const detail = getInventoryItemBySlug(slug)
+      if (!detail) {
+        set.status = 404
+        return { error: 'Inventory item not found' }
+      }
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        return addInventoryAlias(detail.item.id, String(payload.alias ?? ''))
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to add alias')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .delete(
+    '/aliases/:id',
+    ({ params, set }) => {
+      const id = Number(params.id)
+      if (!Number.isInteger(id) || id <= 0) {
+        set.status = 400
+        return { error: 'Invalid alias ID' }
+      }
+      removeInventoryAlias(id)
+      return { deleted: true, id }
+    },
+    { beforeHandle: requirePermission('inventory:manage') },
+  )
+  .post(
+    '/items/:slug/conversions',
+    ({ params, body, set }) => {
+      const slug = safeDecode(params.slug)
+      if (!slug) {
+        set.status = 400
+        return { error: 'Invalid item slug' }
+      }
+      const detail = getInventoryItemBySlug(slug)
+      if (!detail) {
+        set.status = 404
+        return { error: 'Inventory item not found' }
+      }
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        const conversion = upsertUnitConversion(
+          detail.item.id,
+          String(payload.unitName ?? ''),
+          Number(payload.toBaseFactor),
+          typeof payload.notes === 'string' ? payload.notes : '',
+        )
+        return { conversion }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to save unit conversion')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .delete(
+    '/conversions/:id',
+    ({ params, set }) => {
+      const id = Number(params.id)
+      if (!Number.isInteger(id) || id <= 0) {
+        set.status = 400
+        return { error: 'Invalid conversion ID' }
+      }
+      removeUnitConversion(id)
+      return { deleted: true, id }
+    },
+    { beforeHandle: requirePermission('inventory:manage') },
+  )
+  .get(
+    '/locations',
+    () => ({ locations: listLocations() }),
+    { beforeHandle: requirePermission('inventory:read') },
+  )
+  .post(
+    '/locations',
+    ({ body, set }) => {
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        const location = createLocation({
+          name: String(payload.name ?? ''),
+          locationType:
+            typeof payload.locationType === 'string'
+              ? (payload.locationType as LocationType)
+              : 'room',
+          parentId:
+            payload.parentId !== undefined && payload.parentId !== '' && payload.parentId !== null
+              ? Number(payload.parentId)
+              : null,
+          notes: typeof payload.notes === 'string' ? payload.notes : '',
+        })
+        set.status = 201
+        return { location }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to create location')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage') },
+  )
+  .get(
+    '/unmatched',
+    () => ({ entries: getUnmatchedInbox() }),
+    { beforeHandle: requirePermission('inventory:read') },
+  )
+  .post(
+    '/unmatched/ignore',
+    ({ body, set }) => {
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        ignoreUnmatchedLine(
+          String(payload.normalizedText ?? ''),
+          String(payload.sampleRawLine ?? ''),
+        )
+        return { ignored: true }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to ignore line')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .post(
+    '/unmatched/fix-recipe',
+    async (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const payload = (ctx.body ?? {}) as Record<string, unknown>
+      try {
+        return await applyRecipeLineFix(
+          String(payload.recipeId ?? ''),
+          String(payload.rawLine ?? ''),
+          String(payload.replacementLine ?? ''),
+          user,
+        )
+      } catch (err) {
+        return sendInventoryError(ctx.set, err, 'Failed to update recipe line')
+      }
+    },
+    { beforeHandle: requirePermission('content:edit') },
+  )
+  .post(
+    '/rescan',
+    () => syncAllPublishedRecipes(),
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .post(
+    '/undo',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const payload = (ctx.body ?? {}) as Record<string, unknown>
+      const txIds = Array.isArray(payload.txIds)
+        ? payload.txIds.map((id) => Number(id))
+        : typeof payload.txId === 'number'
+          ? [payload.txId]
+          : []
+      const undone = undoInventoryTransactions(txIds, user?.id ?? null)
+      return { undone }
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )
+  .get(
+    '/recipes/:category/:slug/preview',
+    ({ params, query, set }) => {
+      const category = safeDecode(params.category)
+      const slug = safeDecode(params.slug)
+      if (!category || !slug) {
+        set.status = 400
+        return { error: 'Invalid recipe path' }
+      }
+      const scale = query.scale ? Number(query.scale) : 1
+      return previewRecipeProduction(`${category}/${slug}`, scale)
+    },
+    { beforeHandle: requirePermission('inventory:read') },
+  )
+  .post(
+    '/recipes/:category/:slug/produce',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const category = safeDecode(ctx.params.category)
+      const slug = safeDecode(ctx.params.slug)
+      if (!category || !slug) {
+        ctx.set.status = 400
+        return { error: 'Invalid recipe path' }
+      }
+      const payload = (ctx.body ?? {}) as Record<string, unknown>
+      const scale = typeof payload.scale === 'number' ? payload.scale : 1
+      const note = typeof payload.note === 'string' ? payload.note : ''
+      const selections: ProductionDeductionSelection[] = Array.isArray(payload.selections)
+        ? payload.selections.map((s) => {
+            const obj = (s ?? {}) as Record<string, unknown>
+            return {
+              itemId: Number(obj.itemId),
+              deductBaseQty: Number(obj.deductBaseQty),
+              inputDisplay: typeof obj.inputDisplay === 'string' ? obj.inputDisplay : undefined,
+            }
+          })
+        : []
+      return logRecipeProduction(`${category}/${slug}`, scale, selections, user?.id ?? null, note)
+    },
+    { beforeHandle: requirePermission('inventory:write') },
+  )

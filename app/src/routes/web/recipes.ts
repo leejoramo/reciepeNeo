@@ -7,9 +7,11 @@ import { buildAppUrl, getConfig } from '@/config'
 import { canReadContentItem, scopeFor } from '@/content/contentService'
 import { reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
-import { type AuthUser, requirePermission } from '@/guards/auth'
+import { type AuthUser, requirePermission, userHasPermission } from '@/guards/auth'
 import { listRenderedComments, resolveParentContent } from '@/modules/comments/commentsService'
 import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
+import { decorateIngredientsHtml } from '@/modules/inventory/highlight'
+import { getRecipeHighlights } from '@/modules/inventory/inventoryService'
 import { isTargetMuted } from '@/modules/notifications/notificationService'
 import { formatPrepTimeClock } from '@/modules/recipes/parser'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
@@ -207,6 +209,13 @@ export const webRecipeRoutes = new Elysia()
       const isArchivedRecipe = stored.recipe.status.trim().toLowerCase() === 'archived'
       const isThreadMuted = user && user.id > 0 ? isTargetMuted(user.id, 'recipes', stored.id) : false
 
+      const rawIngredientsHtml = renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale)
+      const inventoryHighlights = userHasPermission(user, 'inventory:read')
+        ? getRecipeHighlights(stored.id)
+        : []
+      const ingredientsHtml = decorateIngredientsHtml(rawIngredientsHtml, inventoryHighlights)
+      const canWriteInventory = userHasPermission(user, 'inventory:write') && !isArchivedRecipe
+
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('view_recipe.pug', {
@@ -222,8 +231,10 @@ export const webRecipeRoutes = new Elysia()
         servingsDisplay: formatYieldsText(scaledYields),
         prepTimeClock: formatPrepTimeClock(stored.recipe.prepTime),
         descriptionHtml: renderScaledMarkdown(stored.recipe.description, scale),
-        ingredientsHtml: renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale),
+        ingredientsHtml,
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
+        hasInventoryHighlights: inventoryHighlights.length > 0,
+        canWriteInventory,
         images,
         comments,
         commentCount: comments.length,

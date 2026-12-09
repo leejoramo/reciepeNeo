@@ -30,6 +30,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
               a(href=url('/recipes')) Recipes
             li
               a(href=url('/recipes/new')) New Recipe
+            if hasPermission && hasPermission('inventory:read')
+              li
+                a(href=url('/inventory')) Inventory
             li
               a(href=url('/stats')) Stats
             li
@@ -95,6 +98,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
             a(href=url('/recipes')) Recipes
           li
             a(href=url('/recipes/new')) New Recipe
+          if hasPermission && hasPermission('inventory:read')
+            li
+              a(href=url('/inventory')) Inventory
           li
             a(href=url('/stats')) Stats
           li

@@ -1,0 +1,157 @@
+/**
+ * @file Shared TypeScript types for the unified Inventory System.
+ */
+
+/** Supported inventory domain types (Phase 1 ships `ingredient`; Phases 2–4 reuse the same table). */
+export type InventoryItemType = 'ingredient' | 'prepared' | 'consumable' | 'tool'
+
+/** Base stock unit used for storing `current_qty` on an inventory item. */
+export type BaseStockUnit = 'g' | 'ml' | 'each'
+
+/** Hierarchical storage location granularity. */
+export type LocationType = 'room' | 'unit' | 'shelf' | 'bin'
+
+/** Stock health status computed from `current_qty` and `low_stock_threshold`. */
+export type StockStatus = 'ok' | 'low' | 'out'
+
+/** Transaction ledger event types. */
+export type InventoryTxType =
+  | 'receive'
+  | 'use'
+  | 'recipe_run'
+  | 'adjust'
+  | 'count'
+  | 'transfer'
+  | 'undo'
+
+/** Status of a parsed ingredient line link in `recipe_ingredient_links`. */
+export type IngredientLinkStatus = 'matched' | 'unmatched' | 'ignored' | 'malformed'
+
+/** Heuristic classification assigned by the ingredient extractor. */
+export type IngredientClassification =
+  | 'ingredient'
+  | 'prose'
+  | 'malformed_heading'
+  | 'malformed_numbered'
+  | 'typo_suggestion'
+  | 'auto_ignored'
+
+/** Hierarchical storage location row. */
+export interface InventoryLocation {
+  id: number
+  name: string
+  location_type: LocationType
+  parent_id: number | null
+  full_path: string
+  notes: string
+  created_at: string
+}
+
+/** Core inventory item row enriched with computed display metadata. */
+export interface InventoryItem {
+  id: number
+  slug: string
+  name: string
+  item_type: InventoryItemType
+  base_unit: BaseStockUnit
+  current_qty: number
+  low_stock_threshold: number | null
+  location_id: number | null
+  location_path?: string | null
+  source_recipe_id: string | null
+  notes: string
+  is_active: number
+  created_at: string
+  updated_at: string
+  formattedQty: string
+  status: StockStatus
+  recipeCount?: number
+}
+
+/** Normalized alias mapping a recipe phrase/synonym to an inventory item. */
+export interface InventoryAlias {
+  id: number
+  item_id: number
+  alias_normalized: string
+  alias_display: string
+}
+
+/** Custom pack or cross-family unit conversion rule for an inventory item. */
+export interface InventoryUnitConversion {
+  id: number
+  item_id: number
+  unit_name: string
+  to_base_factor: number
+  notes: string
+}
+
+/** Immutable ledger entry recording a stock change. */
+export interface InventoryTransaction {
+  id: number
+  item_id: number
+  item_name?: string
+  item_slug?: string
+  item_base_unit?: BaseStockUnit
+  tx_type: InventoryTxType
+  delta_base_qty: number
+  resulting_qty: number
+  input_display: string
+  ref_type: string | null
+  ref_id: string | null
+  ref_scale: number | null
+  actor_user_id: number | null
+  actor_username?: string | null
+  note: string
+  created_at: string
+}
+
+/** Stored link between a single recipe ingredient line and an inventory item. */
+export interface RecipeIngredientLink {
+  id: number
+  recipe_id: string
+  line_index: number
+  raw_line: string
+  parsed_name: string
+  amount_factor: number | null
+  amount_unit: string | null
+  item_id: number | null
+  status: IngredientLinkStatus
+  classification: IngredientClassification
+  suggested_fix: string | null
+  alt_group: string | null
+  is_default: number
+  is_optional: number
+  note: string
+}
+
+/** Intermediate candidate returned by `extractRecipeIngredientLines()` before DB persistence. */
+export interface ParsedIngredientCandidate {
+  lineIndex: number
+  rawLine: string
+  parsedName: string
+  normalizedName: string
+  amountFactor: number | null
+  amountUnit: string | null
+  status: IngredientLinkStatus
+  classification: IngredientClassification
+  suggestedFix: string | null
+  altGroup: string | null
+  isDefault: boolean
+  isOptional: boolean
+  note: string
+}
+
+/** Lightweight highlight payload attached to a recipe page for `< 1 ms` rendering. */
+export interface RecipeIngredientHighlight {
+  lineIndex: number
+  rawLine: string
+  parsedName: string
+  itemId: number
+  itemSlug: string
+  itemName: string
+  baseUnit: BaseStockUnit
+  currentQty: number
+  formattedQty: string
+  status: StockStatus
+  locationPath: string | null
+}

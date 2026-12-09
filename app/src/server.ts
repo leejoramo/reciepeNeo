@@ -17,6 +17,7 @@ import { createLogger, relativePath } from '@/logger'
 import { applySecurityHeaders, handleServerErrors } from '@/middleware/securityHeaders'
 import { pugPlugin } from '@/rendering/pugEngine'
 import { commentsApi } from '@/routes/api/commentsApi'
+import { inventoryApi } from '@/routes/api/inventoryApi'
 import { notificationsApi } from '@/routes/api/notificationsApi'
 import { recipesApi } from '@/routes/api/recipesApi'
 import { searchApi } from '@/routes/api/searchApi'
@@ -26,6 +27,7 @@ import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
 import { webAuthRoutes } from '@/routes/web/auth'
 import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
+import { webInventoryRoutes } from '@/routes/web/inventory'
 import { webMainRoutes } from '@/routes/web/main'
 import { webNotificationRoutes } from '@/routes/web/notifications'
 import { webProfileRoutes } from '@/routes/web/profile'
@@ -81,6 +83,7 @@ export function createApp() {
     .get('/heartbeat', () => ({ status: 'ok', service: 'recipeNeo', prefix: config.prefix || '/' }))
     .use(recipesApi)
     .use(commentsApi)
+    .use(inventoryApi)
     .use(notificationsApi)
     .use(searchApi)
     .use(apiDocsRoute)
@@ -91,6 +94,7 @@ export function createApp() {
     .use(webMainRoutes)
     .use(webEditorRoutes)
     .use(webImageRoutes)
+    .use(webInventoryRoutes)
     .use(webRecipeRoutes)
     .use(webAdminRoutes)
 

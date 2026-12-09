@@ -1,0 +1,196 @@
+extends /templates/layout
+include /templates/components/modalDialog
+include /templates/components/emptyState
+
+block content
+  - if (typeof useScript === 'function') useScript('/static/js/inventory.js')
+
+  section.inventory-page(data-inventory-page="true")
+    header.inventory-header
+      div
+        h1 Inventory
+        p.inventory-subtitle Ingredients tracked across your published recipes.
+      .inventory-header-actions
+        if canWrite
+          button.outline(type="button", data-action="rescan-recipes") Rescan Recipes
+          button(type="button", data-action="open-add-item") + Add Ingredient
+
+    .inventory-status-bar(data-inventory-status="true", role="status", aria-live="polite", hidden)
+
+    nav.inventory-tabs(aria-label="Inventory views")
+      a.inventory-tab(
+        href=url('/inventory?tab=stock'),
+        class=(activeTab === 'stock' && stockFilter === 'all' ? 'is-active' : '')
+      )= `Ingredients (${totalCount})`
+      a.inventory-tab(
+        href=url('/inventory?tab=stock&stock=low'),
+        class=(activeTab === 'stock' && stockFilter === 'low' ? 'is-active' : '')
+      )= `Low / Out (${lowCount})`
+      a.inventory-tab(
+        href=url('/inventory?tab=unmatched'),
+        class=(activeTab === 'unmatched' ? 'is-active' : '')
+      )= `Unmatched in Recipes (${unmatchedEntries.length})`
+
+    if activeTab === 'stock'
+      form.inventory-search-form(method="GET", action=url('/inventory'))
+        input(type="hidden", name="tab", value="stock")
+        if stockFilter !== 'all'
+          input(type="hidden", name="stock", value=stockFilter)
+        label.sr-only(for="inventory-q") Filter ingredients
+        input#inventory-q(
+          type="search",
+          name="q",
+          value=q,
+          placeholder="Search ingredients or aliases..."
+        )
+        button.outline(type="submit") Filter
+
+      if items.length === 0
+        +emptyState(
+          'No ingredients tracked yet. Add an ingredient or review unmatched ingredients extracted from your recipes.',
+          unmatchedEntries.length > 0
+            ? { label: `Review ${unmatchedEntries.length} Unmatched Ingredients`, href: url('/inventory?tab=unmatched') }
+            : undefined
+        )
+      else
+        .inventory-table-wrap
+          table.inventory-table
+            thead
+              tr
+                th(scope="col") Ingredient
+                th(scope="col") On Hand
+                th(scope="col") Status
+                th(scope="col") Recipes
+                if canWrite
+                  th(scope="col") Quick Update
+            tbody
+              each item in items
+                tr(data-item-row=item.slug)
+                  td
+                    a.inventory-item-link(href=url(`/inventory/${encodeURIComponent(item.slug)}`))= item.name
+                    if item.location_path
+                      small.inventory-location-meta= item.location_path
+                  td(data-item-qty=item.slug)
+                    strong= item.formattedQty
+                  td(data-item-status=item.slug)
+                    span.inventory-status-pill(class=`is-${item.status}`)= item.status === 'out' ? 'Out' : item.status === 'low' ? 'Low' : 'In Stock'
+                  td= item.recipeCount || 0
+                  if canWrite
+                    td
+                      form.inventory-quick-form(data-quick-adjust-form=item.slug)
+                        label.sr-only(for=`adj_${item.slug}`)= `Adjust ${item.name}`
+                        input.inventory-quick-input(
+                          id=`adj_${item.slug}`,
+                          type="text",
+                          name="expression",
+                          placeholder=(item.base_unit === 'each' ? 'e.g. 6' : `e.g. 500${item.base_unit} or 1 bag`),
+                          aria-label=`Quantity for ${item.name}`
+                        )
+                        button.outline(type="button", data-action="quick-adjust", data-mode="add", data-slug=item.slug, title="Add to stock") +
+                        button.outline(type="button", data-action="quick-adjust", data-mode="use", data-slug=item.slug, title="Deduct from stock") −
+                        button.outline(type="button", data-action="quick-adjust", data-mode="set", data-slug=item.slug, title="Set exact count") Set
+
+    else
+      if unmatchedEntries.length === 0
+        +emptyState('All recipe ingredients are matched! Every ingredient across your published recipes is linked or cleanly handled.')
+      else
+        .unmatched-list
+          each entry in unmatchedEntries
+            article.unmatched-card(data-unmatched-card="true")
+              header.unmatched-card-header
+                .unmatched-title-row
+                  strong= entry.parsedName
+                  span.inventory-class-badge(class=`is-${entry.classification}`)
+                    = entry.status === 'malformed' ? 'Malformed' : entry.classification === 'typo_suggestion' ? 'Likely Typo' : entry.classification === 'prose' ? 'Serving Note' : 'Unmatched'
+                small.unmatched-occ-count= `${entry.occurrences.length} ${entry.occurrences.length === 1 ? 'recipe' : 'recipes'}`
+
+              ul.unmatched-occurrences
+                each occ in entry.occurrences
+                  li
+                    a(href=url(`/recipes/${occ.recipeId}`))= occ.recipeId
+                    code.unmatched-raw= occ.rawLine
+                    if entry.status === 'malformed' && entry.suggestedFix && canEditRecipes
+                      button.outline.unmatched-inline-btn(
+                        type="button",
+                        data-action="fix-recipe-line",
+                        data-recipe-id=occ.recipeId,
+                        data-raw-line=occ.rawLine,
+                        data-replacement=entry.suggestedFix
+                      )= `Fix -> ${entry.suggestedFix}`
+                    if entry.classification === 'typo_suggestion' && entry.suggestedFix && canEditRecipes
+                      - const fixedLine = `- ${occ.rawLine.replace(entry.parsedName, entry.suggestedFix)}`
+                      button.outline.unmatched-inline-btn(
+                        type="button",
+                        data-action="fix-recipe-line",
+                        data-recipe-id=occ.recipeId,
+                        data-raw-line=occ.rawLine,
+                        data-replacement=fixedLine
+                      )= `Fix typo -> ${entry.suggestedFix}`
+
+              if canWrite && entry.status !== 'malformed'
+                footer.unmatched-card-actions
+                  button(
+                    type="button",
+                    data-action="prefill-create-item",
+                    data-name=entry.normalizedName,
+                    data-base-unit=entry.suggestedBaseUnit
+                  ) Create Ingredient
+                  if allItems.length > 0
+                    .unmatched-alias-group
+                      label.sr-only(for=`alias_sel_${entry.occurrences[0].linkId}`) Link to existing ingredient
+                      select.unmatched-alias-select(id=`alias_sel_${entry.occurrences[0].linkId}`, data-alias-select="true")
+                        option(value="") Link as alias to...
+                        each it in allItems
+                          option(value=it.slug)= it.name
+                      button.outline(
+                        type="button",
+                        data-action="link-alias",
+                        data-alias=entry.parsedName
+                      ) Link
+                  button.outline(
+                    type="button",
+                    data-action="ignore-unmatched",
+                    data-normalized=entry.normalizedName,
+                    data-sample=entry.occurrences[0].rawLine
+                  ) Ignore
+
+    if canWrite
+      +modalDialog({
+        id: 'add-inventory-dialog',
+        ariaLabel: 'Add Inventory Ingredient',
+        title: 'Add Ingredient',
+        closeAction: 'close-add-item',
+        closeLabel: 'Close',
+      })
+        form.inventory-add-form(data-add-item-form="true")
+          label(for="new-item-name") Ingredient Name
+          input#new-item-name(type="text", name="name", required, placeholder="e.g. All-Purpose Flour")
+
+          .inventory-form-row
+            div
+              label(for="new-item-unit") Track By (Unit Family)
+              select#new-item-unit(name="baseUnit")
+                option(value="g") Weight (g, kg, oz, lb)
+                option(value="ml") Volume (ml, L, cup, qt, gal)
+                option(value="each") Count (each, dozen)
+            div
+              label(for="new-item-qty") Starting Stock
+              input#new-item-qty(
+                type="text",
+                name="initialQtyExpression",
+                placeholder="e.g. 2.5 kg, 5 lb, 500 g"
+              )
+            div
+              label(for="new-item-low") Low-Stock Alert (optional)
+              input#new-item-low(
+                type="text",
+                name="lowStockExpression",
+                placeholder="e.g. 500 g, 1 lb"
+              )
+
+          label(for="new-item-notes") Notes (optional)
+          input#new-item-notes(type="text", name="notes", placeholder="Brand, storage notes...")
+
+          .inventory-modal-actions
+            button.outline(type="button", data-action="close-add-item") Cancel
+            button(type="submit") Create Ingredient

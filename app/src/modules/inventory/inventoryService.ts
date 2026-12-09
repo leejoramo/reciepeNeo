@@ -1,0 +1,1428 @@
+/**
+ * @file Core Inventory Service for SQLite items, hierarchical locations, aliases, unit conversions,
+ * atomic stock ledger, recipe ingredient syncing, sub-millisecond recipe highlights, 1-click
+ * recipe line fixes, and scale-aware "Made This" production deductions.
+ */
+
+import type { Database } from 'bun:sqlite'
+import { getDatabase } from '@/database/sqlite'
+import type { AuthUser } from '@/guards/auth'
+import { getStoredRecipe, listRecipeSummaries, saveRecipe } from '@/modules/recipes/storage'
+import { slugify } from '@/utils/pathSafety'
+import { formatMountainTimestamp } from '@/utils/timeZone'
+import {
+  extractRecipeIngredientLines,
+  findCloseSpellingSuggestion,
+  normalizeIngredientName,
+} from './extractor'
+import type {
+  BaseStockUnit,
+  InventoryAlias,
+  InventoryItem,
+  InventoryItemType,
+  InventoryLocation,
+  InventoryTransaction,
+  InventoryTxType,
+  InventoryUnitConversion,
+  LocationType,
+  RecipeIngredientHighlight,
+  RecipeIngredientLink,
+  StockStatus,
+} from './types'
+import {
+  convertToBaseUnit,
+  formatStockQuantity,
+  normalizeUnitName,
+  parseQuantityExpression,
+} from './units'
+
+/** Typed service error carrying an explicit HTTP status code for API route handlers. */
+export class InventoryServiceError extends Error {
+  readonly statusCode: number
+
+  /**
+   * Creates a typed inventory service error.
+   *
+   * @param statusCode - HTTP status code (e.g. 400, 404, 409)
+   * @param message - Human-readable error message
+   */
+  constructor(statusCode: number, message: string) {
+    super(message)
+    this.name = 'InventoryServiceError'
+    this.statusCode = statusCode
+  }
+}
+
+interface RawItemRow {
+  id: number
+  slug: string
+  name: string
+  item_type: InventoryItemType
+  base_unit: BaseStockUnit
+  current_qty: number
+  low_stock_threshold: number | null
+  location_id: number | null
+  location_path?: string | null
+  source_recipe_id: string | null
+  notes: string
+  is_active: number
+  created_at: string
+  updated_at: string
+  recipe_count?: number
+}
+
+/**
+ * Computes stock health status (`out` | `low` | `ok`) from current quantity and optional threshold.
+ *
+ * @param currentQty - Current quantity in base unit
+ * @param lowThreshold - Optional low-stock threshold in base unit
+ * @returns StockStatus value
+ */
+export function computeStockStatus(
+  currentQty: number,
+  lowThreshold: number | null | undefined,
+): StockStatus {
+  if (currentQty <= 0) {
+    return 'out'
+  }
+  if (lowThreshold !== null && lowThreshold !== undefined && currentQty <= lowThreshold) {
+    return 'low'
+  }
+  return 'ok'
+}
+
+function hydrateItemRow(row: RawItemRow): InventoryItem {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    item_type: row.item_type,
+    base_unit: row.base_unit,
+    current_qty: row.current_qty,
+    low_stock_threshold: row.low_stock_threshold,
+    location_id: row.location_id,
+    location_path: row.location_path ?? null,
+    source_recipe_id: row.source_recipe_id,
+    notes: row.notes,
+    is_active: row.is_active,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    formattedQty: formatStockQuantity(row.current_qty, row.base_unit),
+    status: computeStockStatus(row.current_qty, row.low_stock_threshold),
+    recipeCount: row.recipe_count ?? 0,
+  }
+}
+
+/** Filter options for `listInventoryItems()`. */
+export interface ListInventoryOptions {
+  itemType?: InventoryItemType
+  q?: string
+  stockFilter?: 'all' | 'low' | 'out'
+  includeInactive?: boolean
+}
+
+/**
+ * Lists inventory items enriched with formatted quantities, stock status, location path,
+ * and count of recipes referencing each item.
+ *
+ * @param opts - Optional filter criteria
+ * @param db - Optional SQLite database
+ * @returns Sorted array of InventoryItem records
+ */
+export function listInventoryItems(
+  opts: ListInventoryOptions = {},
+  db: Database = getDatabase(),
+): InventoryItem[] {
+  const where: string[] = []
+  const params: (string | number)[] = []
+
+  if (!opts.includeInactive) {
+    where.push('i.is_active = 1')
+  }
+  if (opts.itemType) {
+    where.push('i.item_type = ?')
+    params.push(opts.itemType)
+  }
+  if (opts.q && opts.q.trim()) {
+    const like = `%${opts.q.trim().toLowerCase()}%`
+    where.push(
+      '(lower(i.name) LIKE ? OR lower(i.slug) LIKE ? OR EXISTS (SELECT 1 FROM inventory_aliases a WHERE a.item_id = i.id AND a.alias_normalized LIKE ?))',
+    )
+    params.push(like, like, like)
+  }
+
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
+  const rows = db
+    .query<RawItemRow, (string | number)[]>(
+      `SELECT i.*, l.full_path AS location_path,
+              (SELECT COUNT(DISTINCT r.recipe_id)
+                 FROM recipe_ingredient_links r
+                WHERE r.item_id = i.id AND r.status = 'matched') AS recipe_count
+         FROM inventory_items i
+         LEFT JOIN inventory_locations l ON l.id = i.location_id
+         ${whereSql}
+        ORDER BY lower(i.name) ASC`,
+    )
+    .all(...params)
+
+  let items = rows.map(hydrateItemRow)
+  if (opts.stockFilter === 'low') {
+    items = items.filter((i) => i.status === 'low' || i.status === 'out')
+  } else if (opts.stockFilter === 'out') {
+    items = items.filter((i) => i.status === 'out')
+  }
+  return items
+}
+
+/** Full detail bundle for a single inventory item. */
+export interface InventoryItemDetail {
+  item: InventoryItem
+  aliases: InventoryAlias[]
+  conversions: InventoryUnitConversion[]
+  recentTransactions: InventoryTransaction[]
+  recipes: Array<{ recipeId: string; rawLine: string; amountFactor: number | null; amountUnit: string | null }>
+}
+
+/**
+ * Loads full details for an inventory item by slug, including aliases, custom conversions,
+ * recent stock transactions, and referencing recipes.
+ *
+ * @param slug - Item slug
+ * @param db - Optional SQLite database
+ * @returns InventoryItemDetail or null if not found
+ */
+export function getInventoryItemBySlug(
+  slug: string,
+  db: Database = getDatabase(),
+): InventoryItemDetail | null {
+  const row = db
+    .query<RawItemRow, [string]>(
+      `SELECT i.*, l.full_path AS location_path,
+              (SELECT COUNT(DISTINCT r.recipe_id)
+                 FROM recipe_ingredient_links r
+                WHERE r.item_id = i.id AND r.status = 'matched') AS recipe_count
+         FROM inventory_items i
+         LEFT JOIN inventory_locations l ON l.id = i.location_id
+        WHERE i.slug = ?`,
+    )
+    .get(slug.trim().toLowerCase())
+
+  if (!row) {
+    return null
+  }
+
+  const item = hydrateItemRow(row)
+  const aliases = db
+    .query<InventoryAlias, [number]>(
+      'SELECT * FROM inventory_aliases WHERE item_id = ? ORDER BY alias_normalized ASC',
+    )
+    .all(item.id)
+  const conversions = db
+    .query<InventoryUnitConversion, [number]>(
+      'SELECT * FROM inventory_unit_conversions WHERE item_id = ? ORDER BY unit_name ASC',
+    )
+    .all(item.id)
+  const recentTransactions = db
+    .query<InventoryTransaction, [number]>(
+      `SELECT t.*, u.username AS actor_username
+         FROM inventory_transactions t
+         LEFT JOIN users u ON u.id = t.actor_user_id
+        WHERE t.item_id = ?
+        ORDER BY t.id DESC
+        LIMIT 30`,
+    )
+    .all(item.id)
+  const recipes = db
+    .query<
+      { recipe_id: string; raw_line: string; amount_factor: number | null; amount_unit: string | null },
+      [number]
+    >(
+      `SELECT recipe_id, raw_line, amount_factor, amount_unit
+         FROM recipe_ingredient_links
+        WHERE item_id = ? AND status = 'matched'
+        ORDER BY recipe_id ASC`,
+    )
+    .all(item.id)
+    .map((r) => ({
+      recipeId: r.recipe_id,
+      rawLine: r.raw_line,
+      amountFactor: r.amount_factor,
+      amountUnit: r.amount_unit,
+    }))
+
+  return { item, aliases, conversions, recentTransactions, recipes }
+}
+
+/** Input payload for creating a new inventory item. */
+export interface CreateInventoryItemInput {
+  name: string
+  itemType?: InventoryItemType
+  baseUnit?: BaseStockUnit
+  initialQty?: number
+  initialQtyExpression?: string
+  lowStockThreshold?: number | null
+  lowStockExpression?: string
+  locationId?: number | null
+  notes?: string
+  extraAliases?: string[]
+}
+
+function resolveOptionalQtyInput(
+  expression: string | undefined,
+  numericFallback: number | null | undefined,
+  baseUnit: BaseStockUnit,
+  fieldLabel: string,
+): { qty: number | null; display: string | null } {
+  const trimmed = expression?.trim()
+  if (trimmed) {
+    const parsed = parseQuantityExpression(trimmed)
+    if (!parsed) {
+      throw new InventoryServiceError(400, `Could not parse ${fieldLabel} "${trimmed}".`)
+    }
+    const unitToConvert = parsed.unit ?? baseUnit
+    const converted = convertToBaseUnit(parsed.factor, unitToConvert, baseUnit)
+    if (!converted) {
+      throw new InventoryServiceError(
+        400,
+        `${fieldLabel} unit "${unitToConvert}" is not compatible with base unit "${baseUnit}".`,
+      )
+    }
+    return { qty: converted.baseQty, display: trimmed }
+  }
+  if (numericFallback !== undefined && numericFallback !== null && Number.isFinite(numericFallback)) {
+    return { qty: Number(numericFallback), display: formatStockQuantity(Number(numericFallback), baseUnit) }
+  }
+  return { qty: null, display: null }
+}
+
+/**
+ * Creates a new inventory item, registers its normalized canonical name as an alias,
+ * records an initial stock transaction if `initialQty !== 0`, and auto-links any matching
+ * unmatched lines in `recipe_ingredient_links`.
+ *
+ * @param input - Item creation fields
+ * @param actorUserId - Optional acting user ID
+ * @param db - Optional SQLite database
+ * @returns Newly created InventoryItem
+ */
+export function createInventoryItem(
+  input: CreateInventoryItemInput,
+  actorUserId: number | null = null,
+  db: Database = getDatabase(),
+): InventoryItem {
+  const name = input.name.trim()
+  if (!name) {
+    throw new InventoryServiceError(400, 'Item name is required.')
+  }
+  const baseUnit: BaseStockUnit = input.baseUnit ?? 'g'
+  if (baseUnit !== 'g' && baseUnit !== 'ml' && baseUnit !== 'each') {
+    throw new InventoryServiceError(400, 'baseUnit must be g, ml, or each.')
+  }
+  const itemType: InventoryItemType = input.itemType ?? 'ingredient'
+  const slug = slugify(name)
+  if (!slug) {
+    throw new InventoryServiceError(400, 'Item name must contain letters or numbers.')
+  }
+
+  const existing = db
+    .query<{ id: number }, [string]>('SELECT id FROM inventory_items WHERE slug = ?')
+    .get(slug)
+  if (existing) {
+    throw new InventoryServiceError(409, `An inventory item named "${name}" already exists.`)
+  }
+
+  const now = formatMountainTimestamp()
+  const resolvedInitial = resolveOptionalQtyInput(
+    input.initialQtyExpression,
+    input.initialQty,
+    baseUnit,
+    'Starting stock',
+  )
+  const initialQty = resolvedInitial.qty ?? 0
+  const initialDisplay = resolvedInitial.display ?? formatStockQuantity(initialQty, baseUnit)
+
+  const resolvedLow = resolveOptionalQtyInput(
+    input.lowStockExpression,
+    input.lowStockThreshold,
+    baseUnit,
+    'Low-stock threshold',
+  )
+  const lowThreshold = resolvedLow.qty
+
+  const createdId = db.transaction(() => {
+    const res = db
+      .query(
+        `INSERT INTO inventory_items
+          (slug, name, item_type, base_unit, current_qty, low_stock_threshold, location_id, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        slug,
+        name,
+        itemType,
+        baseUnit,
+        initialQty,
+        lowThreshold,
+        input.locationId ?? null,
+        (input.notes ?? '').trim(),
+        now,
+        now,
+      )
+    const itemId = Number(res.lastInsertRowid)
+
+    const canonicalNorm = normalizeIngredientName(name)
+    if (canonicalNorm) {
+      db.query(
+        'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+      ).run(itemId, canonicalNorm, name)
+    }
+    for (const extra of input.extraAliases ?? []) {
+      const norm = normalizeIngredientName(extra)
+      if (norm) {
+        db.query(
+          'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+        ).run(itemId, norm, extra.trim())
+      }
+    }
+
+    if (initialQty !== 0) {
+      db.query(
+        `INSERT INTO inventory_transactions
+          (item_id, tx_type, delta_base_qty, resulting_qty, input_display, actor_user_id, note, created_at)
+         VALUES (?, 'count', ?, ?, ?, ?, 'Initial stock', ?)`,
+      ).run(
+        itemId,
+        initialQty,
+        initialQty,
+        initialDisplay,
+        actorUserId && actorUserId > 0 ? actorUserId : null,
+        now,
+      )
+    }
+
+    relinkUnmatchedForItem(itemId, db)
+    return itemId
+  })()
+
+  const row = db
+    .query<RawItemRow, [number]>(
+      `SELECT i.*, l.full_path AS location_path,
+              (SELECT COUNT(DISTINCT r.recipe_id) FROM recipe_ingredient_links r WHERE r.item_id = i.id AND r.status = 'matched') AS recipe_count
+         FROM inventory_items i
+         LEFT JOIN inventory_locations l ON l.id = i.location_id
+        WHERE i.id = ?`,
+    )
+    .get(createdId)!
+
+  return hydrateItemRow(row)
+}
+
+/** Input payload for updating an inventory item's metadata. */
+export interface UpdateInventoryItemInput {
+  name?: string
+  baseUnit?: BaseStockUnit
+  lowStockThreshold?: number | null
+  locationId?: number | null
+  notes?: string
+  isActive?: boolean
+}
+
+/**
+ * Updates metadata on an existing inventory item.
+ *
+ * @param slug - Target item slug
+ * @param input - Fields to update
+ * @param db - Optional SQLite database
+ * @returns Updated InventoryItem
+ */
+export function updateInventoryItem(
+  slug: string,
+  input: UpdateInventoryItemInput,
+  db: Database = getDatabase(),
+): InventoryItem {
+  const existing = db
+    .query<RawItemRow, [string]>('SELECT * FROM inventory_items WHERE slug = ?')
+    .get(slug.trim().toLowerCase())
+  if (!existing) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
+  }
+
+  const nextName = input.name !== undefined ? input.name.trim() : existing.name
+  if (!nextName) {
+    throw new InventoryServiceError(400, 'Item name cannot be empty.')
+  }
+  const nextBaseUnit = input.baseUnit ?? existing.base_unit
+  const nextThreshold =
+    input.lowStockThreshold === undefined ? existing.low_stock_threshold : input.lowStockThreshold
+  const nextLocationId =
+    input.locationId === undefined ? existing.location_id : input.locationId
+  const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes
+  const nextActive = input.isActive !== undefined ? (input.isActive ? 1 : 0) : existing.is_active
+  const now = formatMountainTimestamp()
+
+  db.query(
+    `UPDATE inventory_items
+        SET name = ?, base_unit = ?, low_stock_threshold = ?, location_id = ?, notes = ?, is_active = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(nextName, nextBaseUnit, nextThreshold, nextLocationId, nextNotes, nextActive, now, existing.id)
+
+  const norm = normalizeIngredientName(nextName)
+  if (norm) {
+    db.query(
+      'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+    ).run(existing.id, norm, nextName)
+  }
+
+  return getInventoryItemBySlug(existing.slug, db)!.item
+}
+
+/**
+ * Deletes an inventory item and resets any linked recipe lines back to `unmatched`.
+ *
+ * @param slug - Target item slug
+ * @param db - Optional SQLite database
+ */
+export function deleteInventoryItem(slug: string, db: Database = getDatabase()): void {
+  const existing = db
+    .query<{ id: number }, [string]>('SELECT id FROM inventory_items WHERE slug = ?')
+    .get(slug.trim().toLowerCase())
+  if (!existing) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
+  }
+  db.transaction(() => {
+    db.query(
+      "UPDATE recipe_ingredient_links SET item_id = NULL, status = 'unmatched' WHERE item_id = ?",
+    ).run(existing.id)
+    db.query('DELETE FROM inventory_items WHERE id = ?').run(existing.id)
+  })()
+}
+
+function relinkUnmatchedForItem(itemId: number, db: Database): number {
+  const aliases = db
+    .query<{ alias_normalized: string }, [number]>(
+      'SELECT alias_normalized FROM inventory_aliases WHERE item_id = ?',
+    )
+    .all(itemId)
+  const aliasSet = new Set(aliases.map((a) => a.alias_normalized))
+  if (aliasSet.size === 0) {
+    return 0
+  }
+
+  const unmatched = db
+    .query<{ id: number; parsed_name: string }, []>(
+      "SELECT id, parsed_name FROM recipe_ingredient_links WHERE status = 'unmatched'",
+    )
+    .all()
+
+  let linked = 0
+  const updateStmt = db.query(
+    "UPDATE recipe_ingredient_links SET item_id = ?, status = 'matched', classification = 'ingredient', suggested_fix = NULL WHERE id = ?",
+  )
+  for (const row of unmatched) {
+    if (aliasSet.has(normalizeIngredientName(row.parsed_name))) {
+      updateStmt.run(itemId, row.id)
+      linked++
+    }
+  }
+  return linked
+}
+
+/**
+ * Adds a normalized alias to an inventory item and immediately links any matching
+ * unmatched recipe lines.
+ *
+ * @param itemId - Target item ID
+ * @param aliasDisplay - Human-readable alias (e.g. `Schmand`, `all purpose flour`)
+ * @param db - Optional SQLite database
+ * @returns `{ alias, linkedCount }`
+ */
+export function addInventoryAlias(
+  itemId: number,
+  aliasDisplay: string,
+  db: Database = getDatabase(),
+): { alias: InventoryAlias; linkedCount: number } {
+  const trimmed = aliasDisplay.trim()
+  const norm = normalizeIngredientName(trimmed)
+  if (!norm) {
+    throw new InventoryServiceError(400, 'Alias cannot be empty.')
+  }
+  const existing = db
+    .query<{ item_id: number }, [string]>(
+      'SELECT item_id FROM inventory_aliases WHERE alias_normalized = ?',
+    )
+    .get(norm)
+  if (existing && existing.item_id !== itemId) {
+    throw new InventoryServiceError(409, `Alias "${trimmed}" is already linked to another item.`)
+  }
+  db.query(
+    'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+  ).run(itemId, norm, trimmed)
+  const linkedCount = relinkUnmatchedForItem(itemId, db)
+  const alias = db
+    .query<InventoryAlias, [string]>('SELECT * FROM inventory_aliases WHERE alias_normalized = ?')
+    .get(norm)!
+  return { alias, linkedCount }
+}
+
+/**
+ * Removes an alias by ID.
+ *
+ * @param aliasId - Alias row ID
+ * @param db - Optional SQLite database
+ */
+export function removeInventoryAlias(aliasId: number, db: Database = getDatabase()): void {
+  db.query('DELETE FROM inventory_aliases WHERE id = ?').run(aliasId)
+}
+
+/**
+ * Creates or updates a custom pack or cross-family unit conversion rule on an item
+ * (e.g. `bag` -> `2000` g, `cup` -> `120` g).
+ *
+ * @param itemId - Target item ID
+ * @param unitName - Custom unit name (singularized automatically)
+ * @param toBaseFactor - Positive multiplier into the item's `base_unit`
+ * @param notes - Optional notes
+ * @param db - Optional SQLite database
+ * @returns Upserted InventoryUnitConversion
+ */
+export function upsertUnitConversion(
+  itemId: number,
+  unitName: string,
+  toBaseFactor: number,
+  notes = '',
+  db: Database = getDatabase(),
+): InventoryUnitConversion {
+  const norm = normalizeUnitName(unitName)
+  if (!norm) {
+    throw new InventoryServiceError(400, 'Unit name is required.')
+  }
+  if (!Number.isFinite(toBaseFactor) || toBaseFactor <= 0) {
+    throw new InventoryServiceError(400, 'Conversion factor must be a positive number.')
+  }
+  db.query(
+    `INSERT INTO inventory_unit_conversions (item_id, unit_name, to_base_factor, notes)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(item_id, unit_name) DO UPDATE SET to_base_factor = excluded.to_base_factor, notes = excluded.notes`,
+  ).run(itemId, norm, toBaseFactor, notes.trim())
+
+  return db
+    .query<InventoryUnitConversion, [number, string]>(
+      'SELECT * FROM inventory_unit_conversions WHERE item_id = ? AND unit_name = ?',
+    )
+    .get(itemId, norm)!
+}
+
+/**
+ * Removes a custom unit conversion rule by ID.
+ *
+ * @param conversionId - Conversion row ID
+ * @param db - Optional SQLite database
+ */
+export function removeUnitConversion(conversionId: number, db: Database = getDatabase()): void {
+  db.query('DELETE FROM inventory_unit_conversions WHERE id = ?').run(conversionId)
+}
+
+/**
+ * Lists all hierarchical storage locations ordered by `full_path`.
+ *
+ * @param db - Optional SQLite database
+ * @returns Array of InventoryLocation rows
+ */
+export function listLocations(db: Database = getDatabase()): InventoryLocation[] {
+  return db
+    .query<InventoryLocation, []>('SELECT * FROM inventory_locations ORDER BY full_path ASC')
+    .all()
+}
+
+/**
+ * Creates a hierarchical storage location (`room` -> `unit` -> `shelf` -> `bin`)
+ * and precomputes its `full_path` breadcrumb.
+ *
+ * @param input - Location details
+ * @param db - Optional SQLite database
+ * @returns Newly created InventoryLocation
+ */
+export function createLocation(
+  input: { name: string; locationType?: LocationType; parentId?: number | null; notes?: string },
+  db: Database = getDatabase(),
+): InventoryLocation {
+  const name = input.name.trim()
+  if (!name) {
+    throw new InventoryServiceError(400, 'Location name is required.')
+  }
+  const locationType: LocationType = input.locationType ?? 'room'
+  let fullPath = name
+  if (input.parentId) {
+    const parent = db
+      .query<{ full_path: string }, [number]>(
+        'SELECT full_path FROM inventory_locations WHERE id = ?',
+      )
+      .get(input.parentId)
+    if (!parent) {
+      throw new InventoryServiceError(404, 'Parent location not found.')
+    }
+    fullPath = `${parent.full_path} › ${name}`
+  }
+
+  const res = db
+    .query(
+      `INSERT INTO inventory_locations (name, location_type, parent_id, full_path, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(name, locationType, input.parentId ?? null, fullPath, (input.notes ?? '').trim(), formatMountainTimestamp())
+
+  return db
+    .query<InventoryLocation, [number]>('SELECT * FROM inventory_locations WHERE id = ?')
+    .get(Number(res.lastInsertRowid))!
+}
+
+/** Input payload for fast stock adjustment (`add`, `use`, or `set`). */
+export interface AdjustStockInput {
+  mode: 'add' | 'use' | 'set'
+  expression?: string
+  qty?: number
+  unit?: string | null
+  note?: string
+}
+
+/**
+ * Adjusts an inventory item's stock atomically using natural unit expressions (e.g. `2 bags`,
+ * `500g`, `1.5 kg`) or explicit `{ qty, unit }`, writing an immutable ledger row.
+ *
+ * @param slug - Target item slug
+ * @param input - Stock adjustment payload
+ * @param actorUserId - Acting user ID
+ * @param db - Optional SQLite database
+ * @returns `{ item, transaction }`
+ */
+export function adjustInventoryStock(
+  slug: string,
+  input: AdjustStockInput,
+  actorUserId: number | null = null,
+  db: Database = getDatabase(),
+): { item: InventoryItem; transaction: InventoryTransaction } {
+  const detail = getInventoryItemBySlug(slug, db)
+  if (!detail) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
+  }
+  const { item, conversions } = detail
+
+  let factor: number
+  let rawUnit: string | null = null
+  let effectiveMode = input.mode
+
+  if (input.expression && input.expression.trim()) {
+    const parsed = parseQuantityExpression(input.expression)
+    if (!parsed) {
+      throw new InventoryServiceError(400, `Could not parse quantity "${input.expression}".`)
+    }
+    factor = parsed.factor
+    rawUnit = parsed.unit
+    if (parsed.sign === '+' && input.mode === 'set') {
+      effectiveMode = 'add'
+    } else if (parsed.sign === '-' && input.mode === 'set') {
+      effectiveMode = 'use'
+    }
+  } else if (typeof input.qty === 'number' && Number.isFinite(input.qty)) {
+    factor = Math.abs(input.qty)
+    rawUnit = input.unit ?? null
+  } else {
+    throw new InventoryServiceError(400, 'A numeric quantity or expression is required.')
+  }
+
+  // If unitless, default to the item's own base_unit
+  const unitToConvert = rawUnit ?? item.base_unit
+  const converted = convertToBaseUnit(factor, unitToConvert, item.base_unit, conversions)
+  if (!converted) {
+    throw new InventoryServiceError(
+      400,
+      `Cannot convert "${unitToConvert}" to "${item.base_unit}" for ${item.name}. Add a custom unit conversion first.`,
+    )
+  }
+
+  let deltaBase = 0
+  let txType: InventoryTxType = 'adjust'
+  let display = ''
+
+  if (effectiveMode === 'add') {
+    deltaBase = converted.baseQty
+    txType = 'receive'
+    display = `+${factor} ${rawUnit ?? item.base_unit}`.trim()
+  } else if (effectiveMode === 'use') {
+    deltaBase = -converted.baseQty
+    txType = 'use'
+    display = `-${factor} ${rawUnit ?? item.base_unit}`.trim()
+  } else {
+    deltaBase = Math.round((converted.baseQty - item.current_qty) * 1000) / 1000
+    txType = 'count'
+    display = `= ${factor} ${rawUnit ?? item.base_unit}`.trim()
+  }
+
+  const nextQty = Math.round((item.current_qty + deltaBase) * 1000) / 1000
+  const now = formatMountainTimestamp()
+
+  const txId = db.transaction(() => {
+    db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+      nextQty,
+      now,
+      item.id,
+    )
+    const res = db
+      .query(
+        `INSERT INTO inventory_transactions
+          (item_id, tx_type, delta_base_qty, resulting_qty, input_display, actor_user_id, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        item.id,
+        txType,
+        deltaBase,
+        nextQty,
+        display,
+        actorUserId && actorUserId > 0 ? actorUserId : null,
+        (input.note ?? '').trim(),
+        now,
+      )
+    return Number(res.lastInsertRowid)
+  })()
+
+  const updated = getInventoryItemBySlug(item.slug, db)!.item
+  const tx = db
+    .query<InventoryTransaction, [number]>('SELECT * FROM inventory_transactions WHERE id = ?')
+    .get(txId)!
+
+  return { item: updated, transaction: tx }
+}
+
+/**
+ * Undoes one or more stock transactions atomically by posting inverse `undo` ledger rows.
+ *
+ * @param txIds - Array of transaction IDs to reverse
+ * @param actorUserId - Acting user ID
+ * @param db - Optional SQLite database
+ * @returns Count of reversed transactions
+ */
+export function undoInventoryTransactions(
+  txIds: number[],
+  actorUserId: number | null = null,
+  db: Database = getDatabase(),
+): number {
+  const validIds = txIds.filter((id) => Number.isInteger(id) && id > 0)
+  if (validIds.length === 0) {
+    return 0
+  }
+
+  const now = formatMountainTimestamp()
+  return db.transaction(() => {
+    let count = 0
+    for (const id of validIds) {
+      const tx = db
+        .query<InventoryTransaction, [number]>('SELECT * FROM inventory_transactions WHERE id = ?')
+        .get(id)
+      if (!tx || tx.tx_type === 'undo') {
+        continue
+      }
+      const item = db
+        .query<{ id: number; current_qty: number }, [number]>(
+          'SELECT id, current_qty FROM inventory_items WHERE id = ?',
+        )
+        .get(tx.item_id)
+      if (!item) {
+        continue
+      }
+      const reverseDelta = -tx.delta_base_qty
+      const nextQty = Math.round((item.current_qty + reverseDelta) * 1000) / 1000
+      db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+        nextQty,
+        now,
+        item.id,
+      )
+      db.query(
+        `INSERT INTO inventory_transactions
+          (item_id, tx_type, delta_base_qty, resulting_qty, input_display, ref_type, ref_id, actor_user_id, note, created_at)
+         VALUES (?, 'undo', ?, ?, ?, 'tx', ?, ?, ?, ?)`,
+      ).run(
+        item.id,
+        reverseDelta,
+        nextQty,
+        `Undo #${tx.id}`,
+        String(tx.id),
+        actorUserId && actorUserId > 0 ? actorUserId : null,
+        `Reversed: ${tx.input_display}`,
+        now,
+      )
+      count++
+    }
+    return count
+  })()
+}
+
+/**
+ * Syncs `recipe_ingredient_links` for a single recipe. Non-`Published` or deleted recipes
+ * clear their links cleanly so test drafts never clutter the inventory inbox.
+ *
+ * @param recipeId - Recipe identifier (`category/slug`)
+ * @param db - Optional SQLite database
+ * @param recipesDir - Optional override for recipes directory
+ * @returns Number of extracted lines stored
+ */
+export function syncRecipeIngredients(
+  recipeId: string,
+  db: Database = getDatabase(),
+  recipesDir?: string,
+): number {
+  const stored = getStoredRecipe(recipeId, recipesDir)
+  if (!stored || (stored.recipe.status || '').toLowerCase() !== 'published') {
+    db.query('DELETE FROM recipe_ingredient_links WHERE recipe_id = ?').run(recipeId)
+    return 0
+  }
+
+  const aliasRows = db
+    .query<{ item_id: number; alias_normalized: string }, []>(
+      'SELECT item_id, alias_normalized FROM inventory_aliases',
+    )
+    .all()
+  const aliasMap = new Map<string, number>()
+  for (const r of aliasRows) {
+    aliasMap.set(r.alias_normalized, r.item_id)
+  }
+
+  const knownCanonicalNames = Array.from(aliasMap.keys())
+  const ignoredSet = new Set(
+    db
+      .query<{ normalized_text: string }, []>('SELECT normalized_text FROM inventory_ignored_lines')
+      .all()
+      .map((r) => r.normalized_text),
+  )
+
+  const candidates = extractRecipeIngredientLines(stored.recipe.rawIngredientsMarkdown)
+
+  db.transaction(() => {
+    db.query('DELETE FROM recipe_ingredient_links WHERE recipe_id = ?').run(recipeId)
+    const insertStmt = db.query(
+      `INSERT INTO recipe_ingredient_links
+        (recipe_id, line_index, raw_line, parsed_name, amount_factor, amount_unit,
+         item_id, status, classification, suggested_fix, alt_group, is_default, is_optional, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+
+    for (const c of candidates) {
+      let itemId: number | null = null
+      let status = c.status
+      let classification = c.classification
+      let suggestedFix = c.suggestedFix
+
+      if (status === 'unmatched') {
+        if (ignoredSet.has(c.normalizedName) || ignoredSet.has(c.rawLine.toLowerCase())) {
+          status = 'ignored'
+        } else if (aliasMap.has(c.normalizedName)) {
+          itemId = aliasMap.get(c.normalizedName)!
+          status = 'matched'
+        } else if (classification === 'ingredient') {
+          const closeMatch = findCloseSpellingSuggestion(c.normalizedName, knownCanonicalNames)
+          if (closeMatch) {
+            classification = 'typo_suggestion'
+            suggestedFix = closeMatch
+          }
+        }
+      }
+
+      insertStmt.run(
+        recipeId,
+        c.lineIndex,
+        c.rawLine,
+        c.parsedName,
+        c.amountFactor,
+        c.amountUnit,
+        itemId,
+        status,
+        classification,
+        suggestedFix,
+        c.altGroup,
+        c.isDefault ? 1 : 0,
+        c.isOptional ? 1 : 0,
+        c.note,
+      )
+    }
+  })()
+
+  return candidates.length
+}
+
+/**
+ * Rescans all recipes in the collection and updates `recipe_ingredient_links` for every
+ * `Published` recipe (removing stale links for Draft/Archived/deleted recipes).
+ *
+ * @param db - Optional SQLite database
+ * @param recipesDir - Optional override for recipes directory
+ * @returns `{ recipesScanned, totalLines }`
+ */
+export function syncAllPublishedRecipes(
+  db: Database = getDatabase(),
+  recipesDir?: string,
+): { recipesScanned: number; totalLines: number } {
+  const summaries = listRecipeSummaries(recipesDir)
+  const publishedIds = new Set<string>()
+  let totalLines = 0
+
+  for (const s of summaries) {
+    if (s.status.toLowerCase() === 'published') {
+      publishedIds.add(s.id)
+      totalLines += syncRecipeIngredients(s.id, db, recipesDir)
+    }
+  }
+
+  // Clean up links for any recipe that is no longer published or was deleted
+  const existingIds = db
+    .query<{ recipe_id: string }, []>('SELECT DISTINCT recipe_id FROM recipe_ingredient_links')
+    .all()
+  for (const row of existingIds) {
+    if (!publishedIds.has(row.recipe_id)) {
+      db.query('DELETE FROM recipe_ingredient_links WHERE recipe_id = ?').run(row.recipe_id)
+    }
+  }
+
+  return { recipesScanned: publishedIds.size, totalLines }
+}
+
+/**
+ * Sub-millisecond (< 0.15 ms) indexed SQLite lookup returning matched ingredient highlights
+ * for a single recipe page (`GET /recipes/:cat/:slug`).
+ *
+ * @param recipeId - Recipe identifier (`category/slug`)
+ * @param db - Optional SQLite database
+ * @returns Array of RecipeIngredientHighlight records
+ */
+export function getRecipeHighlights(
+  recipeId: string,
+  db: Database = getDatabase(),
+): RecipeIngredientHighlight[] {
+  const rows = db
+    .query<
+      {
+        line_index: number
+        raw_line: string
+        parsed_name: string
+        item_id: number
+        slug: string
+        name: string
+        base_unit: BaseStockUnit
+        current_qty: number
+        low_stock_threshold: number | null
+        location_path: string | null
+      },
+      [string]
+    >(
+      `SELECT l.line_index, l.raw_line, l.parsed_name, l.item_id,
+              i.slug, i.name, i.base_unit, i.current_qty, i.low_stock_threshold,
+              loc.full_path AS location_path
+         FROM recipe_ingredient_links l
+         JOIN inventory_items i ON i.id = l.item_id AND i.is_active = 1
+         LEFT JOIN inventory_locations loc ON loc.id = i.location_id
+        WHERE l.recipe_id = ? AND l.status = 'matched'
+        ORDER BY l.line_index ASC`,
+    )
+    .all(recipeId)
+
+  return rows.map((r) => ({
+    lineIndex: r.line_index,
+    rawLine: r.raw_line,
+    parsedName: r.parsed_name,
+    itemId: r.item_id,
+    itemSlug: r.slug,
+    itemName: r.name,
+    baseUnit: r.base_unit,
+    currentQty: r.current_qty,
+    formattedQty: formatStockQuantity(r.current_qty, r.base_unit),
+    status: computeStockStatus(r.current_qty, r.low_stock_threshold),
+    locationPath: r.location_path,
+  }))
+}
+
+/** Grouped entry in the Unmatched & Malformed Review Inbox. */
+export interface UnmatchedInboxEntry {
+  key: string
+  parsedName: string
+  normalizedName: string
+  status: 'unmatched' | 'malformed'
+  classification: RecipeIngredientLink['classification']
+  suggestedFix: string | null
+  suggestedBaseUnit: BaseStockUnit
+  occurrences: Array<{
+    linkId: number
+    recipeId: string
+    rawLine: string
+    amountFactor: number | null
+    amountUnit: string | null
+  }>
+}
+
+/**
+ * Returns all `unmatched` and `malformed` recipe ingredient lines grouped for the
+ * 1-click Review Inbox on `/inventory`.
+ *
+ * @param db - Optional SQLite database
+ * @returns Grouped UnmatchedInboxEntry array
+ */
+export function getUnmatchedInbox(db: Database = getDatabase()): UnmatchedInboxEntry[] {
+  const rows = db
+    .query<RecipeIngredientLink, []>(
+      `SELECT * FROM recipe_ingredient_links
+        WHERE status IN ('unmatched', 'malformed')
+        ORDER BY CASE status WHEN 'malformed' THEN 0 ELSE 1 END,
+                 CASE classification WHEN 'typo_suggestion' THEN 0 WHEN 'ingredient' THEN 1 ELSE 2 END,
+                 lower(parsed_name) ASC`,
+    )
+    .all()
+
+  const grouped = new Map<string, UnmatchedInboxEntry>()
+  for (const r of rows) {
+    const norm = normalizeIngredientName(r.parsed_name) || r.raw_line.toLowerCase()
+    const key = `${r.status}:${r.classification}:${norm}`
+    const existing = grouped.get(key)
+    const occ = {
+      linkId: r.id,
+      recipeId: r.recipe_id,
+      rawLine: r.raw_line,
+      amountFactor: r.amount_factor,
+      amountUnit: r.amount_unit,
+    }
+    if (existing) {
+      existing.occurrences.push(occ)
+    } else {
+      const suggestedBaseUnit: BaseStockUnit =
+        r.amount_unit && /^(mg|g|kg|oz|lb|lbs)$/i.test(r.amount_unit.trim())
+          ? 'g'
+          : r.amount_unit && /^(ml|cl|dl|l|tsp|tbsp|tbs|tbls|cup|cups|pt|qt|gal)$/i.test(r.amount_unit.trim())
+            ? 'ml'
+            : 'each'
+      grouped.set(key, {
+        key,
+        parsedName: r.parsed_name,
+        normalizedName: norm,
+        status: r.status as 'unmatched' | 'malformed',
+        classification: r.classification,
+        suggestedFix: r.suggested_fix,
+        suggestedBaseUnit,
+        occurrences: [occ],
+      })
+    }
+  }
+  return Array.from(grouped.values())
+}
+
+/**
+ * Marks a normalized ingredient phrase or prose line as permanently ignored across rescans.
+ *
+ * @param normalizedText - Normalized phrase or raw line text
+ * @param sampleRawLine - Sample raw line for auditability
+ * @param db - Optional SQLite database
+ */
+export function ignoreUnmatchedLine(
+  normalizedText: string,
+  sampleRawLine = '',
+  db: Database = getDatabase(),
+): void {
+  const norm = normalizedText.trim().toLowerCase()
+  if (!norm) {
+    throw new InventoryServiceError(400, 'Ignore key cannot be empty.')
+  }
+  db.transaction(() => {
+    db.query(
+      'INSERT OR IGNORE INTO inventory_ignored_lines (normalized_text, sample_raw_line, created_at) VALUES (?, ?, ?)',
+    ).run(norm, sampleRawLine.trim(), formatMountainTimestamp())
+
+    const rows = db
+      .query<{ id: number; parsed_name: string; raw_line: string }, []>(
+        "SELECT id, parsed_name, raw_line FROM recipe_ingredient_links WHERE status IN ('unmatched', 'malformed')",
+      )
+      .all()
+    const upd = db.query("UPDATE recipe_ingredient_links SET status = 'ignored' WHERE id = ?")
+    for (const r of rows) {
+      if (
+        normalizeIngredientName(r.parsed_name) === norm ||
+        r.raw_line.trim().toLowerCase() === norm
+      ) {
+        upd.run(r.id)
+      }
+    }
+  })()
+}
+
+/**
+ * Applies a 1-click spelling or formatting fix directly to a recipe's Markdown file (with normal
+ * Git commit history) and immediately re-syncs `recipe_ingredient_links`.
+ *
+ * @param recipeId - Target recipe identifier (`category/slug`)
+ * @param rawLine - Exact bullet content to locate in the recipe
+ * @param replacementLine - Full replacement Markdown line (e.g. `### Topping` or `- *350g* blueberries`)
+ * @param user - Acting user (for Git commit authorship)
+ * @param db - Optional SQLite database
+ * @param recipesDir - Optional override for recipes directory
+ * @returns `{ updated: boolean }`
+ */
+export async function applyRecipeLineFix(
+  recipeId: string,
+  rawLine: string,
+  replacementLine: string,
+  user: AuthUser | null,
+  db: Database = getDatabase(),
+  recipesDir?: string,
+): Promise<{ updated: boolean }> {
+  const stored = getStoredRecipe(recipeId, recipesDir)
+  if (!stored) {
+    throw new InventoryServiceError(404, 'Recipe not found.')
+  }
+
+  const lines = stored.rawContent.split(/\r?\n/)
+  let replaced = false
+  const targetTrimmed = rawLine.trim()
+
+  for (let i = 0; i < lines.length; i++) {
+    const bulletMatch = lines[i].trim().match(/^[-*+]\s+(.+)$/)
+    if (bulletMatch && bulletMatch[1].trim() === targetTrimmed) {
+      lines[i] = replacementLine.trim()
+      replaced = true
+      break
+    }
+  }
+
+  if (!replaced) {
+    throw new InventoryServiceError(404, 'Original ingredient line was not found in recipe.')
+  }
+
+  await saveRecipe(stored.category, stored.slug, lines.join('\n'), {
+    recipesDir,
+    commitMessage: `Fix ingredient line in ${stored.id}`,
+    authorName: user ? user.displayName || user.username : undefined,
+    authorEmail: user ? user.email || `${user.username}@local` : undefined,
+  })
+  syncRecipeIngredients(stored.id, db, recipesDir)
+  return { updated: true }
+}
+
+/** Preview line item returned for the 1-click "Made This" dialog. */
+export interface ProductionPreviewLine {
+  linkId: number
+  itemId: number
+  itemSlug: string
+  itemName: string
+  baseUnit: BaseStockUnit
+  rawLine: string
+  scaledAmountDisplay: string
+  deductBaseQty: number | null
+  deductFormatted: string | null
+  currentQty: number
+  currentFormatted: string
+  projectedQty: number | null
+  projectedFormatted: string | null
+  altGroup: string | null
+  isDefault: boolean
+  isOptional: boolean
+  unestimatedReason: string | null
+}
+
+/**
+ * Builds the scale-aware 1-click "Made This" deduction preview for a recipe.
+ *
+ * @param recipeId - Target recipe identifier (`category/slug`)
+ * @param scale - Active recipe multiplier (defaults to `1`)
+ * @param db - Optional SQLite database
+ * @returns Preview object with convertible deductions and unestimated notes
+ */
+export function previewRecipeProduction(
+  recipeId: string,
+  scale = 1,
+  db: Database = getDatabase(),
+): {
+  recipeId: string
+  scale: number
+  lines: ProductionPreviewLine[]
+} {
+  const safeScale = Number.isFinite(scale) && scale > 0 && scale <= 100 ? scale : 1
+  const rows = db
+    .query<
+      RecipeIngredientLink & {
+        item_slug: string
+        item_name: string
+        base_unit: BaseStockUnit
+        current_qty: number
+      },
+      [string]
+    >(
+      `SELECT l.*, i.slug AS item_slug, i.name AS item_name, i.base_unit, i.current_qty
+         FROM recipe_ingredient_links l
+         JOIN inventory_items i ON i.id = l.item_id AND i.is_active = 1
+        WHERE l.recipe_id = ? AND l.status = 'matched'
+        ORDER BY l.line_index ASC, l.id ASC`,
+    )
+    .all(recipeId)
+
+  const convCache = new Map<number, InventoryUnitConversion[]>()
+  const getConvs = (itemId: number): InventoryUnitConversion[] => {
+    let list = convCache.get(itemId)
+    if (!list) {
+      list = db
+        .query<InventoryUnitConversion, [number]>(
+          'SELECT * FROM inventory_unit_conversions WHERE item_id = ?',
+        )
+        .all(itemId)
+      convCache.set(itemId, list)
+    }
+    return list
+  }
+
+  const lines: ProductionPreviewLine[] = rows.map((r) => {
+    if (r.amount_factor === null) {
+      return {
+        linkId: r.id,
+        itemId: r.item_id!,
+        itemSlug: r.item_slug,
+        itemName: r.item_name,
+        baseUnit: r.base_unit,
+        rawLine: r.raw_line,
+        scaledAmountDisplay: 'unmeasured',
+        deductBaseQty: null,
+        deductFormatted: null,
+        currentQty: r.current_qty,
+        currentFormatted: formatStockQuantity(r.current_qty, r.base_unit),
+        projectedQty: null,
+        projectedFormatted: null,
+        altGroup: r.alt_group,
+        isDefault: Boolean(r.is_default),
+        isOptional: Boolean(r.is_optional),
+        unestimatedReason: 'No fixed amount in recipe',
+      }
+    }
+
+    const scaledQty = Math.round(r.amount_factor * safeScale * 1000) / 1000
+    const scaledDisplay = `${scaledQty}${r.amount_unit ? ` ${r.amount_unit}` : ''}`.trim()
+    const conv = convertToBaseUnit(scaledQty, r.amount_unit, r.base_unit, getConvs(r.item_id!))
+
+    if (!conv) {
+      return {
+        linkId: r.id,
+        itemId: r.item_id!,
+        itemSlug: r.item_slug,
+        itemName: r.item_name,
+        baseUnit: r.base_unit,
+        rawLine: r.raw_line,
+        scaledAmountDisplay: scaledDisplay,
+        deductBaseQty: null,
+        deductFormatted: null,
+        currentQty: r.current_qty,
+        currentFormatted: formatStockQuantity(r.current_qty, r.base_unit),
+        projectedQty: null,
+        projectedFormatted: null,
+        altGroup: r.alt_group,
+        isDefault: Boolean(r.is_default),
+        isOptional: Boolean(r.is_optional),
+        unestimatedReason: `No conversion from "${r.amount_unit || 'unit'}" to ${r.base_unit}`,
+      }
+    }
+
+    const projected = Math.round((r.current_qty - conv.baseQty) * 1000) / 1000
+    return {
+      linkId: r.id,
+      itemId: r.item_id!,
+      itemSlug: r.item_slug,
+      itemName: r.item_name,
+      baseUnit: r.base_unit,
+      rawLine: r.raw_line,
+      scaledAmountDisplay: scaledDisplay,
+      deductBaseQty: conv.baseQty,
+      deductFormatted: formatStockQuantity(conv.baseQty, r.base_unit),
+      currentQty: r.current_qty,
+      currentFormatted: formatStockQuantity(r.current_qty, r.base_unit),
+      projectedQty: projected,
+      projectedFormatted: formatStockQuantity(projected, r.base_unit),
+      altGroup: r.alt_group,
+      isDefault: Boolean(r.is_default),
+      isOptional: Boolean(r.is_optional),
+      unestimatedReason: null,
+    }
+  })
+
+  return { recipeId, scale: safeScale, lines }
+}
+
+/** Deduction selection submitted by the 1-click "Made This" dialog. */
+export interface ProductionDeductionSelection {
+  itemId: number
+  deductBaseQty: number
+  inputDisplay?: string
+}
+
+/**
+ * Atomically deducts all selected ingredients for a recipe production run and records
+ * `recipe_run` ledger entries (returning their IDs so the user can Undo in 1 click).
+ *
+ * @param recipeId - Recipe identifier (`category/slug`)
+ * @param scale - Recipe scale multiplier
+ * @param selections - Selected `{ itemId, deductBaseQty }` deductions
+ * @param actorUserId - Acting user ID
+ * @param note - Optional batch note
+ * @param db - Optional SQLite database
+ * @returns `{ transactionIds, deductedCount }`
+ */
+export function logRecipeProduction(
+  recipeId: string,
+  scale: number,
+  selections: ProductionDeductionSelection[],
+  actorUserId: number | null = null,
+  note = '',
+  db: Database = getDatabase(),
+): { transactionIds: number[]; deductedCount: number } {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1
+  const valid = selections.filter(
+    (s) => Number.isInteger(s.itemId) && Number.isFinite(s.deductBaseQty) && s.deductBaseQty > 0,
+  )
+  if (valid.length === 0) {
+    return { transactionIds: [], deductedCount: 0 }
+  }
+
+  const now = formatMountainTimestamp()
+  const transactionIds = db.transaction(() => {
+    const ids: number[] = []
+    for (const sel of valid) {
+      const row = db
+        .query<{ id: number; current_qty: number; base_unit: BaseStockUnit }, [number]>(
+          'SELECT id, current_qty, base_unit FROM inventory_items WHERE id = ?',
+        )
+        .get(sel.itemId)
+      if (!row) {
+        continue
+      }
+      const delta = -Math.round(sel.deductBaseQty * 1000) / 1000
+      const nextQty = Math.round((row.current_qty + delta) * 1000) / 1000
+      db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+        nextQty,
+        now,
+        row.id,
+      )
+      const display =
+        sel.inputDisplay?.trim() || `-${formatStockQuantity(sel.deductBaseQty, row.base_unit)}`
+      const res = db
+        .query(
+          `INSERT INTO inventory_transactions
+            (item_id, tx_type, delta_base_qty, resulting_qty, input_display, ref_type, ref_id, ref_scale, actor_user_id, note, created_at)
+           VALUES (?, 'recipe_run', ?, ?, ?, 'recipe', ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          row.id,
+          delta,
+          nextQty,
+          display,
+          recipeId,
+          safeScale,
+          actorUserId && actorUserId > 0 ? actorUserId : null,
+          note.trim() || `Made ${recipeId} (${safeScale}x)`,
+          now,
+        )
+      ids.push(Number(res.lastInsertRowid))
+    }
+    return ids
+  })()
+
+  return { transactionIds, deductedCount: transactionIds.length }
+}

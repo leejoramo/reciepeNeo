@@ -57,6 +57,13 @@ export const API_DOCS_REGISTRY: ApiDocEntry[] = [
     routePath: '/api/notifications',
     filename: 'notifications.md',
   },
+  {
+    id: 'inventory',
+    title: 'Inventory & Production API',
+    method: 'GET / POST / PUT / DELETE',
+    routePath: '/api/inventory',
+    filename: 'inventory.md',
+  },
 ]
 
 const DOCS_DIR = path.resolve(import.meta.dir, 'api', 'docs')

@@ -5,7 +5,8 @@
 import { Elysia } from 'elysia'
 import { buildAppUrl } from '@/config'
 import { canReadContentItem, scopeFor } from '@/content/contentService'
-import { type AuthUser, requirePermission } from '@/guards/auth'
+import { type AuthUser, requirePermission, userHasPermission } from '@/guards/auth'
+import { listInventoryItems } from '@/modules/inventory/inventoryService'
 import { listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
 
 /**
@@ -21,7 +22,14 @@ export const searchApi = new Elysia({ prefix: '/api/search' }).get(
     const categories = listCategories()
     const tagSet = new Set<string>()
 
-    const items = recipes.map((r) => {
+    const items: Array<{
+      type: 'recipe' | 'inventory'
+      id: string
+      title: string
+      subtitle: string
+      keywords: string
+      url: string
+    }> = recipes.map((r) => {
       for (const tag of r.tags) {
         tagSet.add(tag.toLowerCase())
       }
@@ -55,6 +63,23 @@ export const searchApi = new Elysia({ prefix: '/api/search' }).get(
         keywords: `tag #${tag}`.toLowerCase(),
         url: buildAppUrl(`/recipes/tag/${encodeURIComponent(tag)}`),
       })
+    }
+
+    if (userHasPermission(user, 'inventory:read')) {
+      try {
+        for (const inv of listInventoryItems({ itemType: 'ingredient' })) {
+          items.push({
+            type: 'inventory',
+            id: `inventory:${inv.slug}`,
+            title: `Inventory: ${inv.name}`,
+            subtitle: `${inv.formattedQty} on hand${inv.location_path ? ` · ${inv.location_path}` : ''}`,
+            keywords: `inventory ingredient ${inv.name} ${inv.slug} ${inv.location_path ?? ''}`.toLowerCase(),
+            url: buildAppUrl(`/inventory/${encodeURIComponent(inv.slug)}`),
+          })
+        }
+      } catch {
+        // Ignore if inventory table not yet initialized
+      }
     }
 
     return { items }
