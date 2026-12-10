@@ -9,16 +9,24 @@ mixin commentCard(c, opts)
   - const reactionEmojis = ['👍', '❤️', '🎉', '👀']
   - const reactionMap = (c.reactions && typeof c.reactions === 'object') ? c.reactions : {}
   - const showHandle = c.authorDisplayName && c.authorDisplayName.toLowerCase() !== c.author.toLowerCase()
+  - const commentType = (!isReply && c.commentType) ? c.commentType : 'comment'
+  - const isConfirmation = !isReply && commentType === 'confirmation'
+  - const canResolve = c.canResolve !== undefined ? Boolean(c.canResolve) : (!isReply && !isArchived)
+  - const allowReactions = c.allowReactions !== undefined ? Boolean(c.allowReactions) : !isConfirmation
+  - const pendingCount = (c.responseSummary && typeof c.responseSummary.pending === 'number') ? c.responseSummary.pending : 0
   article.comment-card(
     id=`comment-${c.id}`,
     data-comment-id=c.id,
     data-parent-id=(c.parentId || undefined),
     data-is-reply=(isReply ? 'true' : 'false'),
+    data-comment-type=commentType,
     data-comment-markdown=c.bodyMarkdown,
     data-resolved=(!isReply && c.isResolved ? 'true' : 'false'),
+    data-pending-count=(isConfirmation ? String(pendingCount) : undefined),
+    data-responses-json=(isConfirmation && Array.isArray(c.responses) ? JSON.stringify(c.responses) : undefined),
     data-collapsed-reply=(hiddenCollapsed ? 'true' : undefined),
     hidden=(hiddenCollapsed ? true : undefined),
-    class=[isReply ? 'is-reply' : '', c.needsAck ? 'is-needs-ack' : '', !isReply && c.isResolved ? 'is-resolved' : ''].filter(Boolean).join(' ')
+    class=[isReply ? 'is-reply' : '', isConfirmation ? 'is-confirmation' : '', isConfirmation && c.canRespond ? 'is-action-needed' : '', c.needsAck ? 'is-needs-ack' : '', !isReply && c.isResolved ? 'is-resolved' : ''].filter(Boolean).join(' ')
   )
     header.comment-card-header
       +userAvatar({ avatarUrl: c.authorAvatarUrl, initials: c.authorInitials || c.author.slice(0, 2).toUpperCase() })
@@ -28,6 +36,13 @@ mixin commentCard(c, opts)
           span.comment-author-handle= `@${c.author}`
         if c.isContentAuthor
           span.comment-author-badge Author
+        if isConfirmation
+          span.comment-type-badge Confirmation
+          if c.responseSummary
+            span.comment-progress-badge(
+              data-comment-progress-badge="true",
+              class=(c.responseSummary.allCompleted ? 'is-complete' : '')
+            )= c.responseSummary.label
         if !isReply && c.isResolved
           span.comment-resolved-badge(data-comment-resolved-badge="true") ✓ Resolved
         time.comment-time(title=c.timestamp, datetime=c.timestamp)= c.relativeTime || c.timestamp
@@ -45,6 +60,8 @@ mixin commentCard(c, opts)
             span(aria-hidden="true") ⋯
           .comment-menu-list(role="menu")
             button.comment-menu-item(type="button", role="menuitem", data-action="copy-comment-link") Copy link
+            if c.canManageSigners
+              button.comment-menu-item(type="button", role="menuitem", data-action="manage-signers") Manage Signers
             if c.canEdit
               button.comment-menu-item(type="button", role="menuitem", data-action="edit-comment") Edit
             if c.canDelete
@@ -52,51 +69,75 @@ mixin commentCard(c, opts)
 
     .comment-body-wrap
       .comment-body(data-comment-body="true")!= c.bodyHtml
+      if isConfirmation && Array.isArray(c.responses) && c.responses.length > 0
+        .comment-confirmation-bar(data-comment-confirmation-bar="true")
+          .comment-confirmation-pills(data-comment-confirmation-pills="true")
+            each r in c.responses
+              - const isConfirmed = r.status === 'confirmed'
+              - const isInactive = r.isActive === false
+              - const pillTip = isConfirmed && r.timestamp ? `Confirmed ${r.timestamp}` : (isInactive ? 'Inactive user' : 'Pending confirmation')
+              span.comment-confirm-pill(
+                class=[isConfirmed ? 'is-confirmed' : 'is-pending', isInactive ? 'is-inactive' : ''].filter(Boolean).join(' '),
+                title=pillTip
+              )
+                if r.avatarUrl
+                  img.comment-confirm-avatar-img(src=r.avatarUrl, alt="", width="22", height="22")
+                else
+                  span.comment-confirm-avatar(aria-hidden="true")= r.initials
+                span.comment-confirm-name= isInactive ? `${r.displayName} (inactive)` : r.displayName
+                span.comment-confirm-status(aria-hidden="true")= isConfirmed ? '✓' : '○'
+                span.sr-only= isConfirmed ? ' (confirmed)' : ' (pending)'
+          if c.canRespond
+            button.comment-confirm-btn(
+              type="button",
+              data-action="confirm-comment"
+            ) Confirm
       if !isReply && c.isResolved && c.resolvedBy
         footer.comment-resolved-meta(data-comment-resolved-meta="true")
           small(title=c.resolvedAt)= `✓ Resolved by @${c.resolvedBy}${c.resolvedRelativeTime ? ` · ${c.resolvedRelativeTime}` : ''}`
-      if c.acknowledgedBy && c.acknowledgedBy.length > 0
+      if c.acknowledgedBy && c.acknowledgedBy.length > 0 && !isConfirmation
         footer.comment-ack-receipts
           small= `✓ Seen by ${c.acknowledgedBy.map((u) => `@${u}`).join(', ')}`
 
     footer.comment-card-footer
       .comment-footer-left
-        .comment-reactions(data-comment-reactions="true")
-          each emoji in reactionEmojis
-            - const users = Array.isArray(reactionMap[emoji]) ? reactionMap[emoji] : []
-            if users.length > 0
-              - const isMine = c.userReaction === emoji
-              - const tip = `${emoji} ${users.map((u) => `@${u}`).join(', ')}`
-              button.outline.comment-reaction-pill(
-                type="button",
-                data-action="toggle-reaction",
-                data-emoji=emoji,
-                aria-pressed=(isMine ? 'true' : 'false'),
-                aria-label=`${users.length} ${emoji} reactions: ${users.map((u) => `@${u}`).join(', ')}`,
-                title=tip,
-                class=(isMine ? 'is-active' : ''),
-                disabled=(isArchived ? true : undefined)
-              )
-                span(aria-hidden="true")= emoji
-                span.comment-reaction-count= users.length
-        if !isArchived
-          details.comment-react-picker(data-react-picker="true")
-            summary.comment-react-trigger(aria-label="Add reaction", title="Add reaction")
-              span(aria-hidden="true") ☺+
-            .comment-react-popover(role="group", aria-label="Choose a reaction")
-              each emoji in reactionEmojis
+        if allowReactions
+          .comment-reactions(data-comment-reactions="true")
+            each emoji in reactionEmojis
+              - const users = Array.isArray(reactionMap[emoji]) ? reactionMap[emoji] : []
+              if users.length > 0
                 - const isMine = c.userReaction === emoji
-                button.comment-react-option(
+                - const tip = `${emoji} ${users.map((u) => `@${u}`).join(', ')}`
+                button.outline.comment-reaction-pill(
                   type="button",
                   data-action="toggle-reaction",
                   data-emoji=emoji,
                   aria-pressed=(isMine ? 'true' : 'false'),
-                  aria-label=`React with ${emoji}`,
-                  title=`React with ${emoji}`,
-                  class=(isMine ? 'is-active' : '')
+                  aria-label=`${users.length} ${emoji} reactions: ${users.map((u) => `@${u}`).join(', ')}`,
+                  title=tip,
+                  class=(isMine ? 'is-active' : ''),
+                  disabled=(isArchived ? true : undefined)
                 )
                   span(aria-hidden="true")= emoji
-      if !isReply && !isArchived
+                  span.comment-reaction-count= users.length
+          if !isArchived
+            details.comment-react-picker(data-react-picker="true")
+              summary.comment-react-trigger(aria-label="Add reaction", title="Add reaction")
+                span(aria-hidden="true") ☺+
+              .comment-react-popover(role="group", aria-label="Choose a reaction")
+                each emoji in reactionEmojis
+                  - const isMine = c.userReaction === emoji
+                  button.comment-react-option(
+                    type="button",
+                    data-action="toggle-reaction",
+                    data-emoji=emoji,
+                    aria-pressed=(isMine ? 'true' : 'false'),
+                    aria-label=`React with ${emoji}`,
+                    title=`React with ${emoji}`,
+                    class=(isMine ? 'is-active' : '')
+                  )
+                    span(aria-hidden="true")= emoji
+      if !isReply && !isArchived && canResolve
         .comment-footer-right
           button.comment-resolve-btn(
             type="button",

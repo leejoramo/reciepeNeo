@@ -7,10 +7,32 @@
 /** Allowed single-choice reaction emojis matching the server-side `COMMENT_REACTION_EMOJIS`. */
 export const REACTION_EMOJIS = ['👍', '❤️', '🎉', '👀'] as const
 
+/** Serialized per-user response payload on a Confirmation or interactive comment. */
+export interface RenderedCommentResponseDto {
+  username: string
+  displayName: string
+  initials: string
+  avatarUrl: string | null
+  isActive?: boolean
+  status: string
+  timestamp?: string
+  relativeTime?: string
+}
+
+/** Progress summary returned for interactive comment types. */
+export interface CommentResponseSummaryDto {
+  total: number
+  completed: number
+  pending: number
+  allCompleted: boolean
+  label: string
+}
+
 /** Serialized comment payload returned by `/api/comments/...` endpoints. */
 export interface RenderedCommentDto {
   id: string
   parentId?: string
+  commentType?: string
   timestamp: string
   relativeTime?: string
   author: string
@@ -27,6 +49,13 @@ export interface RenderedCommentDto {
   mentions: string[]
   reactions?: Record<string, string[]>
   userReaction?: string | null
+  responses?: RenderedCommentResponseDto[]
+  responseSummary?: CommentResponseSummaryDto
+  canRespond?: boolean
+  userResponseStatus?: string | null
+  canResolve?: boolean
+  canManageSigners?: boolean
+  allowReactions?: boolean
   canEdit: boolean
   canDelete: boolean
   needsAck: boolean
@@ -171,6 +200,16 @@ function createOverflowMenu(comment: RenderedCommentDto): HTMLDetailsElement {
   copyBtn.textContent = 'Copy link'
   menuList.appendChild(copyBtn)
 
+  if (comment.canManageSigners) {
+    const signersBtn = document.createElement('button')
+    signersBtn.type = 'button'
+    signersBtn.className = 'comment-menu-item'
+    signersBtn.setAttribute('role', 'menuitem')
+    signersBtn.dataset.action = 'manage-signers'
+    signersBtn.textContent = 'Manage Signers'
+    menuList.appendChild(signersBtn)
+  }
+
   if (comment.canEdit) {
     const editBtn = document.createElement('button')
     editBtn.type = 'button'
@@ -241,6 +280,111 @@ function createReactionPicker(): HTMLDetailsElement {
 }
 
 /**
+ * Builds or updates the Confirmation user-pill bar and progress badge on a `.comment-card`.
+ *
+ * @param card - Target `.comment-card` element
+ * @param comment - Updated comment payload from the server
+ */
+export function renderConfirmationBar(card: HTMLElement, comment: RenderedCommentDto): void {
+  const progressBadge = card.querySelector<HTMLElement>('[data-comment-progress-badge="true"]')
+  if (progressBadge && comment.responseSummary) {
+    progressBadge.textContent = comment.responseSummary.label
+    progressBadge.classList.toggle('is-complete', comment.responseSummary.allCompleted)
+  }
+
+  card.classList.toggle('is-action-needed', Boolean(comment.canRespond))
+  card.dataset.pendingCount = String(comment.responseSummary?.pending ?? 0)
+  if (Array.isArray(comment.responses)) {
+    card.dataset.responsesJson = JSON.stringify(comment.responses)
+  }
+
+  const bodyWrap = card.querySelector<HTMLElement>('.comment-body-wrap')
+  if (!bodyWrap || !Array.isArray(comment.responses) || comment.responses.length === 0) {
+    return
+  }
+
+  let bar = card.querySelector<HTMLElement>('[data-comment-confirmation-bar="true"]')
+  if (!bar) {
+    bar = document.createElement('div')
+    bar.className = 'comment-confirmation-bar'
+    bar.dataset.commentConfirmationBar = 'true'
+    const bodyEl = bodyWrap.querySelector('[data-comment-body="true"]')
+    if (bodyEl && bodyEl.nextSibling) {
+      bodyWrap.insertBefore(bar, bodyEl.nextSibling)
+    } else {
+      bodyWrap.appendChild(bar)
+    }
+  }
+  bar.innerHTML = ''
+
+  const pillsWrap = document.createElement('div')
+  pillsWrap.className = 'comment-confirmation-pills'
+  pillsWrap.dataset.commentConfirmationPills = 'true'
+
+  for (const r of comment.responses) {
+    const isConfirmed = r.status === 'confirmed'
+    const isInactive = r.isActive === false
+    const pill = document.createElement('span')
+    const pillClasses = ['comment-confirm-pill', isConfirmed ? 'is-confirmed' : 'is-pending']
+    if (isInactive) {
+      pillClasses.push('is-inactive')
+    }
+    pill.className = pillClasses.join(' ')
+    pill.title =
+      isConfirmed && r.timestamp
+        ? `Confirmed ${r.timestamp}`
+        : isInactive
+          ? 'Inactive user'
+          : 'Pending confirmation'
+
+    if (r.avatarUrl) {
+      const img = document.createElement('img')
+      img.className = 'comment-confirm-avatar-img'
+      img.src = r.avatarUrl
+      img.alt = ''
+      img.width = 22
+      img.height = 22
+      pill.appendChild(img)
+    } else {
+      const av = document.createElement('span')
+      av.className = 'comment-confirm-avatar'
+      av.setAttribute('aria-hidden', 'true')
+      av.textContent = r.initials
+      pill.appendChild(av)
+    }
+
+    const nameSpan = document.createElement('span')
+    nameSpan.className = 'comment-confirm-name'
+    nameSpan.textContent = isInactive ? `${r.displayName} (inactive)` : r.displayName
+    pill.appendChild(nameSpan)
+
+    const statusIcon = document.createElement('span')
+    statusIcon.className = 'comment-confirm-status'
+    statusIcon.setAttribute('aria-hidden', 'true')
+    statusIcon.textContent = isConfirmed ? '✓' : '○'
+    pill.appendChild(statusIcon)
+
+    const sr = document.createElement('span')
+    sr.className = 'sr-only'
+    sr.textContent = isConfirmed ? ' (confirmed)' : ' (pending)'
+    pill.appendChild(sr)
+
+    pillsWrap.appendChild(pill)
+  }
+
+  bar.appendChild(pillsWrap)
+
+  if (comment.canRespond) {
+    const confirmBtn = document.createElement('button')
+    confirmBtn.type = 'button'
+    confirmBtn.className = 'comment-confirm-btn'
+    confirmBtn.dataset.action = 'confirm-comment'
+    confirmBtn.textContent = 'Confirm'
+    bar.appendChild(confirmBtn)
+  }
+}
+
+/**
  * Creates a GitHub Discussions-style 3-zone `<article class="comment-card">` DOM element.
  *
  * @param comment - Rendered comment payload from the server
@@ -252,10 +396,22 @@ export function createCommentCardElement(
   isArchived: boolean,
 ): HTMLElement {
   const isReply = Boolean(comment.parentId)
+  const commentType = !isReply && comment.commentType ? comment.commentType : 'comment'
+  const isConfirmation = !isReply && commentType === 'confirmation'
+  const canResolve =
+    comment.canResolve !== undefined ? Boolean(comment.canResolve) : !isReply && !isArchived
+  const allowReactions =
+    comment.allowReactions !== undefined ? Boolean(comment.allowReactions) : !isConfirmation
   const article = document.createElement('article')
   const classes = ['comment-card']
   if (isReply) {
     classes.push('is-reply')
+  }
+  if (isConfirmation) {
+    classes.push('is-confirmation')
+  }
+  if (isConfirmation && comment.canRespond) {
+    classes.push('is-action-needed')
   }
   if (comment.needsAck) {
     classes.push('is-needs-ack')
@@ -270,6 +426,7 @@ export function createCommentCardElement(
     article.dataset.parentId = comment.parentId
   }
   article.dataset.isReply = String(isReply)
+  article.dataset.commentType = commentType
   article.dataset.commentMarkdown = comment.bodyMarkdown
   article.dataset.resolved = !isReply && comment.isResolved ? 'true' : 'false'
 
@@ -317,6 +474,23 @@ export function createCommentCardElement(
     authorBadge.className = 'comment-author-badge'
     authorBadge.textContent = 'Author'
     authorMeta.appendChild(authorBadge)
+  }
+
+  if (isConfirmation) {
+    const typeBadge = document.createElement('span')
+    typeBadge.className = 'comment-type-badge'
+    typeBadge.textContent = 'Confirmation'
+    authorMeta.appendChild(typeBadge)
+
+    if (comment.responseSummary) {
+      const progressBadge = document.createElement('span')
+      progressBadge.className = comment.responseSummary.allCompleted
+        ? 'comment-progress-badge is-complete'
+        : 'comment-progress-badge'
+      progressBadge.setAttribute('data-comment-progress-badge', 'true')
+      progressBadge.textContent = comment.responseSummary.label
+      authorMeta.appendChild(progressBadge)
+    }
   }
 
   if (!isReply && comment.isResolved) {
@@ -384,7 +558,7 @@ export function createCommentCardElement(
     bodyWrap.appendChild(resFooter)
   }
 
-  if (comment.acknowledgedBy && comment.acknowledgedBy.length > 0) {
+  if (comment.acknowledgedBy && comment.acknowledgedBy.length > 0 && !isConfirmation) {
     const footer = document.createElement('footer')
     footer.className = 'comment-ack-receipts'
     const small = document.createElement('small')
@@ -395,6 +569,10 @@ export function createCommentCardElement(
 
   article.appendChild(bodyWrap)
 
+  if (isConfirmation && Array.isArray(comment.responses) && comment.responses.length > 0) {
+    renderConfirmationBar(article, comment)
+  }
+
   // 3. Footer / Engagement Bar
   const footerBar = document.createElement('footer')
   footerBar.className = 'comment-card-footer'
@@ -402,18 +580,20 @@ export function createCommentCardElement(
   const footerLeft = document.createElement('div')
   footerLeft.className = 'comment-footer-left'
 
-  const reactionsEl = document.createElement('div')
-  reactionsEl.className = 'comment-reactions'
-  reactionsEl.dataset.commentReactions = 'true'
-  footerLeft.appendChild(reactionsEl)
+  if (allowReactions) {
+    const reactionsEl = document.createElement('div')
+    reactionsEl.className = 'comment-reactions'
+    reactionsEl.dataset.commentReactions = 'true'
+    footerLeft.appendChild(reactionsEl)
 
-  if (!isArchived) {
-    footerLeft.appendChild(createReactionPicker())
+    if (!isArchived) {
+      footerLeft.appendChild(createReactionPicker())
+    }
   }
 
   footerBar.appendChild(footerLeft)
 
-  if (!isReply && !isArchived) {
+  if (!isReply && !isArchived && canResolve) {
     const footerRight = document.createElement('div')
     footerRight.className = 'comment-footer-right'
     const resolveBtn = document.createElement('button')
@@ -427,7 +607,9 @@ export function createCommentCardElement(
 
   article.appendChild(footerBar)
 
-  renderCardReactions(article, comment.reactions || {}, comment.userReaction ?? null, isArchived)
+  if (allowReactions) {
+    renderCardReactions(article, comment.reactions || {}, comment.userReaction ?? null, isArchived)
+  }
   return article
 }
 
@@ -528,7 +710,7 @@ export interface ResolvedThreadState {
 export function applyResolvedStateToThread(
   card: HTMLElement,
   threadEl: HTMLElement,
-  resolveBtn: HTMLButtonElement,
+  resolveBtn: HTMLButtonElement | null,
   activeListEl: HTMLElement | null,
   state: ResolvedThreadState,
 ): void {
@@ -536,7 +718,9 @@ export function applyResolvedStateToThread(
   card.dataset.resolved = String(isResolved)
   card.classList.toggle('is-resolved', isResolved)
   threadEl.classList.toggle('is-resolved', isResolved)
-  resolveBtn.textContent = isResolved ? 'Reopen' : 'Resolve'
+  if (resolveBtn) {
+    resolveBtn.textContent = isResolved ? 'Reopen' : 'Resolve'
+  }
 
   const subthreadEl = threadEl.querySelector<HTMLElement>('[data-thread-subthread]')
   const subFooter = threadEl.querySelector<HTMLElement>('[data-subthread-reply-footer="true"]')
@@ -549,6 +733,17 @@ export function applyResolvedStateToThread(
   }
   if (isResolved) {
     threadEl.querySelector('.comment-reply-form')?.remove()
+    card.querySelector('.comment-confirm-btn')?.remove()
+    card.classList.remove('is-action-needed')
+    const manageBtn = card.querySelector<HTMLElement>('[data-action="manage-signers"]')
+    if (manageBtn) {
+      manageBtn.hidden = true
+    }
+  } else {
+    const manageBtn = card.querySelector<HTMLElement>('[data-action="manage-signers"]')
+    if (manageBtn) {
+      manageBtn.hidden = false
+    }
   }
 
   const authorMeta = card.querySelector('.comment-author-meta')

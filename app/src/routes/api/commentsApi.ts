@@ -10,13 +10,17 @@ import {
   CommentServiceError,
   deleteComment,
   editComment,
+  listAssignableTargets,
   listMentionableUsers,
   listRenderedComments,
   type ParentContentInfo,
   resolveParentContent,
+  submitCommentResponse,
   toggleCommentReaction,
   toggleCommentResolved,
+  updateConfirmationSigners,
 } from '@/modules/comments/commentsService'
+import { getUnreadCounts } from '@/modules/notifications/notificationService'
 
 type CommentRouteCtx = {
   params: Record<string, string | undefined>
@@ -89,6 +93,19 @@ export const commentsApi = new Elysia({ prefix: '/api/comments' })
     { beforeHandle: requirePermission('content:read') },
   )
   .get(
+    '/assignable-targets',
+    (ctx) => {
+      const contentType =
+        typeof ctx.query.contentType === 'string' ? ctx.query.contentType.trim() : ''
+      const contentId =
+        typeof ctx.query.contentId === 'string' ? ctx.query.contentId.trim() : ''
+      const parent =
+        contentType && contentId ? resolveParentContent(contentType, contentId) : null
+      return listAssignableTargets(undefined, parent)
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
+  .get(
     '/:contentType/:category/:slug',
     (ctx) => {
       const target = resolveAuthorizedTarget(ctx, false)
@@ -116,11 +133,27 @@ export const commentsApi = new Elysia({ prefix: '/api/comments' })
       const body = (ctx.body ?? {}) as Record<string, unknown>
       const markdown = typeof body.body === 'string' ? body.body : ''
       const parentId = typeof body.parentId === 'string' ? body.parentId.trim() : undefined
+      const commentType =
+        typeof body.commentType === 'string' ? body.commentType.trim().toLowerCase() : undefined
+      const targetUsernames = Array.isArray(body.targetUsernames)
+        ? body.targetUsernames.filter((u): u is string => typeof u === 'string')
+        : undefined
+      const targetGroupIds = Array.isArray(body.targetGroupIds)
+        ? body.targetGroupIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0)
+        : undefined
+      const allActiveUsers = body.allActiveUsers === true
 
       try {
-        const created = await addComment(target.user, target.parent, markdown, undefined, parentId)
+        const created = await addComment(target.user, target.parent, markdown, undefined, parentId, {
+          commentType,
+          targetUsernames,
+          targetGroupIds,
+          allActiveUsers,
+        })
         ctx.set.status = 201
-        return { comment: created }
+        return { comment: created, counts: getUnreadCounts(target.user) }
       } catch (err) {
         return sendError(ctx, err, 'Failed to post comment')
       }
@@ -199,6 +232,63 @@ export const commentsApi = new Elysia({ prefix: '/api/comments' })
         return await toggleCommentResolved(target.user, target.parent, target.commentId)
       } catch (err) {
         return sendError(ctx, err, 'Failed to toggle resolved state')
+      }
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
+  .post(
+    '/:contentType/:category/:slug/:commentId/respond',
+    async (ctx) => {
+      const target = resolveAuthorizedTarget(ctx, true)
+      if (!target.ok || !target.user || !target.commentId) {
+        ctx.set.status = target.ok ? 401 : target.status
+        return { error: target.ok ? 'Authentication required' : target.error }
+      }
+
+      const payload =
+        ctx.body && typeof ctx.body === 'object' ? (ctx.body as Record<string, unknown>) : undefined
+
+      try {
+        return await submitCommentResponse(
+          target.user,
+          target.parent,
+          target.commentId,
+          payload,
+        )
+      } catch (err) {
+        return sendError(ctx, err, 'Failed to record response')
+      }
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
+  .put(
+    '/:contentType/:category/:slug/:commentId/signers',
+    async (ctx) => {
+      const target = resolveAuthorizedTarget(ctx, true)
+      if (!target.ok || !target.user || !target.commentId) {
+        ctx.set.status = target.ok ? 401 : target.status
+        return { error: target.ok ? 'Authentication required' : target.error }
+      }
+
+      const body = (ctx.body ?? {}) as Record<string, unknown>
+      const targetUsernames = Array.isArray(body.targetUsernames)
+        ? body.targetUsernames.filter((u): u is string => typeof u === 'string')
+        : undefined
+      const targetGroupIds = Array.isArray(body.targetGroupIds)
+        ? body.targetGroupIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0)
+        : undefined
+      const allActiveUsers = body.allActiveUsers === true
+
+      try {
+        return await updateConfirmationSigners(target.user, target.parent, target.commentId, {
+          targetUsernames,
+          targetGroupIds,
+          allActiveUsers,
+        })
+      } catch (err) {
+        return sendError(ctx, err, 'Failed to update signers')
       }
     },
     { beforeHandle: requirePermission('content:read') },

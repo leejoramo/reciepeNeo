@@ -13,7 +13,12 @@ import { getDatabase } from '@/database/sqlite'
 import { type AuthUser, canReadContentItem } from '@/guards/auth'
 
 /** Supported notification event categories (extensible for Phase C modules). */
-export type NotificationEventType = 'comment' | 'task' | 'calendar' | 'content_updated'
+export type NotificationEventType =
+  | 'comment'
+  | 'confirmation'
+  | 'task'
+  | 'calendar'
+  | 'content_updated'
 
 /** Raw SQLite notification_events row. */
 export interface NotificationEventRow {
@@ -108,8 +113,9 @@ export function emitNotificationEvent(
     throw new Error('Failed to insert notification event')
   }
 
+  const allowSelfAck = input.eventType === 'confirmation'
   const targets = Array.from(new Set(input.requireAckUserIds || [])).filter(
-    (uid) => uid > 0 && uid !== input.actorUserId,
+    (uid) => uid > 0 && (allowSelfAck || uid !== input.actorUserId),
   )
   for (const uid of targets) {
     db.query(
@@ -143,8 +149,8 @@ export function syncNotificationEventEdit(
   db: Database = getDatabase(),
 ): void {
   const row = db
-    .query<{ id: number }, [string, string, string]>(
-      `SELECT id FROM notification_events
+    .query<{ id: number; event_type: string }, [string, string, string]>(
+      `SELECT id, event_type FROM notification_events
        WHERE content_type = ? AND content_id = ? AND ref_id = ?
        ORDER BY id DESC LIMIT 1`,
     )
@@ -155,6 +161,10 @@ export function syncNotificationEventEdit(
   }
 
   db.query('UPDATE notification_events SET excerpt = ? WHERE id = ?').run(excerpt, row.id)
+  // Confirmations do not use body @mentions for ack receipts; signer receipts are managed explicitly
+  if (row.event_type === 'confirmation') {
+    return
+  }
   for (const uid of Array.from(new Set(requireAckUserIds))) {
     if (uid > 0 && uid !== actorUserId) {
       db.query(
@@ -205,7 +215,7 @@ export function getCommentAckMap(
   const events = db
     .query<{ id: number; ref_id: string }, [string, string]>(
       `SELECT id, ref_id FROM notification_events
-       WHERE content_type = ? AND content_id = ? AND event_type = 'comment'`,
+       WHERE content_type = ? AND content_id = ? AND event_type IN ('comment', 'confirmation')`,
     )
     .all(contentType, contentId)
 
@@ -300,8 +310,14 @@ export function listUserNotifications(
 
   const items: UserNotificationItem[] = []
   for (const ev of rawEvents) {
-    // Exclude user's own actions from their notification feed
-    if (ev.actor_user_id === user.id) {
+    const receipt = receipts.get(ev.id)
+    const requiresAck = receipt?.requires_ack === 1
+    // Confirmations are targeted-only: never broadcast to unassigned users
+    if (ev.event_type === 'confirmation' && !requiresAck) {
+      continue
+    }
+    // Exclude user's own actions from their notification feed, except self-assigned confirmations
+    if (ev.actor_user_id === user.id && !(ev.event_type === 'confirmation' && requiresAck)) {
       continue
     }
     // Enforce Plone-Lite scope & Draft/Archived visibility
@@ -309,8 +325,6 @@ export function listUserNotifications(
       continue
     }
 
-    const receipt = receipts.get(ev.id)
-    const requiresAck = receipt?.requires_ack === 1
     const isAcked = Boolean(receipt?.acked_at)
     const isMuted = muted.has(`${ev.content_type}:${ev.content_id}`)
 
@@ -324,7 +338,7 @@ export function listUserNotifications(
     // Direct @mentions remain unread until explicitly acknowledged!
     const isUnread = requiresAck ? !isAcked : !isMarkedReadByWatermark
 
-    if (filterType === 'mention' && !requiresAck) {
+    if (filterType === 'mention' && !(requiresAck && ev.event_type !== 'confirmation')) {
       continue
     }
     if (filterType && filterType !== 'mention' && filterType !== 'all' && ev.event_type !== filterType) {
@@ -389,6 +403,29 @@ export function getUnreadCounts(
 }
 
 /**
+ * Checks whether a notification event is a `'confirmation'` event that must be confirmed on
+ * the target content page rather than dismissed directly from `/notifications`.
+ *
+ * @param eventId - Notification event ID
+ * @param db - Optional SQLite database
+ * @returns True if the event is a confirmation event
+ */
+export function isConfirmationNotificationEvent(
+  eventId: number,
+  db: Database = getDatabase(),
+): boolean {
+  if (!Number.isInteger(eventId) || eventId <= 0) {
+    return false
+  }
+  const row = db
+    .query<{ event_type: string }, [number]>(
+      'SELECT event_type FROM notification_events WHERE id = ?',
+    )
+    .get(eventId)
+  return row?.event_type === 'confirmation'
+}
+
+/**
  * Explicitly acknowledges a notification event (such as a direct `@mention`) for `userId`.
  *
  * @param userId - User ID
@@ -410,6 +447,128 @@ export function acknowledgeNotification(
        read_at = COALESCE(read_at, datetime('now')),
        acked_at = datetime('now')`,
   ).run(userId, eventId)
+}
+
+/**
+ * Acknowledges all notification events matching `(contentType, contentId, refId)` for `userId`.
+ * Used when a user clicks Confirm on a Confirmation comment card to automatically clear the
+ * urgent notification badge.
+ *
+ * @param userId - User ID
+ * @param contentType - Content type ID
+ * @param contentId - Content item ID
+ * @param refId - Comment ID
+ * @param db - Optional SQLite database
+ */
+export function acknowledgeNotificationByRef(
+  userId: number,
+  contentType: string,
+  contentId: string,
+  refId: string,
+  db: Database = getDatabase(),
+): void {
+  if (userId <= 0 || !contentType || !contentId || !refId) {
+    return
+  }
+  const events = db
+    .query<{ id: number }, [string, string, string]>(
+      `SELECT id FROM notification_events
+       WHERE content_type = ? AND content_id = ? AND ref_id = ?`,
+    )
+    .all(contentType, contentId, refId)
+  for (const ev of events) {
+    acknowledgeNotification(userId, ev.id, db)
+  }
+}
+
+/**
+ * Deletes all unacknowledged `requires_ack = 1` receipts for a `(contentType, contentId, refId)`
+ * event. Used when a Confirmation is manually resolved early so pending signers no longer see
+ * urgent notifications.
+ *
+ * @param contentType - Content type ID
+ * @param contentId - Content item ID
+ * @param refId - Comment ID
+ * @param db - Optional SQLite database
+ */
+export function clearPendingReceiptsByRef(
+  contentType: string,
+  contentId: string,
+  refId: string,
+  db: Database = getDatabase(),
+): void {
+  if (!contentType || !contentId || !refId) {
+    return
+  }
+  const events = db
+    .query<{ id: number }, [string, string, string]>(
+      `SELECT id FROM notification_events
+       WHERE content_type = ? AND content_id = ? AND ref_id = ?`,
+    )
+    .all(contentType, contentId, refId)
+  for (const ev of events) {
+    db.query(
+      `DELETE FROM user_notification_receipts
+       WHERE event_id = ? AND requires_ack = 1 AND acked_at IS NULL`,
+    ).run(ev.id)
+  }
+}
+
+/**
+ * Synchronizes unacknowledged `requires_ack = 1` receipts for a Confirmation event so that
+ * `pendingUserIds` have active urgent notifications and removed pending users have theirs cleared.
+ * Already-acknowledged receipts are never removed.
+ *
+ * @param contentType - Content type ID
+ * @param contentId - Content item ID
+ * @param refId - Comment ID
+ * @param pendingUserIds - Active user IDs who currently owe a confirmation
+ * @param db - Optional SQLite database
+ */
+export function syncConfirmationReceipts(
+  contentType: string,
+  contentId: string,
+  refId: string,
+  pendingUserIds: number[],
+  db: Database = getDatabase(),
+): void {
+  if (!contentType || !contentId || !refId) {
+    return
+  }
+  const ev = db
+    .query<{ id: number }, [string, string, string]>(
+      `SELECT id FROM notification_events
+       WHERE content_type = ? AND content_id = ? AND ref_id = ? AND event_type = 'confirmation'
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .get(contentType, contentId, refId)
+  if (!ev) {
+    return
+  }
+
+  const desired = new Set(pendingUserIds.filter((uid) => Number.isInteger(uid) && uid > 0))
+  const existingPending = db
+    .query<{ user_id: number }, [number]>(
+      `SELECT user_id FROM user_notification_receipts
+       WHERE event_id = ? AND requires_ack = 1 AND acked_at IS NULL`,
+    )
+    .all(ev.id)
+
+  for (const row of existingPending) {
+    if (!desired.has(row.user_id)) {
+      db.query(
+        `DELETE FROM user_notification_receipts
+         WHERE event_id = ? AND user_id = ? AND acked_at IS NULL`,
+      ).run(ev.id, row.user_id)
+    }
+  }
+
+  for (const uid of desired) {
+    db.query(
+      `INSERT OR IGNORE INTO user_notification_receipts (user_id, event_id, requires_ack)
+       VALUES (?, ?, 1)`,
+    ).run(uid, ev.id)
+  }
 }
 
 /**
@@ -605,7 +764,12 @@ export function renderAtomFeedXml(
     .map((item) => {
       const link = item.target_url.startsWith('http') ? item.target_url : `${origin}${item.target_url}`
       const isoDate = new Date(`${item.created_at.replace(' ', 'T')}Z`).toISOString()
-      const prefix = item.requiresAck ? '[@Mention] ' : ''
+      const prefix =
+        item.event_type === 'confirmation'
+          ? '[Confirmation] '
+          : item.requiresAck
+            ? '[@Mention] '
+            : ''
       const title = `${prefix}${item.actor_username} on ${item.content_title || item.content_id}`
       return `  <entry>
     <id>urn:recipeneo:notification:${item.id}</id>

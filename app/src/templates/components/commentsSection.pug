@@ -55,6 +55,7 @@ mixin commentsSection(opts)
   - const olderResolvedThreads = Array.isArray(o.olderResolvedThreads) ? o.olderResolvedThreads : []
   - const viewerAvatarUrl = (user && user.avatarUrl) ? user.avatarUrl : null
   - const viewerInitials = o.viewerInitials || ((user && (user.displayName || user.username)) ? String(user.displayName || user.username).trim().slice(0, 2).toUpperCase() : 'ME')
+  - const canCreateConfirmation = String(o.contentStatus || '').trim().toLowerCase() === 'published'
   - if (typeof useScript === 'function') { useScript('/static/js/tiptap-editor.js'); useScript('/static/js/comments.js'); }
   section#comments-section.comments-section.no-print(
     aria-labelledby="comments-heading",
@@ -77,6 +78,32 @@ mixin commentsSection(opts)
       .comment-composer-shell(data-composer-shell="true")
         +commentComposerTrigger({ avatarUrl: viewerAvatarUrl, initials: viewerInitials, action: 'expand-composer', isMain: true })
         form.comment-composer(data-comment-form="true", hidden)
+          input(type="hidden", name="commentType", value="comment", data-comment-type-input="true")
+          if canCreateConfirmation
+            .comment-type-bar(aria-label="Comment type")
+              button.comment-type-tab.is-active(
+                type="button",
+                data-action="select-comment-type",
+                data-comment-type="comment",
+                aria-pressed="true"
+              ) Comment
+              button.comment-type-tab(
+                type="button",
+                data-action="select-comment-type",
+                data-comment-type="confirmation",
+                aria-pressed="false"
+              ) Confirmation
+            .comment-confirmation-picker(data-confirmation-picker="true", hidden)
+              .comment-picker-header
+                span.comment-picker-title Request confirmation from:
+                span.comment-picker-count(data-picker-count="true") 0 selected
+                button.outline.comment-picker-all-btn(
+                  type="button",
+                  data-action="toggle-all-active",
+                  aria-pressed="false"
+                ) All Active Users
+              .comment-picker-groups(data-picker-groups="true", hidden)
+              .comment-picker-users(data-picker-users="true")
           label#field_new_comment_label.sr-only(for="field_new_comment") Add a comment
           .tiptap-shell(
             data-tiptap-editor="true",
@@ -94,14 +121,16 @@ mixin commentsSection(opts)
             )
           .comment-composer-actions
             small
-              | Type
-              code @
-              |  to mention ·
+              span(data-mention-hint="true")
+                | Type
+                code @
+                |  to mention ·
+                |
               kbd Ctrl+Enter
               |  to post
             .comment-composer-buttons
               button.outline(type="button", data-action="collapse-composer") Cancel
-              button(type="submit") Post Comment
+              button(type="submit", data-comment-submit-btn="true") Post Comment
 
     .comments-list(data-comments-list="true")
       if visibleThreads.length === 0 && olderResolvedThreads.length === 0
@@ -118,3 +147,51 @@ mixin commentsSection(opts)
       .comments-resolved-list(data-comments-resolved-list="true")
         each t in olderResolvedThreads
           +commentThreadItem(t, o.isArchived, viewerAvatarUrl, viewerInitials)
+
+    dialog.comment-modal-dialog(
+      data-resolve-warning-dialog="true",
+      aria-labelledby="resolve-warning-heading"
+    )
+      article
+        header
+          button(
+            type="button",
+            aria-label="Close",
+            rel="prev",
+            data-action="cancel-resolve-warning"
+          )
+          h3#resolve-warning-heading Resolve Confirmation Early?
+        p(data-resolve-warning-body="true") Some assigned users have not confirmed yet. Resolving will lock further sign-offs and clear their pending notifications.
+        footer.comment-modal-actions
+          button.outline(type="button", data-action="cancel-resolve-warning") Cancel
+          button(type="button", data-action="confirm-resolve-warning") Resolve Anyway
+
+    dialog.comment-modal-dialog(
+      data-manage-signers-dialog="true",
+      aria-labelledby="manage-signers-heading"
+    )
+      article
+        header
+          button(
+            type="button",
+            aria-label="Close",
+            rel="prev",
+            data-action="cancel-manage-signers"
+          )
+          h3#manage-signers-heading Manage Required Signers
+        p
+          small Already-confirmed users stay locked to preserve the audit record. You can add eligible readers or remove pending signers.
+        .comment-confirmation-picker(data-signers-modal-picker="true")
+          .comment-picker-header
+            span.comment-picker-title Signers:
+            span.comment-picker-count(data-signers-modal-count="true") 0 selected
+            button.outline.comment-picker-all-btn(
+              type="button",
+              data-action="modal-toggle-all-active",
+              aria-pressed="false"
+            ) All Active Users
+          .comment-picker-groups(data-signers-modal-groups="true", hidden)
+          .comment-picker-users(data-signers-modal-users="true")
+        footer.comment-modal-actions
+          button.outline(type="button", data-action="cancel-manage-signers") Cancel
+          button(type="button", data-action="save-manage-signers") Save Signers

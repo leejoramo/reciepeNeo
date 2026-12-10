@@ -12,6 +12,7 @@ import {
   getUnreadCounts,
   getUserByFeedToken,
   hasUserFeedToken,
+  isConfirmationNotificationEvent,
   listUserNotifications,
   markCategoryRead,
   renderAtomFeedXml,
@@ -74,6 +75,13 @@ export const webNotificationRoutes = new Elysia()
       const user = (ctx as unknown as { user?: AuthUser | null }).user
       const eventId = Number(ctx.params.id)
       if (user && user.id > 0 && Number.isInteger(eventId)) {
+        if (isConfirmationNotificationEvent(eventId)) {
+          return redirectWithFlash(
+            buildAppUrl('/notifications?tab=needs_ack'),
+            'Please open the page to review and confirm this item.',
+            'warning',
+          )
+        }
         acknowledgeNotification(user.id, eventId)
       }
       return redirectWithFlash(

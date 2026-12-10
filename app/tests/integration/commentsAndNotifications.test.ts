@@ -718,4 +718,366 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     )
     expect(removedRes.status).toBe(404)
   })
+
+  it('supports Confirmation comments end-to-end: assignable targets, urgent Review & Confirm notifications, sub-reply independence, auto-resolve, and manual override permissions', async () => {
+    // 1. Fetch assignable targets (active users & groups)
+    const targetsRes = await app.handle(
+      new Request('http://localhost/api/comments/assignable-targets', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(targetsRes.status).toBe(200)
+    const targetsData = (await targetsRes.json()) as {
+      users: Array<{ username: string }>
+      groups: Array<{ id: number; name: string }>
+    }
+    expect(targetsData.users.map((u) => u.username)).toContain('sarah')
+
+    // 2. Superadmin posts a Confirmation requiring Sarah to sign off
+    const adminCsrf = generateCsrfToken(adminSession)
+    const createRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Please confirm you reviewed the new crust temperature.',
+          commentType: 'confirmation',
+          targetUsernames: ['sarah'],
+        }),
+      }),
+    )
+    expect(createRes.status).toBe(201)
+    const created = (await createRes.json()) as {
+      comment: {
+        id: string
+        commentType: string
+        responses?: Array<{ username: string; status: string }>
+        responseSummary?: { total: number; completed: number; label: string }
+      }
+    }
+    const confId = created.comment.id
+    expect(created.comment.commentType).toBe('confirmation')
+    expect(created.comment.responses?.length).toBe(1)
+    expect(created.comment.responses?.[0].username).toBe('sarah')
+    expect(created.comment.responses?.[0].status).toBe('pending')
+    expect(created.comment.responseSummary?.label).toBe('0 / 1 confirmed')
+
+    // Verify comments.md contains type:confirmation and > response: line
+    const rawMd = fs.readFileSync(
+      path.join(tmpDir, 'dessert', 'apple-pie', 'comments.md'),
+      'utf-8',
+    )
+    expect(rawMd).toContain(`id:${confId} · type:confirmation`)
+    expect(rawMd).toContain('> response: @sarah · pending')
+
+    // 3. Sarah sees urgent Review & Confirm on /notifications (no inline Acknowledge bypass)
+    const notifPage = await app.handle(
+      new Request('http://localhost/notifications?tab=needs_ack&type=confirmation', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(notifPage.status).toBe(200)
+    const notifHtml = await notifPage.text()
+    expect(notifHtml).toContain('Confirmation · Action Needed')
+    expect(notifHtml).toContain('Review & Confirm')
+
+    // 4. Sarah posts a Level 2 sub-reply — must NOT change her sign-off status
+    const sarahCsrf = generateCsrfToken(readerSession)
+    const replyRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Quick question: convection or standard bake?',
+          parentId: confId,
+        }),
+      }),
+    )
+    expect(replyRes.status).toBe(201)
+
+    // 5. Sarah (non-creator Reader) cannot manually resolve the Confirmation -> 403
+    const forbiddenResolve = await app.handle(
+      new Request(`http://localhost/api/comments/recipes/dessert/apple-pie/${confId}/resolve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({}),
+      }),
+    )
+    expect(forbiddenResolve.status).toBe(403)
+
+    // 6. Sarah clicks Confirm -> records sign-off, auto-resolves at 100%, and clears notification
+    const confirmRes = await app.handle(
+      new Request(`http://localhost/api/comments/recipes/dessert/apple-pie/${confId}/respond`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({ status: 'confirmed' }),
+      }),
+    )
+    expect(confirmRes.status).toBe(200)
+    const confirmData = (await confirmRes.json()) as {
+      comment: {
+        isResolved: boolean
+        canRespond: boolean
+        responses?: Array<{ username: string; status: string; timestamp?: string }>
+        responseSummary?: { allCompleted: boolean; label: string }
+      }
+      counts: { needsAckCount: number }
+    }
+    expect(confirmData.comment.responses?.[0].status).toBe('confirmed')
+    expect(confirmData.comment.responses?.[0].timestamp).toBeDefined()
+    expect(confirmData.comment.responseSummary?.allCompleted).toBe(true)
+    expect(confirmData.comment.canRespond).toBe(false)
+    expect(confirmData.comment.isResolved).toBe(true)
+
+    // 7. Duplicate confirm is blocked (one-way permanent sign-off) -> 409
+    const dupRes = await app.handle(
+      new Request(`http://localhost/api/comments/recipes/dessert/apple-pie/${confId}/respond`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': sarahCsrf,
+        },
+        body: JSON.stringify({ status: 'confirmed' }),
+      }),
+    )
+    expect(dupRes.status).toBe(409)
+
+    // 8. Creator / admin can manually Reopen the auto-resolved Confirmation -> 200
+    const reopenRes = await app.handle(
+      new Request(`http://localhost/api/comments/recipes/dessert/apple-pie/${confId}/resolve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({}),
+      }),
+    )
+    expect(reopenRes.status).toBe(200)
+    const reopenData = (await reopenRes.json()) as { isResolved: boolean }
+    expect(reopenData.isResolved).toBe(false)
+
+    // 9. Self-assigned Confirmation notifies the creator until they confirm
+    const selfCreateRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Self sign-off check.',
+          commentType: 'confirmation',
+          targetUsernames: ['superadmin'],
+        }),
+      }),
+    )
+    expect(selfCreateRes.status).toBe(201)
+    const selfCreated = (await selfCreateRes.json()) as { comment: { id: string } }
+
+    const selfCountBefore = (await (
+      await app.handle(
+        new Request('http://localhost/api/notifications/count', {
+          headers: { Cookie: `rs_session=${adminSession}` },
+        }),
+      )
+    ).json()) as { needsAckCount: number }
+    expect(selfCountBefore.needsAckCount).toBe(1)
+
+    const selfConfirmRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${selfCreated.comment.id}/respond`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: JSON.stringify({ status: 'confirmed' }),
+        },
+      ),
+    )
+    expect(selfConfirmRes.status).toBe(200)
+    const selfConfirmData = (await selfConfirmRes.json()) as { counts: { needsAckCount: number } }
+    expect(selfConfirmData.counts.needsAckCount).toBe(0)
+
+    // 10. Reactions are rejected on Confirmations (400)
+    const reactConfRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${selfCreated.comment.id}/reactions`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: JSON.stringify({ emoji: '👍' }),
+        },
+      ),
+    )
+    expect(reactConfRes.status).toBe(400)
+
+    // 11. Manual Resolve locks Confirm and clears pending notifications; Reopen restores them
+    const earlyConfRes = await app.handle(
+      new Request('http://localhost/api/comments/recipes/dessert/apple-pie', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({
+          body: 'Please confirm @sarah (mentions ignored).',
+          commentType: 'confirmation',
+          targetUsernames: ['sarah'],
+        }),
+      }),
+    )
+    expect(earlyConfRes.status).toBe(201)
+    const earlyConf = (await earlyConfRes.json()) as {
+      comment: { id: string; bodyHtml: string }
+    }
+    expect(earlyConf.comment.bodyHtml).not.toContain('data-mention=')
+
+    // Manual resolve clears Sarah's pending notification and locks Confirm (409)
+    const manualResolveRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${earlyConf.comment.id}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: JSON.stringify({}),
+        },
+      ),
+    )
+    expect(manualResolveRes.status).toBe(200)
+
+    const sarahCountsAfterResolve = (await (
+      await app.handle(
+        new Request('http://localhost/api/notifications/count', {
+          headers: { Cookie: `rs_session=${readerSession}` },
+        }),
+      )
+    ).json()) as { needsAckCount: number }
+    expect(sarahCountsAfterResolve.needsAckCount).toBe(0)
+
+    const lockedConfirmRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${earlyConf.comment.id}/respond`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: JSON.stringify({ status: 'confirmed' }),
+        },
+      ),
+    )
+    expect(lockedConfirmRes.status).toBe(409)
+
+    // Reopen restores Sarah's pending notification
+    const manualReopenRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${earlyConf.comment.id}/resolve`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: JSON.stringify({}),
+        },
+      ),
+    )
+    expect(manualReopenRes.status).toBe(200)
+
+    const sarahCountsAfterReopen = (await (
+      await app.handle(
+        new Request('http://localhost/api/notifications/count', {
+          headers: { Cookie: `rs_session=${readerSession}` },
+        }),
+      )
+    ).json()) as { needsAckCount: number }
+    expect(sarahCountsAfterReopen.needsAckCount).toBe(1)
+
+    // 12. Manage Signers (PUT .../signers): creator adds superadmin, Reader is blocked (403)
+    const forbiddenSigners = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${earlyConf.comment.id}/signers`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${readerSession}`,
+            'x-csrf-token': sarahCsrf,
+          },
+          body: JSON.stringify({ targetUsernames: ['sarah', 'superadmin'] }),
+        },
+      ),
+    )
+    expect(forbiddenSigners.status).toBe(403)
+
+    const updateSignersRes = await app.handle(
+      new Request(
+        `http://localhost/api/comments/recipes/dessert/apple-pie/${earlyConf.comment.id}/signers`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `rs_session=${adminSession}`,
+            'x-csrf-token': adminCsrf,
+          },
+          body: JSON.stringify({ targetUsernames: ['sarah', 'superadmin'] }),
+        },
+      ),
+    )
+    expect(updateSignersRes.status).toBe(200)
+    const updatedSignersData = (await updateSignersRes.json()) as {
+      comment: { responses?: Array<{ username: string }> }
+    }
+    expect(updatedSignersData.comment.responses?.map((r) => r.username).sort()).toEqual([
+      'sarah',
+      'superadmin',
+    ])
+
+    // 13. Dedicated /confirmations overview page renders cleanly
+    const overviewRes = await app.handle(
+      new Request('http://localhost/confirmations?tab=needs_me', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(overviewRes.status).toBe(200)
+    const overviewHtml = await overviewRes.text()
+    expect(overviewHtml).toContain('Confirmations')
+    expect(overviewHtml).toContain('Needs My Confirmation')
+    expect(overviewHtml).toContain('Review & Confirm')
+  })
 })

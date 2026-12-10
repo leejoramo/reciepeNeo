@@ -41,6 +41,10 @@ block content
         class=(filterType === 'all' ? 'chip-accent' : '')
       ) All Types
       a.chip(
+        href=url(`/notifications?tab=${encodeURIComponent(tab)}&type=confirmation`),
+        class=(filterType === 'confirmation' ? 'chip-accent' : '')
+      ) Confirmations
+      a.chip(
         href=url(`/notifications?tab=${encodeURIComponent(tab)}&type=mention`),
         class=(filterType === 'mention' ? 'chip-accent' : '')
       ) Direct @Mentions
@@ -57,7 +61,11 @@ block content
           article.notification-card(class=(item.requiresAck && !item.isAcked ? 'is-needs-ack' : (item.isUnread ? 'is-unread' : '')))
             header.notification-card-header
               div
-                if item.requiresAck && !item.isAcked
+                if item.event_type === 'confirmation' && item.requiresAck && !item.isAcked
+                  span.chip.chip-accent Confirmation · Action Needed
+                else if item.event_type === 'confirmation' && item.isAcked
+                  span.chip ✓ Confirmed
+                else if item.requiresAck && !item.isAcked
                   span.chip.chip-accent @Mention · Action Needed
                 else if item.requiresAck && item.isAcked
                   span.chip ✓ Acknowledged
@@ -71,10 +79,13 @@ block content
             if item.excerpt
               p.notification-excerpt= item.excerpt
             footer.notification-card-actions
-              a.outline(href=item.target_url, role="button") Open
-              if item.requiresAck && !item.isAcked
-                form(action=url(`/notifications/${item.id}/ack`), method="POST")
-                  button(type="submit") Acknowledge
+              if item.event_type === 'confirmation' && item.requiresAck && !item.isAcked
+                a(href=item.target_url, role="button") Review & Confirm
+              else
+                a.outline(href=item.target_url, role="button") Open
+                if item.requiresAck && !item.isAcked
+                  form(action=url(`/notifications/${item.id}/ack`), method="POST")
+                    button(type="submit") Acknowledge
 
     hr
     article

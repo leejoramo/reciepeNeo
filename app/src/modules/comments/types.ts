@@ -11,11 +11,39 @@ export type ReactionEmoji = (typeof ALLOWED_REACTION_EMOJIS)[number]
 /** Maximum allowed character length for a single comment body (prevents disk/Git bloat). */
 export const MAX_COMMENT_LENGTH = 5_000
 
+/** Single persisted user response line (`> response: @user · status [· timestamp]`). */
+export interface CommentResponseEntry {
+  username: string
+  status: string
+  timestamp?: string
+}
+
+/** Hydrated user response prepared for UI rendering or REST JSON responses. */
+export interface RenderedCommentResponse extends CommentResponseEntry {
+  displayName: string
+  initials: string
+  avatarUrl: string | null
+  /** False when the user account has been deactivated (`is_active = 0`). */
+  isActive?: boolean
+  relativeTime?: string
+}
+
+/** Compact progress summary for interactive comment types (confirmations, polls, surveys). */
+export interface CommentResponseSummary {
+  total: number
+  completed: number
+  pending: number
+  allCompleted: boolean
+  label: string
+}
+
 /** Canonical persisted comment parsed from (or serialized to) `comments.md`. */
 export interface CommentEntry {
   id: string
   /** Parent comment ID for 1-level replies (omitted on top-level comments). */
   parentId?: string
+  /** Optional interactive comment kind (`confirmation`, future `poll`/`survey`); omitted for standard comments. */
+  commentType?: string
   timestamp: string
   author: string
   editedAt?: string
@@ -23,12 +51,15 @@ export interface CommentEntry {
   mentions: string[]
   /** Map of emoji -> deduplicated lowercase usernames (each user holds at most one emoji). */
   reactions?: Record<string, string[]>
+  /** Structured per-user responses for interactive comment types (top-level only). */
+  responses?: CommentResponseEntry[]
   resolvedBy?: string
   resolvedAt?: string
 }
 
 /** Enriched comment prepared for HTML rendering or REST JSON responses. */
-export interface RenderedComment extends CommentEntry {
+export interface RenderedComment extends Omit<CommentEntry, 'responses'> {
+  commentType: string
   authorDisplayName: string
   authorInitials: string
   authorAvatarUrl?: string | null
@@ -39,6 +70,13 @@ export interface RenderedComment extends CommentEntry {
   resolvedRelativeTime?: string
   reactions: Record<string, string[]>
   userReaction: ReactionEmoji | null
+  responses?: RenderedCommentResponse[]
+  responseSummary?: CommentResponseSummary
+  canRespond: boolean
+  userResponseStatus?: string | null
+  canResolve: boolean
+  canManageSigners: boolean
+  allowReactions: boolean
   bodyHtml: string
   canEdit: boolean
   canDelete: boolean

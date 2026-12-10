@@ -9,6 +9,7 @@ import { type AuthUser, requirePermission } from '@/guards/auth'
 import {
   acknowledgeNotification,
   getUnreadCounts,
+  isConfirmationNotificationEvent,
   markCategoryRead,
   type NotificationEventType,
   revokeUserFeedToken,
@@ -18,6 +19,7 @@ import {
 
 const VALID_CATEGORIES = new Set<NotificationEventType>([
   'comment',
+  'confirmation',
   'task',
   'calendar',
   'content_updated',
@@ -43,6 +45,12 @@ export const notificationsApi = new Elysia({ prefix: '/api/notifications' })
       if (!user || user.id <= 0 || !Number.isInteger(eventId)) {
         ctx.set.status = 400
         return { error: 'Invalid user or notification ID' }
+      }
+      if (isConfirmationNotificationEvent(eventId)) {
+        ctx.set.status = 400
+        return {
+          error: 'Confirmations must be reviewed and confirmed directly on the content page.',
+        }
       }
       acknowledgeNotification(user.id, eventId)
       return { acknowledged: true, eventId, counts: getUnreadCounts(user) }

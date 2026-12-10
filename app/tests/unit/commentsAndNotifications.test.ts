@@ -11,6 +11,10 @@ import { createUser, getUserGrants, grantRole, updateUserProfile } from '@/auth/
 import { runMigrations } from '@/database/migrations'
 import { closeDatabase, getDatabase } from '@/database/sqlite'
 import type { AuthUser, Permission } from '@/guards/auth'
+import {
+  getCommentType,
+  summarizeConfirmationResponses,
+} from '@/modules/comments/commentTypes'
 import { countBundleComments, markdownCommentStore } from '@/modules/comments/markdownStore'
 import type { CommentEntry } from '@/modules/comments/types'
 import {
@@ -473,5 +477,74 @@ describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom f
     const cleared = await updateUserProfile(sarahUser.id, { removeAvatar: true })
     expect(cleared?.avatar_version).toBe(0)
     expect(getUserAvatarBlob(sarahUser.id)).toBeNull()
+  })
+
+  it('round-trips Confirmation comments (type:confirmation + > response: lines) and validates via CommentTypeRegistry', () => {
+    const md = serializeCommentsMarkdown([
+      {
+        id: 'c_cf1122',
+        commentType: 'confirmation',
+        timestamp: '2026-12-10 15:15:00',
+        author: 'lee',
+        bodyMarkdown: 'Please confirm you read the updated allergen notes.',
+        mentions: [],
+        responses: [
+          { username: 'sarah', status: 'confirmed', timestamp: '2026-12-10 15:22:00' },
+          { username: 'bob', status: 'pending' },
+        ],
+      },
+    ])
+
+    expect(md).toContain('## 2026-12-10 15:15:00 · @lee · id:c_cf1122 · type:confirmation')
+    expect(md).toContain('> response: @sarah · confirmed · 2026-12-10 15:22:00')
+    expect(md).toContain('> response: @bob · pending')
+
+    const parsed = parseCommentsMarkdown(md)
+    expect(parsed.length).toBe(1)
+    expect(parsed[0].commentType).toBe('confirmation')
+    expect(parsed[0].responses).toEqual([
+      { username: 'sarah', status: 'confirmed', timestamp: '2026-12-10 15:22:00' },
+      { username: 'bob', status: 'pending' },
+    ])
+
+    const summary = summarizeConfirmationResponses(parsed[0].responses ?? [])
+    expect(summary).toEqual({
+      total: 2,
+      completed: 1,
+      pending: 1,
+      allCompleted: false,
+      label: '1 / 2 confirmed',
+    })
+
+    // Inactive pending user does not block 100% auto-resolve
+    const summaryWithInactive = summarizeConfirmationResponses(
+      parsed[0].responses ?? [],
+      new Set(['bob']),
+    )
+    expect(summaryWithInactive).toEqual({
+      total: 1,
+      completed: 1,
+      pending: 0,
+      allCompleted: true,
+      label: 'All 1 confirmed',
+    })
+
+    // Confirmations disable @mention pill rendering
+    const plainHtml = renderCommentHtml('Hey @sarah please confirm', new Set(['sarah']), {
+      disableMentions: true,
+    })
+    expect(plainHtml).not.toContain('data-mention=')
+    expect(plainHtml).toContain('@sarah')
+
+    const confType = getCommentType('confirmation')
+    expect(confType).not.toBeNull()
+    expect(confType?.topLevelOnly).toBe(true)
+    expect(confType?.autoResolveOnComplete).toBe(true)
+    expect(confType?.allowMentions).toBe(false)
+    expect(confType?.allowReactions).toBe(false)
+    expect(confType?.publishedOnly).toBe(true)
+    expect(confType?.canUserRespond?.(parsed[0], 'bob')).toBe(true)
+    expect(confType?.canUserRespond?.(parsed[0], 'sarah')).toBe(false)
+    expect(confType?.canUserRespond?.(parsed[0], 'lee')).toBe(false)
   })
 })

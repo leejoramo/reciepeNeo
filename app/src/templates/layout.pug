@@ -33,6 +33,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
             if hasPermission && hasPermission('inventory:read')
               li
                 a(href=url('/inventory')) Inventory
+            if user && user.id > 0
+              li
+                a(href=url('/confirmations')) Confirmations
             li
               a(href=url('/stats')) Stats
             li
@@ -101,6 +104,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
           if hasPermission && hasPermission('inventory:read')
             li
               a(href=url('/inventory')) Inventory
+          if user && user.id > 0
+            li
+              a(href=url('/confirmations')) Confirmations
           li
             a(href=url('/stats')) Stats
           li

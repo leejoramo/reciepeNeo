@@ -1,0 +1,80 @@
+extends /templates/layout
+include /templates/components/emptyState
+
+block content
+  section.notifications-page.confirmations-page
+    header.notifications-header
+      div
+        h1 Confirmations
+        p Track required read-and-confirm sign-offs across recipes and documents.
+
+    nav.tab-list(aria-label="Confirmation views")
+      a(
+        href=url('/confirmations?tab=needs_me'),
+        aria-current=(tab === 'needs_me' ? 'page' : undefined),
+        class=(tab === 'needs_me' ? '' : 'outline')
+      )= `Needs My Confirmation (${counts ? counts.needsMe : 0})`
+      a(
+        href=url('/confirmations?tab=open'),
+        aria-current=(tab === 'open' ? 'page' : undefined),
+        class=(tab === 'open' ? '' : 'outline')
+      )= `Open (${counts ? counts.open : 0})`
+      a(
+        href=url('/confirmations?tab=resolved'),
+        aria-current=(tab === 'resolved' ? 'page' : undefined),
+        class=(tab === 'resolved' ? '' : 'outline')
+      )= `Resolved (${counts ? counts.resolved : 0})`
+
+    if !items || items.length === 0
+      if tab === 'needs_me'
+        +emptyState('You are all caught up! No pending confirmations require your sign-off.')
+      else if tab === 'open'
+        +emptyState('No open confirmations across the content you can view.')
+      else
+        +emptyState('No resolved confirmations yet.')
+    else
+      .notifications-list
+        each item in items
+          - const c = item.comment
+          article.notification-card.confirmation-overview-card(
+            class=(c.canRespond ? 'is-needs-ack' : (c.isResolved ? 'is-resolved' : ''))
+          )
+            header.notification-card-header
+              div
+                if c.canRespond
+                  span.chip.chip-accent Action Needed
+                else if c.isResolved
+                  span.chip ✓ Resolved
+                else
+                  span.chip Open
+                if c.responseSummary
+                  |
+                  span.comment-progress-badge(class=(c.responseSummary.allCompleted ? 'is-complete' : ''))= c.responseSummary.label
+                |
+                strong= ` ${c.authorDisplayName || `@${c.author}`}`
+                |  on
+                a(href=item.targetUrl)= ` ${item.parent.title}`
+              small(title=c.timestamp)= c.relativeTime || c.timestamp
+            .confirmation-overview-body!= c.bodyHtml
+            if Array.isArray(c.responses) && c.responses.length > 0
+              .comment-confirmation-pills
+                each r in c.responses
+                  - const isConfirmed = r.status === 'confirmed'
+                  - const isInactive = r.isActive === false
+                  - const pillTip = isConfirmed && r.timestamp ? `Confirmed ${r.timestamp}` : (isInactive ? 'Inactive user' : 'Pending confirmation')
+                  span.comment-confirm-pill(
+                    class=[isConfirmed ? 'is-confirmed' : 'is-pending', isInactive ? 'is-inactive' : ''].filter(Boolean).join(' '),
+                    title=pillTip
+                  )
+                    if r.avatarUrl
+                      img.comment-confirm-avatar-img(src=r.avatarUrl, alt="", width="22", height="22")
+                    else
+                      span.comment-confirm-avatar(aria-hidden="true")= r.initials
+                    span.comment-confirm-name= isInactive ? `${r.displayName} (inactive)` : r.displayName
+                    span.comment-confirm-status(aria-hidden="true")= isConfirmed ? '✓' : '○'
+                    span.sr-only= isConfirmed ? ' (confirmed)' : ' (pending)'
+            footer.notification-card-actions
+              if c.canRespond
+                a(href=item.targetUrl, role="button") Review & Confirm
+              else
+                a.outline(href=item.targetUrl, role="button") Open

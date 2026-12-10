@@ -83,6 +83,7 @@ block content
     +commentsSection({
       contentType: 'recipes',
       contentId: stored.id,
+      contentStatus: stored.recipe.status || 'Draft',
       totalCount: commentCount || 0,
       visibleThreads: visibleCommentThreads || [],
       olderResolvedThreads: olderResolvedCommentThreads || [],

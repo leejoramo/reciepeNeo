@@ -7,12 +7,13 @@ import { randomBytes } from 'node:crypto'
 import {
   ALLOWED_REACTION_EMOJIS,
   type CommentEntry,
+  type CommentResponseEntry,
   type CommentThread,
   type ReactionEmoji,
 } from './types'
 
 const COMMENT_HEADER_RE =
-  /^(#{2,3})\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+·\s+@([a-zA-Z0-9._-]+)\s+·\s+id:([a-zA-Z0-9_-]+)(?:\s+·\s+reply-to:([a-zA-Z0-9_-]+))?(?:\s+·\s+edited:(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/
+  /^(#{2,3})\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+·\s+@([a-zA-Z0-9._-]+)\s+·\s+id:([a-zA-Z0-9_-]+)(?:\s+·\s+reply-to:([a-zA-Z0-9_-]+))?(?:\s+·\s+type:([a-zA-Z0-9_-]+))?(?:\s+·\s+edited:(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/
 
 const DROP_WITH_CONTENT = new Set([
   'script',
@@ -127,6 +128,8 @@ export function stripBlockMarkdown(rawMarkdown: string): string {
 }
 
 const REACTIONS_LINE_RE = /^>\s*reactions:\s*(.*)$/i
+const RESPONSE_LINE_RE =
+  /^>\s*response:\s*@([a-zA-Z0-9._-]+)\s+·\s+([a-zA-Z0-9_-]+)(?:\s+·\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}))?\s*$/i
 const RESOLVED_LINE_RE =
   /^>\s*resolved:\s*@([a-zA-Z0-9._-]+)\s+·\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s*$/i
 
@@ -298,11 +301,13 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
   let current: {
     id: string
     parentId?: string
+    commentType?: string
     timestamp: string
     author: string
     editedAt?: string
     lines: string[]
     reactions: Record<string, string[]>
+    responses: Map<string, CommentResponseEntry>
     resolvedBy?: string
     resolvedAt?: string
   } | null = null
@@ -314,15 +319,22 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
     const bodyMarkdown = current.lines.join('\n').trim()
     const reactions = normalizeReactionsMap(current.reactions)
     const hasReactions = Object.keys(reactions).length > 0
+    const responses = !current.parentId ? Array.from(current.responses.values()) : []
+    const commentType =
+      !current.parentId && current.commentType && current.commentType !== 'comment'
+        ? current.commentType
+        : undefined
     entries.push({
       id: current.id,
       ...(current.parentId ? { parentId: current.parentId } : {}),
+      ...(commentType ? { commentType } : {}),
       timestamp: current.timestamp,
       author: current.author,
       ...(current.editedAt ? { editedAt: current.editedAt } : {}),
       bodyMarkdown,
       mentions: extractMentions(bodyMarkdown),
       ...(hasReactions ? { reactions } : {}),
+      ...(responses.length > 0 ? { responses } : {}),
       ...(!current.parentId && current.resolvedBy && current.resolvedAt
         ? { resolvedBy: current.resolvedBy, resolvedAt: current.resolvedAt }
         : {}),
@@ -339,9 +351,11 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
         author: match[3].toLowerCase(),
         id: match[4],
         parentId: match[5] || undefined,
-        editedAt: match[6] || undefined,
+        commentType: match[6]?.toLowerCase() || undefined,
+        editedAt: match[7] || undefined,
         lines: [],
         reactions: {},
+        responses: new Map(),
       }
       continue
     }
@@ -352,6 +366,18 @@ export function parseCommentsMarkdown(raw: string): CommentEntry[] {
         for (const [emoji, users] of Object.entries(parsed)) {
           current.reactions[emoji] = [...(current.reactions[emoji] ?? []), ...users]
         }
+        continue
+      }
+      const responseMatch = line.match(RESPONSE_LINE_RE)
+      if (responseMatch) {
+        const uname = responseMatch[1].toLowerCase()
+        const status = responseMatch[2].toLowerCase()
+        const ts = responseMatch[3] || undefined
+        current.responses.set(uname, {
+          username: uname,
+          status,
+          ...(ts ? { timestamp: ts } : {}),
+        })
         continue
       }
       const resolvedMatch = line.match(RESOLVED_LINE_RE)
@@ -399,8 +425,12 @@ export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
     const isReply = Boolean(c.parentId && parentIds.has(c.parentId))
     const hashes = isReply ? '###' : '##'
     const replyPart = isReply ? ` · reply-to:${c.parentId}` : ''
+    const typePart =
+      !isReply && c.commentType && c.commentType !== 'comment'
+        ? ` · type:${c.commentType.toLowerCase()}`
+        : ''
     const editedPart = c.editedAt ? ` · edited:${c.editedAt}` : ''
-    const header = `${hashes} ${c.timestamp} · @${c.author} · id:${c.id}${replyPart}${editedPart}`
+    const header = `${hashes} ${c.timestamp} · @${c.author} · id:${c.id}${replyPart}${typePart}${editedPart}`
     const body = c.bodyMarkdown.trim()
     const normalizedReactions = normalizeReactionsMap(c.reactions)
     const reactionSegments: string[] = []
@@ -411,6 +441,17 @@ export function serializeCommentsMarkdown(comments: CommentEntry[]): string {
       }
     }
     const footerLines: string[] = []
+    if (!isReply && Array.isArray(c.responses) && c.responses.length > 0) {
+      for (const r of c.responses) {
+        const uname = r.username.trim().toLowerCase()
+        const status = r.status.trim().toLowerCase()
+        if (!uname || !status) {
+          continue
+        }
+        const tsPart = r.timestamp ? ` · ${r.timestamp}` : ''
+        footerLines.push(`> response: @${uname} · ${status}${tsPart}`)
+      }
+    }
     if (reactionSegments.length > 0) {
       footerLines.push(`> reactions: ${reactionSegments.join(' | ')}`)
     }
@@ -465,11 +506,12 @@ function isSafeLinkHref(rawHref: string): boolean {
   return scheme === 'http' || scheme === 'https' || scheme === 'mailto'
 }
 
-/** Minimal user profile used to render inline `@mention` pills with avatars. */
+/** Minimal user profile used to render inline `@mention` pills and signer avatars. */
 export interface MentionUserProfile {
   displayName: string
   avatarUrl: string | null
   initials?: string
+  isActive?: boolean
 }
 
 function escapeHtmlAttr(input: string): string {
@@ -482,16 +524,18 @@ function escapeHtmlAttr(input: string): string {
 
 /**
  * Renders comment Markdown into strictly sanitized inline-only HTML using native
- * `Bun.markdown.html` + Bun's native `HTMLRewriter`, and replaces `@username` mentions
+ * `Bun.markdown.html` + Bun's native `HTMLRewriter`, and optionally replaces `@username` mentions
  * with inline `{avatar} username` pills.
  *
  * @param markdown - Comment Markdown text
  * @param mentionUsers - Optional map of lowercase username -> profile (or set of valid usernames)
+ * @param options - Optional rendering flags (`disableMentions: true` leaves `@text` literal)
  * @returns Sanitized inline HTML string
  */
 export function renderCommentHtml(
   markdown: string,
   mentionUsers?: ReadonlyMap<string, MentionUserProfile> | ReadonlySet<string>,
+  options?: { disableMentions?: boolean },
 ): string {
   const cleaned = stripBlockMarkdown(markdown)
   if (!cleaned) {
@@ -541,7 +585,10 @@ export function renderCommentHtml(
     })
     .transform(rawHtml)
 
-  // 2. Highlight @mentions in text outside HTML tags / <code> / <a>
+  // 2. Highlight @mentions in text outside HTML tags / <code> / <a> unless disabled (e.g. Confirmations)
+  if (options?.disableMentions) {
+    return sanitized
+  }
   return highlightMentionsInHtml(sanitized, mentionUsers)
 }
 

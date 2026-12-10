@@ -29,6 +29,7 @@ import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
 import { webInventoryRoutes } from '@/routes/web/inventory'
 import { webMainRoutes } from '@/routes/web/main'
+import { webConfirmationRoutes } from '@/routes/web/confirmations'
 import { webNotificationRoutes } from '@/routes/web/notifications'
 import { webProfileRoutes } from '@/routes/web/profile'
 import { webRecipeRoutes } from '@/routes/web/recipes'
@@ -89,6 +90,7 @@ export function createApp() {
     .use(apiDocsRoute)
     .use(webAuthRoutes)
     .use(webAdminRbacRoutes)
+    .use(webConfirmationRoutes)
     .use(webNotificationRoutes)
     .use(webProfileRoutes)
     .use(webMainRoutes)
