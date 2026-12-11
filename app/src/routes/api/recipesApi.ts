@@ -17,6 +17,7 @@ import {
 import { resolveGitAuthor } from '@/content/gitOperations'
 import { computeDocumentRevision } from '@/content/markdownStore'
 import { type AuthUser, requirePermission } from '@/guards/auth'
+import { syncRecipeIngredients } from '@/modules/inventory/inventoryService'
 import { computeCollectionStats } from '@/modules/recipes/analytics'
 import { parseRecipeMarkdown, validateRecipeMarkdown } from '@/modules/recipes/parser'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
@@ -187,6 +188,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
         isNew: true,
         ...resolveGitAuthor(user),
       })
+      syncRecipeIngredients(saved.id)
       ctx.set.status = 201
       return {
         id: saved.id,
@@ -323,6 +325,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
           isNew: false,
           ...resolveGitAuthor(user),
         })
+        syncRecipeIngredients(updated.id)
         return {
           id: updated.id,
           category: updated.category,
@@ -354,6 +357,7 @@ export const recipesApi = new Elysia({ prefix: '/api' })
           ctx.set.status = 404
           return { error: `Recipe "${recipeRef}" not found` }
         }
+        syncRecipeIngredients(parsedId.id)
         recordAuditEvent({
           actorUserId: user && user.id > 0 ? user.id : null,
           actorUsername: user?.username || 'system',

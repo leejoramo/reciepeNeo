@@ -19,6 +19,7 @@ import { applyImageGalleryFormUpdate, reconcileContentImages } from '@/content/i
 import { listContentImages } from '@/content/imageService'
 import { computeDocumentRevision } from '@/content/markdownStore'
 import { type AuthUser, requirePermission } from '@/guards/auth'
+import { syncRecipeIngredients } from '@/modules/inventory/inventoryService'
 import {
   deleteRecipe,
   getStoredRecipe,
@@ -289,6 +290,7 @@ export const webEditorRoutes = new Elysia()
           gitAuthor,
         )
       }
+      syncRecipeIngredients(saved.id)
 
       return redirectWithFlash(
         buildAppUrl(`/recipes/${saved.id}`),
@@ -495,6 +497,10 @@ export const webEditorRoutes = new Elysia()
             gitAuthor,
           )
         }
+        if (updated.id !== stored.id) {
+          syncRecipeIngredients(stored.id)
+        }
+        syncRecipeIngredients(updated.id)
         return redirectWithFlash(
           buildAppUrl(`/recipes/${updated.id}`),
           `Saved "${updated.recipe.title}" (${transition.nextState}).`,
@@ -530,6 +536,7 @@ export const webEditorRoutes = new Elysia()
         return 'Forbidden: missing content:delete permission for this recipe'
       }
       await deleteRecipe(`${category}/${slug}`, undefined, resolveGitAuthor(user))
+      syncRecipeIngredients(`${category}/${slug}`)
       recordAuditEvent({
         actorUserId: user && user.id > 0 ? user.id : null,
         actorUsername: user?.username || 'system',

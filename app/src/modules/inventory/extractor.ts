@@ -279,13 +279,20 @@ export function extractRecipeIngredientLines(
       continue
     }
 
-    // Standard sub-heading (e.g. `### Topping`) or non-bullet note (`> ...` / plain paragraph) -> Auto-Ignore
+    // Match bulleted lines (`- ...`, `* ...`, `+ ...`) OR non-bulleted lines that start
+    // with a valid emphasized amount (e.g. `*0.36 kg* water` from Tiptap hard breaks).
+    // Sub-headings (`### ...`), blockquotes (`> ...`), and plain prose notes are auto-ignored.
+    let rawLine: string
     const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/)
-    if (!bulletMatch) {
-      continue
+    if (bulletMatch) {
+      rawLine = bulletMatch[1].trim()
+    } else {
+      const amountLineMatch = trimmed.match(/^(?:\+\s*)?(?:\*\*|\*|__)([^*_]+)(?:\*\*|\*|__)\s+\S/)
+      if (!amountLineMatch || !parseAmount(amountLineMatch[1])) {
+        continue
+      }
+      rawLine = trimmed
     }
-
-    const rawLine = bulletMatch[1].trim()
     if (!rawLine) {
       continue
     }

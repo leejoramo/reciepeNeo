@@ -153,6 +153,28 @@ describe('Inventory 4-Bucket Ingredient Extractor', () => {
     ).toBe('blueberry')
   })
 
+  it('extracts non-bulleted lines starting with emphasized amounts while ignoring plain notes', () => {
+    const section = [
+      '*0.36 kg* water (warm, but not over 110F)  ',
+      '*0.7 kg* oat milk (room temperature)  ',
+      '*1.85 kg* flour  ',
+      '*1/4 teaspoons* cumin  ',
+      '(If you end up with 1/2 an avocado, wrap it)',
+      '_Serve warm with syrup_',
+      '> Kitchen note: do not overheat',
+      '### Glaze',
+    ].join('\n')
+
+    const parsed = extractRecipeIngredientLines(section)
+    expect(parsed.map((p) => p.normalizedName)).toEqual(['water', 'oat milk', 'flour', 'cumin'])
+    expect(parsed[0].amountFactor).toBe(0.36)
+    expect(parsed[0].amountUnit).toBe('kg')
+    expect(parsed[2].amountFactor).toBe(1.85)
+    expect(parsed[2].amountUnit).toBe('kg')
+    expect(parsed[3].amountFactor).toBe(0.25)
+    expect(parsed[3].amountUnit).toBe('teaspoons')
+  })
+
   it('classifies real recipe lines across all 4 heuristic buckets', () => {
     const sampleSection = [
       '- *350g* blueberrys',
