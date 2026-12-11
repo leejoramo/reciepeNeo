@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getConfig } from '@/config'
 import { gitCommitPaths, withRepoLock } from '@/content/gitOperations'
-import { getContentBundleDir } from '@/content/imageService'
+import { getSection } from '@/content/sectionRegistry'
 import { resolveSafeContentPath } from '@/utils/pathSafety'
 import { parseCommentsMarkdown, serializeCommentsMarkdown } from './parser'
 import type { CommentEntry, CommentMutationResult, CommentStoreAdapter } from './types'
@@ -18,30 +18,51 @@ const COMMENTS_FILENAME = 'comments.md'
 const HEADER_COUNT_RE = /^#{2,3}\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+·\s+@/gm
 
 /**
- * Resolves the root directory for a Markdown page-bundle content type.
+ * Resolves the root directory for a Markdown page-bundle content section.
+ * Supports `'recipes'` (honoring `config.recipesDir` overrides) and any discovered
+ * section under `config.contentDir` via `SectionRegistry`.
  *
- * @param contentType - Content type ID (e.g. `'recipes'`)
+ * @param contentType - Section ID (e.g. `'recipes'`, `'blog'`, `'policies'`)
  * @returns Absolute root directory path
  */
 export function resolveContentBaseDir(contentType: string): string {
+  const clean = contentType.trim().toLowerCase()
   const config = getConfig()
-  if (contentType === 'recipes') {
+  if (clean === 'recipes') {
     return config.recipesDir
+  }
+  const section = getSection(clean, config.contentDir)
+  if (section) {
+    return section.dirPath
   }
   throw new Error(`Unsupported Markdown comment content type: "${contentType}"`)
 }
 
 /**
- * Resolves the safe absolute path to `<baseDir>/<category>/<slug>/comments.md`.
+ * Resolves the safe absolute path to `<baseDir>/<...folderSegments>/<slug>/comments.md`.
+ * Supports both 2-segment `(category, slug)` and arbitrary-depth `(folderPath, slug)` paths.
  *
- * @param baseDir - Root content directory
- * @param category - Category slug
- * @param slug - Item slug
+ * @param baseDir - Root section directory
+ * @param folderOrCategory - Category slug or slash-separated folder path (may be empty `''`)
+ * @param slug - Item bundle slug
  * @returns Verified absolute path to `comments.md`
  */
-export function getCommentsFilePath(baseDir: string, category: string, slug: string): string {
-  const bundleDir = getContentBundleDir(baseDir, category, slug)
-  return resolveSafeContentPath(bundleDir, COMMENTS_FILENAME)
+export function getCommentsFilePath(
+  baseDir: string,
+  folderOrCategory: string,
+  slug: string,
+): string {
+  const folderSegs = folderOrCategory
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const cleanSlug = slug.trim()
+  if (!cleanSlug) {
+    throw new Error('Comment bundle slug cannot be empty.')
+  }
+  return resolveSafeContentPath(baseDir, ...folderSegs, cleanSlug, COMMENTS_FILENAME)
 }
 
 /**
@@ -66,12 +87,15 @@ export function countBundleComments(baseDir: string, category: string, slug: str
   }
 }
 
-function splitContentId(contentId: string): { category: string; slug: string } {
+function splitContentId(contentId: string): { folderPath: string; slug: string } {
   const parts = contentId.trim().replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
-  if (parts.length !== 2) {
-    throw new Error(`Invalid contentId (expected "<category>/<slug>"): "${contentId}"`)
+  if (parts.length === 0) {
+    throw new Error(`Invalid contentId (cannot be empty): "${contentId}"`)
   }
-  return { category: parts[0], slug: parts[1] }
+  return {
+    folderPath: parts.slice(0, -1).join('/'),
+    slug: parts[parts.length - 1],
+  }
 }
 
 function readCommentsFromFile(filePath: string): CommentEntry[] {
@@ -114,8 +138,8 @@ async function writeAndCommitComments(
 export const markdownCommentStore: CommentStoreAdapter = {
   list(contentType: string, contentId: string): CommentEntry[] {
     const baseDir = resolveContentBaseDir(contentType)
-    const { category, slug } = splitContentId(contentId)
-    return readCommentsFromFile(getCommentsFilePath(baseDir, category, slug))
+    const { folderPath, slug } = splitContentId(contentId)
+    return readCommentsFromFile(getCommentsFilePath(baseDir, folderPath, slug))
   },
 
   async saveAll(
@@ -126,10 +150,10 @@ export const markdownCommentStore: CommentStoreAdapter = {
     author?: { authorName?: string; authorEmail?: string },
   ): Promise<void> {
     const baseDir = resolveContentBaseDir(contentType)
-    const { category, slug } = splitContentId(contentId)
+    const { folderPath, slug } = splitContentId(contentId)
 
     await withRepoLock(baseDir, async () => {
-      const filePath = getCommentsFilePath(baseDir, category, slug)
+      const filePath = getCommentsFilePath(baseDir, folderPath, slug)
       await writeAndCommitComments(baseDir, filePath, comments, commitMessage, author)
     })
   },
@@ -141,10 +165,10 @@ export const markdownCommentStore: CommentStoreAdapter = {
     author?: { authorName?: string; authorEmail?: string },
   ): Promise<T> {
     const baseDir = resolveContentBaseDir(contentType)
-    const { category, slug } = splitContentId(contentId)
+    const { folderPath, slug } = splitContentId(contentId)
 
     return withRepoLock(baseDir, async () => {
-      const filePath = getCommentsFilePath(baseDir, category, slug)
+      const filePath = getCommentsFilePath(baseDir, folderPath, slug)
       const existing = readCommentsFromFile(filePath)
       const { comments, commitMessage, result } = mutator(existing)
       await writeAndCommitComments(baseDir, filePath, comments, commitMessage, author)

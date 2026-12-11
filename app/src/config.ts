@@ -15,6 +15,9 @@ export interface AppConfig {
   logLevel: string
   /** Normalized base path prefix (e.g. '' or '/recipeNeo', never trailing slash). */
   prefix: string
+  /** Root directory of the unified `/content` Git repository. */
+  contentDir: string
+  /** Directory containing recipe bundles (defaults to `<contentDir>/recipes`). */
   recipesDir: string
   sqliteDbPath: string
   authEnabled: boolean
@@ -44,6 +47,7 @@ const envSchema = z.object({
   APP_ENV: z.enum(['development', 'production', 'testing']).default('development'),
   LOG_LEVEL: z.string().default('INFO'),
   APP_PREFIX: z.string().default(''),
+  CONTENT_DIR: z.string().optional(),
   RECIPES_DIR: z.string().optional(),
   SQLITE_DB_PATH: z.string().optional(),
   AUTH_ENABLED: z.string().default('true'),
@@ -98,6 +102,7 @@ const CONFIG_ENV_KEYS = [
   'APP_ENV',
   'LOG_LEVEL',
   'APP_PREFIX',
+  'CONTENT_DIR',
   'RECIPES_DIR',
   'SQLITE_DB_PATH',
   'AUTH_ENABLED',
@@ -168,7 +173,11 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     throw new Error('AUTH_ENABLED must be true in production.')
   }
 
-  const defaultRecipesDir = path.resolve(APP_ROOT, '..', 'recipes')
+  const defaultContentDir = path.resolve(APP_ROOT, '..', 'content')
+  const contentDir = parsed.CONTENT_DIR
+    ? path.resolve(APP_ROOT, parsed.CONTENT_DIR)
+    : defaultContentDir
+  const defaultRecipesDir = path.join(contentDir, 'recipes')
   const defaultSqlitePath = path.resolve(APP_ROOT, 'data', 'recipeserver.sqlite')
 
   const oidcIssuerUrl = parsed.OIDC_ISSUER_URL.trim().replace(/\/+$/, '')
@@ -180,6 +189,7 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     appEnv,
     logLevel: parsed.LOG_LEVEL.toUpperCase(),
     prefix: normalizePrefix(parsed.APP_PREFIX),
+    contentDir,
     recipesDir: parsed.RECIPES_DIR ? path.resolve(APP_ROOT, parsed.RECIPES_DIR) : defaultRecipesDir,
     sqliteDbPath: parsed.SQLITE_DB_PATH
       ? parsed.SQLITE_DB_PATH === ':memory:'

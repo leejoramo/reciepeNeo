@@ -8,7 +8,9 @@ import { recordAuditEvent } from '@/auth/auditService'
 import { buildUserAvatarUrl } from '@/auth/avatarService'
 import { getUserGrants } from '@/auth/rbacService'
 import { buildAppUrl } from '@/config'
+import { getBundleItem, listSectionItems } from '@/content/bundleStorage'
 import { resolveGitAuthor } from '@/content/gitOperations'
+import { listSections } from '@/content/sectionRegistry'
 import { getDatabase } from '@/database/sqlite'
 import {
   type AuthUser,
@@ -376,18 +378,36 @@ function resolveMentionedUserIds(usernames: string[], db: Database = getDatabase
 }
 
 /**
- * Loads parent content metadata for a `(contentType, contentId)` pair via registered resolvers.
+ * Loads parent content metadata for a `(contentType, contentId)` pair via registered resolvers,
+ * falling back dynamically to any discovered section in `SectionRegistry` + `BundleStorage`.
  *
- * @param contentType - Module ID (e.g. `'recipes'`)
- * @param contentId - Item ID (`<category>/<slug>`)
+ * @param contentType - Section / module ID (e.g. `'recipes'`, `'blog'`, `'policies'`)
+ * @param contentId - Relative bundle path (arbitrary depth)
  * @returns ParentContentInfo or null if not found
  */
 export function resolveParentContent(
   contentType: string,
   contentId: string,
 ): ParentContentInfo | null {
-  const resolver = contentResolvers.get(contentType.trim().toLowerCase())
-  return resolver ? resolver(contentId) : null
+  const cleanType = contentType.trim().toLowerCase()
+  const resolver = contentResolvers.get(cleanType)
+  if (resolver) {
+    return resolver(contentId)
+  }
+  const item = getBundleItem(cleanType, contentId)
+  if (!item) {
+    return null
+  }
+  return {
+    contentType: item.sectionId,
+    contentId: item.contentId,
+    title: item.title,
+    scopePath: item.scopePath,
+    status: item.status,
+    author: item.author,
+    isArchived: item.status.trim().toLowerCase() === 'archived',
+    viewUrl: buildAppUrl(item.pathUrl),
+  }
 }
 
 function isModeratorOnScope(user: AuthUser | null | undefined, scopePath: string): boolean {
@@ -1290,8 +1310,34 @@ export function listAllConfirmationsForUser(
   const profileMap = loadUserProfileMap(db)
   const viewerUsername = user.username.trim().toLowerCase()
 
-  for (const lister of contentListers.values()) {
-    for (const parent of lister()) {
+  const visitedSections = new Set<string>()
+  const allParents: ParentContentInfo[] = []
+  for (const [sectionKey, lister] of contentListers.entries()) {
+    visitedSections.add(sectionKey)
+    allParents.push(...lister())
+  }
+  for (const section of listSections()) {
+    if (visitedSections.has(section.sectionId)) {
+      continue
+    }
+    for (const item of listSectionItems(section.sectionId)) {
+      if (item.commentCount <= 0) {
+        continue
+      }
+      allParents.push({
+        contentType: item.sectionId,
+        contentId: item.contentId,
+        title: item.title,
+        scopePath: item.scopePath,
+        status: item.status,
+        author: item.author,
+        isArchived: item.status.trim().toLowerCase() === 'archived',
+        viewUrl: buildAppUrl(item.pathUrl),
+      })
+    }
+  }
+
+  for (const parent of allParents) {
       if (!canReadContentItem(user, parent.scopePath, parent.status, parent.author)) {
         continue
       }
@@ -1328,7 +1374,6 @@ export function listAllConfirmationsForUser(
         }
       }
     }
-  }
 
   const byNewest = (a: ConfirmationOverviewItem, b: ConfirmationOverviewItem) =>
     b.comment.timestamp.localeCompare(a.comment.timestamp)

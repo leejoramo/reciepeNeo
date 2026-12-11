@@ -12,16 +12,39 @@ const log = createLogger(relativePath(import.meta.url))
 const repoLocks = new Map<string, Promise<unknown>>()
 
 /**
+ * Resolves the Git repository root for `startDir`.
+ * Returns `startDir` if it directly contains `.git`, or `config.contentDir` when `startDir`
+ * is a subdirectory of the unified `/content` repository (never walks up into the app repo).
+ *
+ * @param startDir - Candidate content or section directory
+ * @returns Absolute Git repository root path, or null if not inside a content Git repo
+ */
+export function findGitRepoRoot(startDir: string): string | null {
+  const resolved = path.resolve(startDir)
+  if (fs.existsSync(path.join(resolved, '.git'))) {
+    return resolved
+  }
+  const contentRoot = path.resolve(getConfig().contentDir)
+  if (
+    (resolved === contentRoot || resolved.startsWith(`${contentRoot}${path.sep}`)) &&
+    fs.existsSync(path.join(contentRoot, '.git'))
+  ) {
+    return contentRoot
+  }
+  return null
+}
+
+/**
  * Serializes asynchronous filesystem writes and Git commits for a given repository
  * using a per-repo in-process async mutex queue (prevents `.git/index.lock` races
  * and cross-request commit contamination).
  *
- * @param repoDir - Absolute or relative path to the content repository
+ * @param repoDir - Absolute or relative path to the content repository or section subdirectory
  * @param fn - Critical-section async callback
  * @returns Resolved value from `fn`
  */
 export async function withRepoLock<T>(repoDir: string, fn: () => Promise<T>): Promise<T> {
-  const key = path.resolve(repoDir)
+  const key = findGitRepoRoot(repoDir) ?? path.resolve(repoDir)
   const previous = repoLocks.get(key) ?? Promise.resolve()
   let release!: () => void
   const next = new Promise<void>((resolve) => {
@@ -92,15 +115,15 @@ export function isGitRepo(repoDir: string): boolean {
 /**
  * Removes stale `.git/index.lock` files on startup if no git process is active.
  *
- * @param repoDir - Optional repository path (defaults to `config.recipesDir`)
+ * @param repoDir - Optional repository path (defaults to `config.contentDir`)
  */
 export async function cleanupGitState(repoDir?: string): Promise<void> {
   const config = getConfig()
   if (!config.gitEnabled) {
     return
   }
-  const targetDir = repoDir ?? config.recipesDir
-  if (!isGitRepo(targetDir)) {
+  const targetDir = findGitRepoRoot(repoDir ?? config.contentDir)
+  if (!targetDir) {
     return
   }
 
@@ -159,26 +182,31 @@ export async function gitCommitPaths(
   if (!config.gitEnabled) {
     return true
   }
-  const repoDir = options.repoDir ?? config.recipesDir
-  if (!isGitRepo(repoDir)) {
+  const baseDir = path.resolve(options.repoDir ?? config.contentDir)
+  const gitRoot = findGitRepoRoot(baseDir)
+  if (!gitRoot) {
     return true
   }
 
-  const addRes = await runGit(repoDir, ['add', '-A', '--', ...relativePaths])
+  const repoRelativePaths = relativePaths.map((rel) =>
+    path.relative(gitRoot, path.resolve(baseDir, rel)),
+  )
+
+  const addRes = await runGit(gitRoot, ['add', '-A', '--', ...repoRelativePaths])
   if (!addRes.ok) {
     log.WARN(`git add failed: ${addRes.stderr}`)
     return false
   }
 
   // Check if there are staged changes before committing
-  const diffRes = await runGit(repoDir, ['diff', '--cached', '--quiet'])
+  const diffRes = await runGit(gitRoot, ['diff', '--cached', '--quiet'])
   if (diffRes.ok) {
     return true
   }
 
   const authorName = options.authorName || config.gitUserName
   const authorEmail = options.authorEmail || config.gitUserEmail
-  const commitRes = await runGit(repoDir, [
+  const commitRes = await runGit(gitRoot, [
     '-c',
     `user.name=${authorName}`,
     '-c',

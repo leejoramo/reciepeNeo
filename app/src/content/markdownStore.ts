@@ -170,12 +170,14 @@ export function writeMarkdownDocument(
     status?: string
     author?: string
     imagesMarkdown?: string
+    extraFrontmatter?: Record<string, unknown>
   } = {},
 ): string {
   const existing = options.originalRaw ? readMarkdownDocument(definition, options.originalRaw) : null
 
   const frontmatterData: Record<string, unknown> = {
     ...(existing?.extraFrontmatter || {}),
+    ...(options.extraFrontmatter || {}),
     status: (options.status || definition.metadata.defaultStatus || 'Draft').trim().toLowerCase(),
   }
   if (options.author && options.author.trim()) {

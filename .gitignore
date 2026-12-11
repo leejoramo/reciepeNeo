@@ -8,7 +8,8 @@ node_modules/
 .env.*.local
 app/.env
 
-# Separate nested Git repo for RecipeMD content
+# Separate nested Git repo for content (/content/recipes, /content/blog, etc.)
+/content/
 /recipes/
 
 # Compiled client bundles & caches
