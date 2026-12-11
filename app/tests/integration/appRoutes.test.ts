@@ -269,6 +269,35 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
       )
       expect(okAdmin.status).toBe(200)
       expect(await okAdmin.text()).toContain('Users, Groups, Scoped Roles & API Tokens')
+
+      // 5. Editor-only compliance warning banner on recipes with validation issues
+      const missingMetaDir = path.join(tmpDir, 'dessert', 'minimal-toast')
+      fs.mkdirSync(missingMetaDir, { recursive: true })
+      fs.writeFileSync(
+        path.join(missingMetaDir, 'minimal-toast.md'),
+        ['---', 'status: Published', '---', '', '# Minimal Toast', '', '## Ingredients', '', '- *1 slice* bread', '', '## Instructions', '', '1. Toast it.'].join('\n'),
+        'utf-8',
+      )
+
+      const editorView = await app.handle(
+        new Request('http://localhost/recipeNeo/recipes/dessert/minimal-toast?scale=1', {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
+        }),
+      )
+      expect(editorView.status).toBe(200)
+      const editorHtml = await editorView.text()
+      expect(editorHtml).toContain('compliance-banner')
+      expect(editorHtml).toContain('No tags defined in frontmatter')
+      expect(editorHtml).toContain('/recipeNeo/recipes/dessert/minimal-toast/edit')
+
+      const readerView = await app.handle(
+        new Request('http://localhost/recipeNeo/recipes/dessert/minimal-toast?scale=1', {
+          headers: { Cookie: `${SESSION_COOKIE_NAME}=${readerToken}` },
+        }),
+      )
+      expect(readerView.status).toBe(200)
+      const readerHtml = await readerView.text()
+      expect(readerHtml).not.toContain('compliance-banner')
     } finally {
       process.env.AUTH_ENABLED = 'false'
     }

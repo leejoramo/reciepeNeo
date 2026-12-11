@@ -5,8 +5,19 @@ block content
   section.notifications-page.confirmations-page
     header.notifications-header
       div
-        h1 Confirmations
-        p Track required read-and-confirm sign-offs across recipes and documents.
+        h1 Notifications
+        p Track team comments, direct @mentions, and required read-and-confirm sign-offs.
+
+    - const notifBadgeTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
+    nav.hub-primary-tabs(aria-label="Notification center sections")
+      a.hub-primary-tab(href=url('/notifications'))
+        span Notifications
+        if notifBadgeTotal > 0
+          span.hub-tab-badge= notifBadgeTotal
+      a.hub-primary-tab.is-active(href=url('/confirmations'), aria-current="page")
+        span Confirmations
+        if pendingConfirmationsCount > 0
+          span.hub-tab-badge.is-urgent= pendingConfirmationsCount
 
     nav.tab-list(aria-label="Confirmation views")
       a(

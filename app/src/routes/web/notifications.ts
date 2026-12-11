@@ -7,6 +7,7 @@ import { Elysia } from 'elysia'
 import { getUserGrants } from '@/auth/rbacService'
 import { buildAppUrl } from '@/config'
 import { type AuthUser, type Permission, requirePermission } from '@/guards/auth'
+import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
 import {
   acknowledgeNotification,
   getUnreadCounts,
@@ -40,6 +41,8 @@ export const webNotificationRoutes = new Elysia()
 
       const items = listUserNotifications(user, { tab, filterType, limit: 100 })
       const counts = getUnreadCounts(user)
+      const pendingConfirmationsCount =
+        user && user.id > 0 ? listAllConfirmationsForUser(user).needsMyConfirmation.length : 0
       const hasFeedToken = user && user.id > 0 ? hasUserFeedToken(user.id) : false
 
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
@@ -49,6 +52,7 @@ export const webNotificationRoutes = new Elysia()
         filterType,
         items,
         counts,
+        pendingConfirmationsCount,
         hasFeedToken,
       })
     },

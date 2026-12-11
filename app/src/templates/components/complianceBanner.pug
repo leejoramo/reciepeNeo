@@ -1,0 +1,41 @@
+//- Reusable Compliance Warning Banner (`+complianceBanner`) for editors.
+//- Designed to work across Recipes and future CMS content types (Policies, Procedures, Blog).
+//- Usage:
+//-   include /templates/components/complianceBanner
+//-   +complianceBanner({
+//-     errors: ['Missing instructions section'],
+//-     warnings: ['No tags defined in frontmatter'],
+//-     editHref: '/recipes/baking/smash/edit',
+//-     auditHref: '/validate-all',
+//-     contentLabel: 'recipe',
+//-   })
+
+mixin complianceBanner(opts)
+  - const o = opts || {}
+  - const errors = Array.isArray(o.errors) ? o.errors : []
+  - const warnings = Array.isArray(o.warnings) ? o.warnings : []
+  - const hasErrors = errors.length > 0
+  - const hasWarnings = warnings.length > 0
+  if hasErrors || hasWarnings
+    - const label = o.contentLabel || 'content'
+    aside.compliance-banner.no-print(
+      class=(hasErrors ? 'is-error' : 'is-warning'),
+      role=(hasErrors ? 'alert' : 'status'),
+      aria-label=`Compliance issues for this ${label}`
+    )
+      .compliance-banner-header
+        strong= hasErrors ? `Compliance issues found on this ${label}` : `Compliance warnings on this ${label}`
+        .compliance-banner-actions
+          if o.editHref
+            a.compliance-banner-link(href=url(o.editHref))= `Edit ${label}`
+          if o.auditHref
+            a.compliance-banner-link(href=url(o.auditHref)) View full audit
+      ul.compliance-banner-list
+        each err in errors
+          li.is-error
+            strong Error:
+            = ` ${err}`
+        each warn in warnings
+          li.is-warning
+            strong Warning:
+            = ` ${warn}`

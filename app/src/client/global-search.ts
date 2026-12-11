@@ -124,6 +124,13 @@ function initGlobalSearch(): void {
     }
   })
 
+  dialog.addEventListener('click', (event) => {
+    // Allow tapping/clicking the backdrop outside the modal article to close it
+    if (event.target === dialog) {
+      dialog.close()
+    }
+  })
+
   document.addEventListener('click', (event) => {
     const trigger = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-action]')
     if (!trigger) {

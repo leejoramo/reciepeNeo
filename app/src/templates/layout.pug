@@ -20,133 +20,209 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
   body
     a.skip-link(href="#main-content") Skip to main content
 
+    - const activePath = typeof currentPath === 'string' ? currentPath : '/'
+    - const sectionsList = Array.isArray(navSections) && navSections.length > 0 ? navSections : [{ id: 'recipes', title: 'Recipes', href: '/recipes' }]
+    - const primarySections = sectionsList.slice(0, 6)
+    - const overflowSections = sectionsList.slice(6)
+    - const notifTotal = user && user.id > 0 && notificationCounts ? notificationCounts.totalBadgeCount : 0
+    - const notifUrgent = user && user.id > 0 && notificationCounts ? notificationCounts.needsAckCount : 0
+
     header.site-header
-      .container
-        nav.site-nav(aria-label="Primary navigation")
+      .container.site-header-inner
+        .site-header-top
           a.brand-link(href=url('/')) recipeNeo
 
-          - const sectionsList = Array.isArray(navSections) && navSections.length > 0 ? navSections : [{ id: 'recipes', title: 'Recipes', href: '/recipes' }]
-          - const primarySections = sectionsList.slice(0, 4)
-          - const overflowSections = sectionsList.slice(4)
-          ul.nav-links-desktop
-            each sec in primarySections
-              li
-                a(href=url(sec.href))= sec.title
-            if overflowSections.length > 0
+          nav.site-nav-utility(aria-label="System navigation")
+            ul.nav-utility-links
+              if hasPermission && hasPermission('inventory:read')
+                - const isInvActive = activePath === '/inventory' || activePath.startsWith('/inventory/')
+                li
+                  a(
+                    href=url('/inventory'),
+                    class=(isInvActive ? 'is-active' : ''),
+                    aria-current=(isInvActive ? 'page' : undefined)
+                  ) Inventory
               li
                 details.nav-dropdown
-                  summary More
+                  summary Tools
+                  .nav-dropdown-menu(role="menu")
+                    a(href=url('/stats'), role="menuitem") Stats
+                    a(href=url('/validate-all'), role="menuitem") Audit
+                    a(href=url('/api/docs'), role="menuitem") API Docs
+                    if hasPermission && hasPermission('content:manage')
+                      a(href=url('/admin/sections'), role="menuitem") Sections
+                    if hasPermission && hasPermission('admin:users')
+                      a(href=url('/admin/users'), role="menuitem") Users
+              if user && user.id > 0
+                - const isNotifActive = activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations'
+                li
+                  a.notif-nav-link(
+                    href=url('/notifications'),
+                    class=(isNotifActive ? 'is-active' : ''),
+                    aria-current=(isNotifActive ? 'page' : undefined),
+                    aria-label=`Notifications (${notifTotal} unread, ${notifUrgent} mentions needing acknowledgment)`,
+                    title="Notifications & Confirmations",
+                    data-notif-link="true"
+                  )
+                    +icon('bell', 18)
+                    span.notif-badge(
+                      data-notif-badge="true",
+                      class=(notifUrgent > 0 ? 'is-urgent' : ''),
+                      hidden=(notifTotal === 0 ? true : undefined)
+                    )= notifTotal > 0 ? notifTotal : ''
+                li
+                  details.nav-dropdown.nav-profile-dropdown
+                    summary.nav-profile-trigger(
+                      aria-label=`Account menu (${user.displayName || user.username})`,
+                      title=`${user.displayName || user.username} (@${user.username})`
+                    )
+                      if user.avatarUrl
+                        img.nav-profile-avatar(src=user.avatarUrl, alt="", width="32", height="32")
+                      else
+                        span.nav-profile-avatar.nav-profile-avatar-fallback(aria-hidden="true") @
+                    .nav-dropdown-menu.nav-profile-menu(role="menu")
+                      .nav-profile-menu-header
+                        strong= user.displayName || user.username
+                        small= `@${user.username}`
+                      a(href=url('/profile'), role="menuitem") Profile
+                      button.nav-dropdown-action(
+                        type="button",
+                        role="menuitem",
+                        data-action="cycle-theme",
+                        title="Switch color theme (Neo / Neo Dark / Neo2 / Neo2 Dark / System / Light / Dark)",
+                        aria-label="Color theme: Neo"
+                      )
+                        | Theme: 
+                        span.theme-toggle-label Neo
+                      hr.nav-dropdown-sep
+                      form.inline-logout-form(action=url('/logout'), method="POST")
+                        button.nav-dropdown-action.is-danger(type="submit", role="menuitem") Logout
+              else
+                li
+                  button.outline.theme-toggle-btn(
+                    type="button",
+                    data-action="cycle-theme",
+                    title="Switch color theme (Neo / Neo Dark / Neo2 / Neo2 Dark / System / Light / Dark)",
+                    aria-label="Color theme: Neo"
+                  )
+                    span.theme-toggle-label Neo
+
+        nav.site-nav-sections(aria-label="Content sections")
+          ul.nav-section-tabs
+            each sec in primarySections
+              - const isSecActive = activePath === sec.href || activePath.startsWith(`${sec.href}/`)
+              li
+                a.nav-section-tab(
+                  href=url(sec.href),
+                  class=(isSecActive ? 'is-active' : ''),
+                  aria-current=(isSecActive ? 'page' : undefined)
+                )= sec.title
+            if overflowSections.length > 0
+              - const isOverflowActive = overflowSections.some((s) => activePath === s.href || activePath.startsWith(`${s.href}/`))
+              li
+                details.nav-dropdown
+                  summary(class=(isOverflowActive ? 'is-active' : '')) More
                   .nav-dropdown-menu(role="menu")
                     each sec in overflowSections
                       a(href=url(sec.href), role="menuitem")= sec.title
-            if hasPermission && hasPermission('inventory:read')
-              li
-                a(href=url('/inventory')) Inventory
-            if user && user.id > 0
-              li
-                a(href=url('/confirmations')) Confirmations
-            li
-              details.nav-dropdown
-                summary Tools
-                .nav-dropdown-menu(role="menu")
-                  a(href=url('/stats'), role="menuitem") Stats
-                  a(href=url('/validate-all'), role="menuitem") Audit
-                  a(href=url('/api/docs'), role="menuitem") API Docs
-                  if hasPermission && hasPermission('content:manage')
-                    a(href=url('/admin/sections'), role="menuitem") Sections
-                  if hasPermission && hasPermission('admin:users')
-                    a(href=url('/admin/users'), role="menuitem") Users
-            li
-              button.outline.theme-toggle-btn(
-                type="button",
-                data-action="cycle-theme",
-                title="Switch color theme (Neo / Neo Dark / Neo2 / Neo2 Dark / System / Light / Dark)",
-                aria-label="Color theme: Neo"
-              )
-                span.theme-toggle-label Neo
-            li
-              button.outline(type="button", data-action="open-search", title="Open command search (Ctrl+K)")
-                | Search
-                kbd(aria-hidden="true") Ctrl+K
-            if user && user.id > 0
-              - const notifTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
-              - const notifUrgent = notificationCounts ? notificationCounts.needsAckCount : 0
-              li
-                a.notif-nav-link(
-                  href=url('/notifications'),
-                  aria-label=`Notifications (${notifTotal} unread, ${notifUrgent} mentions needing acknowledgment)`,
-                  title="Notifications",
-                  data-notif-link="true"
-                )
-                  +icon('bell', 18)
-                  span.notif-badge(
-                    data-notif-badge="true",
-                    class=(notifUrgent > 0 ? 'is-urgent' : ''),
-                    hidden=(notifTotal === 0 ? true : undefined)
-                  )= notifTotal > 0 ? notifTotal : ''
-              li
-                a(href=url('/profile'), title="My Profile") Profile
-              li
-                form.inline-logout-form(action=url('/logout'), method="POST")
-                  button.outline(type="submit")= `Sign Out (${user.username})`
 
-          button.mobile-menu-btn.outline(
+          button.nav-search-trigger(
             type="button",
-            data-action="open-mobile-nav",
-            aria-label="Open navigation menu",
-            aria-controls="mobile-nav-dialog"
-          ) Menu
+            data-action="open-search",
+            title="Search recipes, content, tags, and inventory (Ctrl+K)",
+            aria-label="Search (Ctrl+K)"
+          )
+            +icon('search', 16)
+            span.nav-search-placeholder Search...
+            kbd.nav-search-kbd(aria-hidden="true") Ctrl+K
+
+    nav.mobile-bottom-bar.no-print(aria-label="Mobile quick navigation")
+      button.mobile-bottom-btn(
+        type="button",
+        data-action="open-mobile-nav",
+        aria-label="Open navigation menu",
+        aria-controls="mobile-nav-dialog"
+      )
+        +icon('menu', 18)
+        span Menu
+        if user && user.id > 0
+          span.mobile-bottom-badge(
+            data-notif-badge="true",
+            class=(notifUrgent > 0 ? 'is-urgent' : ''),
+            hidden=(notifTotal === 0 ? true : undefined)
+          )= notifTotal > 0 ? notifTotal : ''
+      button.mobile-bottom-btn(
+        type="button",
+        data-action="open-search",
+        aria-label="Open search"
+      )
+        +icon('search', 18)
+        span Search
 
     +modalDialog({
       id: 'mobile-nav-dialog',
+      className: 'mobile-nav-sheet',
       ariaLabel: 'Mobile navigation',
-      title: 'Navigation',
+      title: 'Menu',
       closeAction: 'close-mobile-nav',
       closeLabel: 'Close menu',
     })
-      nav
-        ul
-          li
-            a(href=url('/')) Home
-          each sec in sectionsList
+      .mobile-nav-columns
+        .mobile-nav-col
+          h3.mobile-nav-heading System
+          ul.mobile-nav-list
+            if hasPermission && hasPermission('inventory:read')
+              li
+                a(
+                  href=url('/inventory'),
+                  class=(activePath === '/inventory' || activePath.startsWith('/inventory/') ? 'is-active' : '')
+                ) Inventory
+            if user && user.id > 0
+              li
+                a(
+                  href=url('/notifications'),
+                  class=(activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations' ? 'is-active' : '')
+                )= notifTotal > 0 ? `Notifications (${notifTotal})` : 'Notifications'
             li
-              a(href=url(sec.href))= sec.title
-          if hasPermission && hasPermission('inventory:read')
+              a(href=url('/stats'), class=(activePath === '/stats' ? 'is-active' : '')) Stats
             li
-              a(href=url('/inventory')) Inventory
-          if user && user.id > 0
+              a(href=url('/validate-all'), class=(activePath === '/validate-all' ? 'is-active' : '')) Audit
             li
-              a(href=url('/confirmations')) Confirmations
-          li
-            a(href=url('/stats')) Stats
-          li
-            a(href=url('/validate-all')) Audit
-          li
-            a(href=url('/api/docs')) API Docs
-          if hasPermission && hasPermission('content:manage')
+              a(href=url('/api/docs'), class=(activePath === '/api/docs' ? 'is-active' : '')) API Docs
+            if hasPermission && hasPermission('content:manage')
+              li
+                a(href=url('/admin/sections'), class=(activePath === '/admin/sections' ? 'is-active' : '')) Sections
+            if hasPermission && hasPermission('admin:users')
+              li
+                a(href=url('/admin/users'), class=(activePath === '/admin/users' || activePath.startsWith('/admin/users/') ? 'is-active' : '')) Users
+
+        .mobile-nav-col
+          h3.mobile-nav-heading Content
+          ul.mobile-nav-list
             li
-              a(href=url('/admin/sections')) Sections
-          if hasPermission && hasPermission('admin:users')
-            li
-              a(href=url('/admin/users')) Users
-          li
-            button.outline.theme-toggle-btn(
-              type="button",
-              data-action="cycle-theme",
-              aria-label="Color theme: Neo"
-            )
-              span.theme-toggle-label Neo
-          li
-            button.outline(type="button", data-action="open-search") Search (Ctrl+K)
-          if user && user.id > 0
-            - const mNotifTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
-            li
-              a(href=url('/notifications'))= mNotifTotal > 0 ? `Notifications (${mNotifTotal})` : 'Notifications'
-            li
-              a(href=url('/profile')) My Profile
-            li
-              form(action=url('/logout'), method="POST")
-                button.outline(type="submit")= `Sign Out (${user.username})`
+              a(href=url('/'), class=(activePath === '/' ? 'is-active' : '')) Home
+            each sec in sectionsList
+              - const isMobSecActive = activePath === sec.href || activePath.startsWith(`${sec.href}/`)
+              li
+                a(
+                  href=url(sec.href),
+                  class=(isMobSecActive ? 'is-active' : ''),
+                  aria-current=(isMobSecActive ? 'page' : undefined)
+                )= sec.title
+
+      .mobile-nav-account-footer
+        if user && user.id > 0
+          a.mobile-account-item(href=url('/profile')) Profile
+        button.mobile-account-item(
+          type="button",
+          data-action="cycle-theme",
+          aria-label="Color theme: Neo"
+        )
+          | Theme: 
+          span.theme-toggle-label Neo
+        if user && user.id > 0
+          form.inline-logout-form(action=url('/logout'), method="POST")
+            button.mobile-account-item.is-danger(type="submit") Logout
 
     +modalDialog({
       id: 'global-search-dialog',

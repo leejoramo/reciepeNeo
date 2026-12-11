@@ -32,9 +32,10 @@ export const webConfirmationRoutes = new Elysia().get(
 
     ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
     return renderPug('confirmations.pug', {
-      title: 'Confirmations',
+      title: 'Confirmations · Notifications',
       tab,
       items,
+      pendingConfirmationsCount: needsMyConfirmation.length,
       counts: {
         needsMe: needsMyConfirmation.length,
         open: open.length,

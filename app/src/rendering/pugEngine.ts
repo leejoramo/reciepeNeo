@@ -99,10 +99,24 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
     return {
       nonce,
       renderPug: (view: string, data: Record<string, unknown> = {}) => {
+        const reqObj = (ctx as { request?: Request }).request
         const flash = consumeFlash(
-          (ctx as { request?: Request }).request,
+          reqObj,
           (ctx as { cookie?: Record<string, unknown> }).cookie || {},
         )
+        const config = getConfig()
+        let currentPath = '/'
+        if (reqObj?.url) {
+          try {
+            let pathname = new URL(reqObj.url).pathname || '/'
+            if (config.prefix && pathname.startsWith(config.prefix)) {
+              pathname = pathname.slice(config.prefix.length) || '/'
+            }
+            currentPath = pathname.startsWith('/') ? pathname : `/${pathname}`
+          } catch {
+            currentPath = '/'
+          }
+        }
         const notificationCounts =
           user && user.id > 0
             ? getUnreadCounts(user)
@@ -125,6 +139,7 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
           user,
           hasPermission,
           flash,
+          currentPath,
           notificationCounts,
           navSections,
           ...data,

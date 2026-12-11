@@ -1503,8 +1503,19 @@ button.comment-picker-user-pill.is-locked {
   color: var(--rs-header-link-hover, var(--pico-primary-hover));
 }
 
+.nav-dropdown[open] > summary {
+  margin-bottom: 0;
+}
+
 .nav-dropdown > summary::after {
   content: ' ▾';
+  display: inline;
+  float: none;
+  width: auto;
+  height: auto;
+  margin-inline-start: 0.2rem;
+  background-image: none;
+  transform: none;
   font-size: 0.78em;
 }
 
@@ -1528,16 +1539,229 @@ button.comment-picker-user-pill.is-locked {
   box-shadow: 0 8px 20px rgb(0 0 0 / 16%);
 }
 
+.site-header details.nav-dropdown .nav-dropdown-menu a,
 .nav-dropdown-menu a {
   padding: 0.4rem 0.65rem;
   border-radius: 0.3rem;
   text-decoration: none;
   white-space: nowrap;
+  color: inherit;
+}
+
+.site-header details.nav-dropdown .nav-dropdown-menu a:hover,
+.nav-dropdown-menu a:hover {
+  background: var(--rs-surface-muted);
+  color: inherit;
+}
+
+/* Profile avatar trigger & dropdown items */
+.site-header details.nav-profile-dropdown > summary.nav-profile-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--rs-header-fg) 28%, transparent);
+  overflow: hidden;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.site-header details.nav-profile-dropdown > summary.nav-profile-trigger::after {
+  content: none;
+  display: none;
+  background-image: none;
+}
+
+.site-header details.nav-profile-dropdown > summary.nav-profile-trigger:hover,
+.site-header details.nav-profile-dropdown[open] > summary.nav-profile-trigger {
+  border-color: var(--rs-header-link-hover, var(--pico-primary));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rs-header-link-hover, var(--pico-primary)) 25%, transparent);
+}
+
+.nav-profile-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.nav-profile-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--rs-header-fg) 14%, transparent);
+  color: var(--rs-header-link-fg);
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.nav-profile-menu {
+  min-width: 12.5rem;
+}
+
+.nav-profile-menu-header {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0.65rem 0.5rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--rs-border);
+  line-height: 1.25;
+}
+
+.nav-profile-menu-header strong {
+  font-size: 0.9rem;
+}
+
+.nav-profile-menu-header small {
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.site-header details.nav-dropdown .nav-dropdown-action,
+.nav-dropdown-action {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.3rem;
+  color: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.site-header details.nav-dropdown .nav-dropdown-action:hover,
+.nav-dropdown-action:hover {
+  background: var(--rs-surface-muted);
+  color: inherit;
+}
+
+.nav-dropdown-action:focus-visible {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: -2px;
+}
+
+.site-header details.nav-dropdown .nav-dropdown-action.is-danger,
+.nav-dropdown-action.is-danger {
+  color: var(--rs-danger-fg);
+}
+
+.site-header details.nav-dropdown .nav-dropdown-action.is-danger:hover,
+.nav-dropdown-action.is-danger:hover {
+  background: color-mix(in srgb, var(--rs-danger-fg) 12%, transparent);
+  color: var(--rs-danger-fg);
+}
+
+.nav-dropdown-sep {
+  margin: 0.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--rs-border);
+}
+
+/* Unified Notifications & Confirmations primary tabs */
+.hub-primary-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-bottom: 2px solid var(--rs-border);
+  margin: 0 0 1rem;
+}
+
+.hub-primary-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.95rem;
+  margin-bottom: -2px;
+  border-bottom: 2.5px solid transparent;
+  text-decoration: none;
+  font-weight: 600;
+  color: var(--pico-muted-color);
+}
+
+.hub-primary-tab:hover {
   color: var(--pico-color);
 }
 
-.nav-dropdown-menu a:hover {
-  background: var(--rs-surface-muted);
+.hub-primary-tab.is-active {
+  color: var(--pico-primary);
+  border-bottom-color: var(--pico-primary);
+}
+
+.hub-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--rs-chip-bg);
+  color: var(--rs-chip-fg);
+}
+
+.hub-tab-badge.is-urgent {
+  background: var(--rs-danger-fg);
+  color: #fff;
+}
+
+/* Editor-only Compliance Warning Banner (`+complianceBanner`) */
+.compliance-banner {
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--rs-status-draft-border);
+  border-left: 4px solid var(--rs-status-draft-border);
+  background: var(--rs-status-draft-bg);
+  color: var(--pico-color);
+  font-size: 0.9rem;
+}
+
+.compliance-banner.is-error {
+  border-color: var(--rs-danger-border);
+  border-left-color: var(--rs-danger-fg);
+  background: color-mix(in srgb, var(--rs-danger-fg) 10%, transparent);
+}
+
+.compliance-banner-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.compliance-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+}
+
+.compliance-banner-link {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.compliance-banner-list {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.compliance-banner-list li {
+  margin: 0.15rem 0;
+}
+
+.compliance-banner-list li.is-error strong {
+  color: var(--rs-danger-fg);
 }
 
 .cms-breadcrumbs {
@@ -1706,9 +1930,19 @@ button.comment-picker-user-pill.is-locked {
   cursor: pointer;
 }
 
+.cms-ed-dropdown[open] > summary.cms-ed-trigger {
+  margin-bottom: 0;
+}
+
 .cms-ed-trigger::after {
   content: ' ▾';
-  margin-left: 0.25rem;
+  display: inline;
+  float: none;
+  width: auto;
+  height: auto;
+  margin-inline-start: 0.25rem;
+  background-image: none;
+  transform: none;
   font-size: 0.78em;
 }
 
@@ -1745,7 +1979,7 @@ button.comment-picker-user-pill.is-locked {
   font-size: 0.84rem;
   cursor: pointer;
   text-decoration: none;
-  color: var(--pico-color);
+  color: inherit;
 }
 
 .cms-ed-menu-item:hover {

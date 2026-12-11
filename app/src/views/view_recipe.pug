@@ -1,5 +1,6 @@
 extends /templates/layout
 include /templates/components/contentHeader
+include /templates/components/complianceBanner
 include /templates/components/imageGallery
 include /templates/components/scalingControl
 include /templates/components/commentsSection
@@ -32,6 +33,9 @@ block content
         tags: recipe.tags.map((t) => ({ label: `#${t}`, href: url(`/recipes/tag/${encodeURIComponent(t)}`) })),
         status: recipe.status,
       })
+
+      if complianceIssues
+        +complianceBanner(complianceIssues)
 
       +scalingControl({
         baseUrl: url(`/recipes/${stored.id}`),

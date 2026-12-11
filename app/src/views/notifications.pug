@@ -8,10 +8,20 @@ block content
     header.notifications-header
       div
         h1 Notifications
-        p Track team comments, direct @mentions requiring acknowledgment, and future workspace alerts.
+        p Track team comments, direct @mentions, and required read-and-confirm sign-offs.
       if counts && counts.unreadCount > 0
         form(action=url('/notifications/mark-read'), method="POST")
           button.outline(type="submit") Mark All Comments Read
+
+    nav.hub-primary-tabs(aria-label="Notification center sections")
+      a.hub-primary-tab.is-active(href=url('/notifications'), aria-current="page")
+        span Notifications
+        if counts && counts.totalBadgeCount > 0
+          span.hub-tab-badge= counts.totalBadgeCount
+      a.hub-primary-tab(href=url('/confirmations'))
+        span Confirmations
+        if pendingConfirmationsCount > 0
+          span.hub-tab-badge.is-urgent= pendingConfirmationsCount
 
     nav.tab-list(aria-label="Notification views")
       a(

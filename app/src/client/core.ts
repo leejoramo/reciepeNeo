@@ -212,19 +212,20 @@ export function applyTheme(theme: ThemePreference): void {
  */
 export function updateNotificationBadge(counts: { totalBadgeCount: number; needsAckCount: number }): void {
   const link = document.querySelector<HTMLAnchorElement>('[data-notif-link="true"]')
-  const badge = document.querySelector<HTMLElement>('[data-notif-badge="true"]')
-  if (!link || !badge) {
-    return
-  }
+  const badges = document.querySelectorAll<HTMLElement>('[data-notif-badge="true"]')
   const total = Math.max(0, Number(counts.totalBadgeCount || 0))
   const urgent = Math.max(0, Number(counts.needsAckCount || 0))
-  link.setAttribute(
-    'aria-label',
-    `Notifications (${total} unread, ${urgent} mentions needing acknowledgment)`,
-  )
-  badge.textContent = total > 0 ? String(total) : ''
-  badge.classList.toggle('is-urgent', urgent > 0)
-  badge.hidden = total === 0
+  if (link) {
+    link.setAttribute(
+      'aria-label',
+      `Notifications (${total} unread, ${urgent} mentions needing acknowledgment)`,
+    )
+  }
+  for (const badge of badges) {
+    badge.textContent = total > 0 ? String(total) : ''
+    badge.classList.toggle('is-urgent', urgent > 0)
+    badge.hidden = total === 0
+  }
 }
 
 /**
@@ -302,8 +303,24 @@ function initCore(): void {
   observer.observe(document.body, { childList: true, subtree: true })
 
   const mobileDialog = document.getElementById('mobile-nav-dialog') as HTMLDialogElement | null
+  mobileDialog?.addEventListener('click', (event) => {
+    // Allow tapping the dark backdrop outside the bottom-sheet article to close it
+    if (event.target === mobileDialog) {
+      mobileDialog.close()
+    }
+  })
+
   document.addEventListener('click', (event) => {
-    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-action]')
+    const clickedEl = event.target as HTMLElement | null
+    // Close any open header dropdowns when clicking outside them
+    const openDropdowns = document.querySelectorAll<HTMLDetailsElement>('details.nav-dropdown[open]')
+    for (const dd of openDropdowns) {
+      if (!clickedEl || !dd.contains(clickedEl)) {
+        dd.removeAttribute('open')
+      }
+    }
+
+    const target = clickedEl?.closest<HTMLElement>('[data-action]')
     if (!target) {
       return
     }
@@ -316,6 +333,15 @@ function initCore(): void {
       const current = getSavedTheme()
       const next = THEME_CYCLE[(THEME_CYCLE.indexOf(current) + 1) % THEME_CYCLE.length]
       applyTheme(next)
+    }
+  })
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      const openDropdowns = document.querySelectorAll<HTMLDetailsElement>('details.nav-dropdown[open]')
+      for (const dd of openDropdowns) {
+        dd.removeAttribute('open')
+      }
     }
   })
 }

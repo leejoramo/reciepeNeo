@@ -13,7 +13,7 @@ import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parse
 import { decorateIngredientsHtml } from '@/modules/inventory/highlight'
 import { getRecipeHighlights } from '@/modules/inventory/inventoryService'
 import { isTargetMuted } from '@/modules/notifications/notificationService'
-import { formatPrepTimeClock } from '@/modules/recipes/parser'
+import { formatPrepTimeClock, validateRecipeMarkdown } from '@/modules/recipes/parser'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
 import {
   getCategoryMetadata,
@@ -233,6 +233,28 @@ export const webRecipeRoutes = new Elysia()
       const viewerInitials = getAuthorInitials(user?.displayName || '', user?.username || 'Me')
       const isArchivedRecipe = stored.recipe.status.trim().toLowerCase() === 'archived'
       const isThreadMuted = user && user.id > 0 ? isTargetMuted(user.id, 'recipes', stored.id) : false
+      const itemScope = scopeFor('recipes', stored.category, stored.slug)
+      const canEditRecipe =
+        !isArchivedRecipe && userHasPermissionForScope(user, 'content:edit', itemScope)
+      let complianceIssues: {
+        errors: string[]
+        warnings: string[]
+        editHref: string
+        auditHref?: string
+        contentLabel: string
+      } | null = null
+      if (canEditRecipe) {
+        const validation = validateRecipeMarkdown(stored.rawContent)
+        if (validation.errors.length > 0 || validation.warnings.length > 0) {
+          complianceIssues = {
+            errors: validation.errors,
+            warnings: validation.warnings,
+            editHref: `/recipes/${stored.id}/edit`,
+            auditHref: userHasPermission(user, 'admin:validate') ? '/validate-all' : undefined,
+            contentLabel: 'recipe',
+          }
+        }
+      }
 
       const rawIngredientsHtml = renderScaledMarkdown(stored.recipe.rawIngredientsMarkdown, scale)
       const inventoryHighlights = userHasPermission(user, 'inventory:read')
@@ -260,6 +282,7 @@ export const webRecipeRoutes = new Elysia()
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
         hasInventoryHighlights: inventoryHighlights.length > 0,
         canWriteInventory,
+        complianceIssues,
         images,
         comments,
         commentCount: comments.length,
