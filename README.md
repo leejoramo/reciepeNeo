@@ -11,11 +11,11 @@ podman build -f Containerfile.dev -t recipeneo:dev .
 # 2. (Optional) Configure local environment (e.g. APP_PREFIX=/recipeNeo)
 cp app/.env.example app/.env
 
-# 3. Start the container (exposes port 5003)
-./start-dev.fish
+# 3. Start the container (exposes port 5003; auto-detects macOS vs. Linux)
+./start-dev.sh   # or ./start-dev.fish
 ```
 
-## Quickstart (Direct Bun CLI)
+## Quickstart (Direct Bun CLI — Recommended on macOS Apple Silicon)
 
 ```bash
 cd app
@@ -40,6 +40,7 @@ bun run dev
 ## Documentation
 
 - [Project Overview & Developer Onboarding](docs/project_overview.md) — Start here: architecture, directory map, core subsystems, engineering guardrails, and future roadmap.
+- [Cross-Platform Development Setup (macOS & Linux)](docs/development_setup.md) — Native Bun (Apple Silicon M1+) and Podman setup (`./start-dev.sh`), transferring local data, and verification commands.
 - [Components, Schema Widgets & Styles Guide](docs/components_and_schemas.md) — Reference for Pug components (`+stockAdjuster`, `+commentsSection`, `+userAvatar`, etc.), `useScript()`, schema widgets, and `src/styles/`.
 - [Permissions & Authorization Architecture](docs/permissions_architecture.md) — Plone-Lite scoped RBAC (`content:*`, `inventory:*`, `admin:*`, dynamic `Owner`).
 - [Inventory System Framework](docs/inventory_system_framework.md) — Unified SQLite inventory model, Phase 1 (Ingredients) architecture, and Phases 2–4 roadmap.
