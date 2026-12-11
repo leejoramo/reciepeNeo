@@ -1,10 +1,16 @@
 extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
 include /templates/components/filterBar
 include /templates/components/emptyState
 include /templates/components/pagination
 include /views/partials/recipe_card
 
 block content
+  if breadcrumbs
+    +breadcrumbs(breadcrumbs)
+  if editorial
+    +editorialBar(editorial)
   section
     h1= title
     if categoryMeta && categoryMeta.description

@@ -6,11 +6,25 @@ import {
 } from '@/modules/recipes/scalingRenderer'
 
 describe('Recipe Scaling Renderer', () => {
-  it('formats scaled numbers into kitchen-friendly fractions', () => {
+  it('formats scaled numbers into kitchen-friendly fractions or preserves decimals', () => {
     expect(formatScaledNumber(0.5)).toBe('1/2')
     expect(formatScaledNumber(1.25)).toBe('1 1/4')
     expect(formatScaledNumber(2.0)).toBe('2')
     expect(formatScaledNumber(0.333)).toBe('1/3')
+    expect(formatScaledNumber(0.5, 'decimal')).toBe('0.5')
+    expect(formatScaledNumber(1.25, 'decimal')).toBe('1.25')
+    expect(formatScaledNumber(2.0, 'decimal')).toBe('2')
+  })
+
+  it('keeps decimals as decimals and fractions as fractions when scaling', () => {
+    expect(scaleMeasurementText('0.5 cup', 1)).toBe('0.5 cup')
+    expect(scaleMeasurementText('1.25 kg', 2)).toBe('2.5 kg')
+    expect(scaleMeasurementText('0.25 tsp', 3)).toBe('0.75 tsp')
+    expect(scaleMeasurementText('1 kg', 0.5)).toBe('0.5 kg')
+    expect(scaleMeasurementText('1/2 cup', 1.5)).toBe('3/4 cup')
+    expect(scaleMeasurementText('1 1/4 cups', 2)).toBe('2 1/2 cups')
+    expect(scaleMeasurementText('1 cup', 0.5)).toBe('1/2 cup')
+    expect(scaleMeasurementText('0.5-1.5 l', 1)).toBe('0.5-1.5 l')
   })
 
   it('scales single amounts and ranges while leaving non-scalable units untouched', () => {

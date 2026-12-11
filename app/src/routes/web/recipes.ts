@@ -4,7 +4,7 @@
 
 import { Elysia, redirect } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
-import { canReadContentItem, scopeFor } from '@/content/contentService'
+import { canReadContentItem, scopeFor, userHasPermissionForScope } from '@/content/contentService'
 import { reconcileContentImages } from '@/content/imageGallery'
 import { listContentImages } from '@/content/imageService'
 import { type AuthUser, requirePermission, userHasPermission } from '@/guards/auth'
@@ -74,10 +74,35 @@ export const webRecipeRoutes = new Elysia()
       const start = (page - 1) * config.recipesPerPage
       const paged = filtered.slice(start, start + config.recipesPerPage)
 
+      const recipesScope = activeCategory ? scopeFor('recipes', activeCategory) : scopeFor('recipes')
+      const canCreate = userHasPermissionForScope(user, 'content:create', recipesScope)
+      const isAdminUsers = userHasPermissionForScope(user, 'admin:users', '/')
+      const newRecipeHref = activeCategory
+        ? `/recipes/new?category=${encodeURIComponent(activeCategory)}`
+        : '/recipes/new'
+      const breadcrumbs = activeCategory
+        ? [
+            { label: 'Home', href: '/' },
+            { label: 'Recipes', href: '/recipes' },
+            { label: categoryMeta ? categoryMeta.title : activeCategory },
+          ]
+        : [{ label: 'Home', href: '/' }, { label: 'Recipes' }]
+      const editorial = {
+        activeTab: 'view',
+        viewHref: activeCategory ? `/recipes?category=${encodeURIComponent(activeCategory)}` : '/recipes',
+        canCreate,
+        addTypes: [{ id: 'recipe', label: 'Recipe', href: newRecipeHref }],
+        permissionsHref: isAdminUsers
+          ? `/admin/users?scope=${encodeURIComponent(recipesScope)}`
+          : undefined,
+      }
+
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('recipes.pug', {
         title: categoryMeta ? categoryMeta.title : 'All Recipes',
+        breadcrumbs,
+        editorial,
         categoryMeta,
         recipes: paged,
         categories,

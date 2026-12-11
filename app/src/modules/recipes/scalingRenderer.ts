@@ -46,15 +46,61 @@ const NON_SCALABLE_UNITS = new Set([
   'in',
 ])
 
+const METRIC_DECIMAL_UNITS = new Set([
+  'g',
+  'gm',
+  'gram',
+  'grams',
+  'kg',
+  'kilo',
+  'kilos',
+  'kilogram',
+  'kilograms',
+  'mg',
+  'ml',
+  'milliliter',
+  'milliliters',
+  'l',
+  'liter',
+  'liters',
+  'litre',
+  'litres',
+  'dl',
+  'cl',
+])
+
+/** Numeric formatting style for scaled recipe measurements. */
+export type ScaledNumberStyle = 'fraction' | 'decimal'
+
+function inferNumberStyle(rawToken: string, normalizedUnit: string): ScaledNumberStyle {
+  if (rawToken.includes('/')) {
+    return 'fraction'
+  }
+  if (/[.,]/.test(rawToken)) {
+    return 'decimal'
+  }
+  if (normalizedUnit && METRIC_DECIMAL_UNITS.has(normalizedUnit)) {
+    return 'decimal'
+  }
+  return 'fraction'
+}
+
 /**
- * Formats a scaled numeric value as a kitchen-friendly fraction or rounded decimal.
+ * Formats a scaled numeric value as a kitchen-friendly fraction or clean decimal,
+ * preserving the author's original notation style (`decimal` vs `fraction`).
  *
  * @param value - Scaled positive number
- * @returns Formatted number string (e.g. "1 1/2", "3/4", "600")
+ * @param style - `'fraction'` (default) or `'decimal'`
+ * @returns Formatted number string (e.g. "1 1/2", "3/4", "0.5", "2.5", "600")
  */
-export function formatScaledNumber(value: number): string {
+export function formatScaledNumber(value: number, style: ScaledNumberStyle = 'fraction'): string {
   if (!Number.isFinite(value)) {
     return String(value)
+  }
+
+  if (style === 'decimal') {
+    const rounded = Number(value.toFixed(2))
+    return rounded.toString()
   }
 
   const whole = Math.floor(value)
@@ -102,8 +148,10 @@ export function scaleMeasurementText(rawMeasurement: string, scaleFactor: number
     if (low === null || high === null || (normalizedUnit && NON_SCALABLE_UNITS.has(normalizedUnit))) {
       return null
     }
-    const scaledLow = formatScaledNumber(low * scaleFactor)
-    const scaledHigh = formatScaledNumber(high * scaleFactor)
+    const lowStyle = inferNumberStyle(rangeMatch[1], normalizedUnit)
+    const highStyle = inferNumberStyle(rangeMatch[3], normalizedUnit)
+    const scaledLow = formatScaledNumber(low * scaleFactor, lowStyle)
+    const scaledHigh = formatScaledNumber(high * scaleFactor, highStyle)
     return `${scaledLow}${rangeMatch[2]}${scaledHigh}${unitPart}`
   }
 
@@ -124,7 +172,8 @@ export function scaleMeasurementText(rawMeasurement: string, scaleFactor: number
     return null
   }
 
-  const scaledNum = formatScaledNumber(num * scaleFactor)
+  const style = inferNumberStyle(singleMatch[1], normalizedUnit)
+  const scaledNum = formatScaledNumber(num * scaleFactor, style)
   return `${scaledNum}${unitPart}`
 }
 

@@ -2,6 +2,7 @@
  * @file Typed application configuration loader with optional APP_PREFIX normalization.
  */
 
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
@@ -184,13 +185,21 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
   const oidcClientId = parsed.OIDC_CLIENT_ID.trim()
   const oidcEnabled = Boolean(oidcIssuerUrl && oidcClientId)
 
+  const explicitRecipesDir = parsed.RECIPES_DIR
+    ? path.resolve(APP_ROOT, parsed.RECIPES_DIR)
+    : null
+  const recipesDir =
+    explicitRecipesDir && (fs.existsSync(explicitRecipesDir) || !fs.existsSync(defaultRecipesDir))
+      ? explicitRecipesDir
+      : defaultRecipesDir
+
   const result: AppConfig = {
     port: parsed.PORT,
     appEnv,
     logLevel: parsed.LOG_LEVEL.toUpperCase(),
     prefix: normalizePrefix(parsed.APP_PREFIX),
     contentDir,
-    recipesDir: parsed.RECIPES_DIR ? path.resolve(APP_ROOT, parsed.RECIPES_DIR) : defaultRecipesDir,
+    recipesDir,
     sqliteDbPath: parsed.SQLITE_DB_PATH
       ? parsed.SQLITE_DB_PATH === ':memory:'
         ? ':memory:'
