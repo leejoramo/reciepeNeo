@@ -192,6 +192,19 @@ export function applyTheme(theme: ThemePreference): void {
   }
 
   const label = THEME_LABELS[theme]
+  const themeColors: Record<keyof typeof THEME_LABELS, string> = {
+    neo: '#efe4c6',
+    'neo-dark': '#1e1612',
+    neo2: '#4a3123',
+    'neo2-dark': '#241b16',
+    light: '#ffffff',
+    dark: '#13171f',
+    system: '#efe4c6',
+  }
+  const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (themeColorMeta) {
+    themeColorMeta.content = themeColors[theme] || '#efe4c6'
+  }
   const buttons = document.querySelectorAll<HTMLButtonElement>('[data-action="cycle-theme"]')
   for (const btn of buttons) {
     btn.setAttribute('aria-label', `Color theme: ${label}`)

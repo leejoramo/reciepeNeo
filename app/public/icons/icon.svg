@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Solid opaque background (required for iOS apple-touch-icon) -->
+  <rect width="512" height="512" fill="#4a3123"/>
+  <!-- Mid-century accent stripe -->
+  <rect x="0" y="0" width="512" height="28" fill="#e8723a"/>
+  <rect x="0" y="484" width="512" height="28" fill="#40b6ad"/>
+  <!-- Warm cream recipe card frame -->
+  <rect x="76" y="84" width="360" height="344" rx="44" fill="#f5ecd2"/>
+  <!-- Subtle top accent bar inside card -->
+  <rect x="116" y="124" width="120" height="16" rx="8" fill="#e8723a"/>
+  <circle cx="380" cy="132" r="14" fill="#40b6ad"/>
+  <!-- Bold rN monogram -->
+  <text x="256" y="340" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="196" font-weight="800" letter-spacing="-8" fill="#4a3123">rN</text>
+</svg>

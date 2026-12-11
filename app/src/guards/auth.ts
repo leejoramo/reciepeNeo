@@ -415,7 +415,7 @@ export function getEffectiveRolesForItem(
   return roles
 }
 
-const PUBLIC_EXACT_PATHS = new Set(['/login', '/login/local', '/heartbeat'])
+const PUBLIC_EXACT_PATHS = new Set(['/login', '/login/local', '/heartbeat', '/manifest.webmanifest'])
 const PUBLIC_PREFIX_PATHS = ['/static/', '/auth/oidc/', '/feeds/notifications/']
 
 /**

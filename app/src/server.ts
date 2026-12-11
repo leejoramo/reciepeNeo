@@ -8,7 +8,7 @@ process.env.TZ = process.env.TZ || 'America/Denver'
 import path from 'node:path'
 import { html } from '@elysiajs/html'
 import { Elysia, redirect } from 'elysia'
-import { getConfig } from '@/config'
+import { buildAppUrl, getConfig } from '@/config'
 import { cleanupGitState } from '@/content/gitOperations'
 import { runMigrations } from '@/database/migrations'
 import { authPlugin } from '@/guards/auth'
@@ -84,6 +84,42 @@ export function createApp() {
     .onAfterHandle(applySecurityHeaders)
     .onError(handleServerErrors)
     .get('/heartbeat', () => ({ status: 'ok', service: 'recipeNeo', prefix: config.prefix || '/' }))
+    .get('/manifest.webmanifest', ({ set }) => {
+      set.headers['Content-Type'] = 'application/manifest+json; charset=utf-8'
+      set.headers['Cache-Control'] =
+        config.appEnv === 'development' ? 'no-store' : 'public, max-age=3600'
+      const rootUrl = buildAppUrl('/', config.prefix)
+      return JSON.stringify({
+        name: 'recipeNeo',
+        short_name: 'recipeNeo',
+        description: 'RecipeMD & Team Kitchen CMS',
+        start_url: rootUrl,
+        scope: rootUrl,
+        display: 'standalone',
+        orientation: 'any',
+        background_color: '#f5ecd2',
+        theme_color: '#4a3123',
+        icons: [
+          {
+            src: buildAppUrl('/static/icons/icon-192.png', config.prefix),
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
+            src: buildAppUrl('/static/icons/icon-512.png', config.prefix),
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
+            src: buildAppUrl('/static/icons/icon.svg', config.prefix),
+            sizes: 'any',
+            type: 'image/svg+xml',
+          },
+        ],
+      })
+    })
     .use(recipesApi)
     .use(commentsApi)
     .use(inventoryApi)
