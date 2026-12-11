@@ -250,6 +250,15 @@ export function buildAppUrl(targetPath: string, prefix?: string): string {
   if (!activePrefix) {
     return normalizedTarget
   }
+  // Idempotency guard: never double-prepend activePrefix if already prefixed
+  if (
+    normalizedTarget === activePrefix ||
+    normalizedTarget.startsWith(`${activePrefix}/`) ||
+    normalizedTarget.startsWith(`${activePrefix}?`) ||
+    normalizedTarget.startsWith(`${activePrefix}#`)
+  ) {
+    return normalizedTarget
+  }
   if (normalizedTarget === '/') {
     return `${activePrefix}/`
   }

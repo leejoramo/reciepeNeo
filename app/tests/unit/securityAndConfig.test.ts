@@ -19,6 +19,16 @@ describe('Config, Path Safety, CSRF & Auth Stubs', () => {
     expect(buildAppUrl('/recipes', '/recipeNeo')).toBe('/recipeNeo/recipes')
     expect(buildAppUrl('/', '/recipeNeo')).toBe('/recipeNeo/')
     expect(buildAppUrl('/recipes', '')).toBe('/recipes')
+    // Idempotency: already-prefixed paths must never be double-prefixed
+    expect(buildAppUrl('/recipeNeo/recipes', '/recipeNeo')).toBe('/recipeNeo/recipes')
+    expect(buildAppUrl('/recipeNeo/', '/recipeNeo')).toBe('/recipeNeo/')
+    expect(buildAppUrl('/recipeNeo', '/recipeNeo')).toBe('/recipeNeo')
+    expect(buildAppUrl('/recipeNeo?tab=1', '/recipeNeo')).toBe('/recipeNeo?tab=1')
+    expect(buildAppUrl(buildAppUrl('/recipes', '/recipeNeo'), '/recipeNeo')).toBe(
+      '/recipeNeo/recipes',
+    )
+    // Boundary check: prefix sharing a string prefix without a path boundary still prefixes
+    expect(buildAppUrl('/recipeNeo-docs', '/recipeNeo')).toBe('/recipeNeo/recipeNeo-docs')
   })
 
   it('blocks path traversal attempts and validates image filenames', () => {

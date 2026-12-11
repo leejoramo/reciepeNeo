@@ -13,8 +13,8 @@ block content
     header
       +contentHeader({
         breadcrumbs: [
-          { label: 'Recipes', href: url('/recipes') },
-          { label: stored.category, href: url(`/recipes?category=${encodeURIComponent(stored.category)}`) },
+          { label: 'Recipes', href: '/recipes' },
+          { label: stored.category, href: `/recipes?category=${encodeURIComponent(stored.category)}` },
           { label: recipe.title },
         ],
         title: recipe.title,

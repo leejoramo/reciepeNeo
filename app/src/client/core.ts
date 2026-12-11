@@ -20,9 +20,24 @@ export function getBasePath(): string {
  * @returns Prefixed URL path
  */
 export function buildClientUrl(targetPath: string): string {
+  if (targetPath.startsWith('http://') || targetPath.startsWith('https://')) {
+    return targetPath
+  }
   const base = getBasePath()
   const normalized = targetPath.startsWith('/') ? targetPath : `/${targetPath}`
-  return base ? `${base}${normalized}` : normalized
+  if (!base) {
+    return normalized
+  }
+  // Idempotency guard: never double-prepend base if already prefixed
+  if (
+    normalized === base ||
+    normalized.startsWith(`${base}/`) ||
+    normalized.startsWith(`${base}?`) ||
+    normalized.startsWith(`${base}#`)
+  ) {
+    return normalized
+  }
+  return `${base}${normalized}`
 }
 
 /**

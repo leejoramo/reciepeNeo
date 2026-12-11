@@ -4,8 +4,8 @@ include /templates/components/userAvatar
 
 block content
   +breadcrumbs([
-    { label: 'Home', href: url('/') },
-    { label: 'Users & RBAC', href: url('/admin/users') },
+    { label: 'Home', href: '/' },
+    { label: 'Users & RBAC', href: '/admin/users' },
     { label: `Edit @${targetUser.username}` },
   ])
 
