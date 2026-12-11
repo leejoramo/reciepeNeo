@@ -1,0 +1,76 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+
+block content
+  +breadcrumbs([{ label: 'Home', href: '/' }, { label: 'Content Sections' }])
+  section
+    header.cms-folder-header
+      h1 Content Sections
+      p.cms-folder-desc Create top-level sections under <code>/content/</code> and configure their default views, allowed content types, and navigation order.
+
+    details.cms-inline-panel
+      summary + Create New Section
+      form(action=url('/admin/sections/create'), method="POST")
+        .grid
+          label
+            | Section Title
+            input(type="text", name="title", required, placeholder="e.g. Training Guides")
+          label
+            | URL Slug (optional)
+            input(type="text", name="slug", placeholder="e.g. training")
+        label
+          | Description
+          input(type="text", name="description", placeholder="Short description shown on the Workspace Hub...")
+        .grid
+          label
+            | Folder Path Strategy
+            select(name="pathStrategy")
+              option(value="nested") Nested Directory Tree (Policies / SOPs)
+              option(value="date") Date-Based Journal (YYYY/MM)
+              option(value="category") Category Cards (2-level)
+          label
+            | Default View
+            select(name="view")
+              each v in folderViews
+                option(value=v.id)= v.label
+          label
+            | Nav Order
+            input(type="number", name="navOrder", value="60")
+        label
+          | Allowed Content Types (comma-separated)
+          input(type="text", name="allowedTypes", value="page", placeholder="e.g. page, procedure")
+        button(type="submit") Create Section
+
+    each sec in sections
+      article
+        header.cms-doc-title-row
+          h2
+            a(href=url(`/${sec.sectionId}`))= sec.title
+          span.chip= `/${sec.sectionId}`
+          span.chip= sec.pathStrategy
+        form(action=url(`/admin/sections/${encodeURIComponent(sec.sectionId)}/update`), method="POST")
+          .grid
+            label
+              | Title
+              input(type="text", name="title", value=sec.title, required)
+            label
+              | Default View
+              select(name="view")
+                each v in folderViews
+                  option(value=v.id, selected=(sec.view === v.id ? true : undefined))= v.label
+            label
+              | Nav Order
+              input(type="number", name="navOrder", value=sec.navOrder)
+          label
+            | Description
+            input(type="text", name="description", value=sec.description)
+          .grid
+            label
+              | Allowed Types (comma-separated)
+              input(type="text", name="allowedTypes", value=sec.allowedTypes.join(', '))
+            label
+              input(type="checkbox", name="showInNav", value="1", checked=(sec.showInNav ? true : undefined))
+              |  Show in top navigation
+          .cms-editor-actions
+            a.outline(href=url(`/admin/users?scope=${encodeURIComponent(sec.scopePath)}`), role="button") Permissions
+            button(type="submit") Save Section

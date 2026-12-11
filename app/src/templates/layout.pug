@@ -52,6 +52,8 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                   a(href=url('/stats'), role="menuitem") Stats
                   a(href=url('/validate-all'), role="menuitem") Audit
                   a(href=url('/api/docs'), role="menuitem") API Docs
+                  if hasPermission && hasPermission('content:manage')
+                    a(href=url('/admin/sections'), role="menuitem") Sections
                   if hasPermission && hasPermission('admin:users')
                     a(href=url('/admin/users'), role="menuitem") Users
             li
@@ -121,6 +123,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
             a(href=url('/validate-all')) Audit
           li
             a(href=url('/api/docs')) API Docs
+          if hasPermission && hasPermission('content:manage')
+            li
+              a(href=url('/admin/sections')) Sections
           if hasPermission && hasPermission('admin:users')
             li
               a(href=url('/admin/users')) Users

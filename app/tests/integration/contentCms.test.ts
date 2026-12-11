@@ -310,4 +310,99 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(hubHtml).toContain('Content Sections')
     expect(hubHtml).toContain('Combi Oven Descaling')
   })
+
+  it('supports /admin/sections manager (RBAC + create section), co-located PDF attachments (/files/:section/*), and unified Ctrl+K search across all sections', async () => {
+    const adminCsrf = generateCsrfToken(adminSession)
+
+    // 1. Reader is blocked from /admin/sections -> 403
+    const forbiddenAdmin = await app.handle(
+      new Request('http://localhost/admin/sections', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(forbiddenAdmin.status).toBe(403)
+
+    // 2. Super User loads /admin/sections and creates a new "training" section
+    const adminPage = await app.handle(
+      new Request('http://localhost/admin/sections', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(adminPage.status).toBe(200)
+    expect(await adminPage.text()).toContain('Content Sections')
+
+    const createSec = await app.handle(
+      new Request('http://localhost/admin/sections/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: adminCsrf,
+          title: 'Training Guides',
+          slug: 'training',
+          pathStrategy: 'nested',
+          view: 'tree',
+          allowedTypes: 'page, procedure',
+          navOrder: '55',
+        }).toString(),
+      }),
+    )
+    expect(createSec.status).toBe(302)
+
+    const trainingPage = await app.handle(
+      new Request('http://localhost/training', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(trainingPage.status).toBe(200)
+    expect(await trainingPage.text()).toContain('Training Guides')
+
+    // 3. Attach a PDF manual to the Operating Procedure and download via /files/operating/...
+    const form = new FormData()
+    form.set('_csrf', adminCsrf)
+    form.set(
+      'attachment',
+      new File([new TextEncoder().encode('%PDF-1.4\n%test manual\n')], 'combi-manual.pdf', {
+        type: 'application/pdf',
+      }),
+    )
+    const uploadRes = await app.handle(
+      new Request('http://localhost/operating/combi-oven-descaling/attachments', {
+        method: 'POST',
+        headers: {
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: form,
+      }),
+    )
+    expect(uploadRes.status).toBe(302)
+
+    const downloadRes = await app.handle(
+      new Request('http://localhost/files/operating/combi-oven-descaling/combi-manual.pdf', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(downloadRes.status).toBe(200)
+    expect(downloadRes.headers.get('content-type')).toBe('application/pdf')
+    expect(downloadRes.headers.get('x-content-type-options')).toBe('nosniff')
+
+    // 4. Unified Ctrl+K search index returns Blog, Policy, and Procedure items
+    const searchRes = await app.handle(
+      new Request('http://localhost/api/search/index', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(searchRes.status).toBe(200)
+    const searchData = (await searchRes.json()) as {
+      items: Array<{ type: string; title: string; url: string }>
+    }
+    const titles = searchData.items.map((i) => i.title)
+    expect(titles).toContain('Holiday Prep Schedule')
+    expect(titles).toContain('Allergen Handling')
+    expect(titles).toContain('Combi Oven Descaling')
+  })
 })

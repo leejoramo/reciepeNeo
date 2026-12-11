@@ -4,7 +4,9 @@
 
 import { Elysia } from 'elysia'
 import { buildAppUrl } from '@/config'
-import { canReadContentItem, scopeFor } from '@/content/contentService'
+import { listSectionItems } from '@/content/bundleStorage'
+import { canReadContentItem, scopeFor, userHasPermissionForScope } from '@/content/contentService'
+import { listSections } from '@/content/sectionRegistry'
 import { type AuthUser, requirePermission, userHasPermission } from '@/guards/auth'
 import { listInventoryItems } from '@/modules/inventory/inventoryService'
 import { listCategories, listRecipeSummaries } from '@/modules/recipes/storage'
@@ -24,7 +26,7 @@ export const searchApi = new Elysia({ prefix: '/api/search' }).get(
     const tagSet = new Set<string>()
 
     const items: Array<{
-      type: 'recipe' | 'inventory'
+      type: 'recipe' | 'inventory' | 'content'
       id: string
       title: string
       subtitle: string
@@ -64,6 +66,30 @@ export const searchApi = new Elysia({ prefix: '/api/search' }).get(
         keywords: `tag #${tag}`.toLowerCase(),
         url: buildAppUrl(`/recipes/tag/${encodeURIComponent(tag)}`),
       })
+    }
+
+    for (const section of listSections()) {
+      if (section.sectionId === 'recipes') {
+        continue
+      }
+      if (!userHasPermissionForScope(user, 'content:read', section.scopePath)) {
+        continue
+      }
+      for (const doc of listSectionItems(section.sectionId)) {
+        if (!canReadContentItem(user, doc.scopePath, doc.status, doc.author)) {
+          continue
+        }
+        items.push({
+          type: 'content',
+          id: `${section.sectionId}:${doc.contentId}`,
+          title: doc.title,
+          subtitle: `${section.title}${doc.tags.length > 0 ? ` · ${doc.tags.join(', ')}` : ''}`,
+          keywords: [doc.title, section.title, doc.contentType, ...doc.tags, doc.summary]
+            .join(' ')
+            .toLowerCase(),
+          url: buildAppUrl(doc.pathUrl),
+        })
+      }
     }
 
     if (userHasPermission(user, 'inventory:read')) {

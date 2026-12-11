@@ -13,6 +13,12 @@ import path from 'node:path'
 import { Elysia } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import {
+  deleteBundleAttachment,
+  getAttachmentMimeType,
+  listBundleAttachments,
+  saveBundleAttachment,
+} from '@/content/attachmentService'
+import {
   buildBundleContentId,
   buildSectionTree,
   deleteBundleItem,
@@ -466,6 +472,11 @@ function renderItemDetailPage(
     url: buildAppUrl(`/images/${item.sectionId}/${item.contentId}/${encodeURIComponent(filename)}`),
   }))
 
+  const attachments = listBundleAttachments(item.bundleDir).map((att) => ({
+    ...att,
+    url: buildAppUrl(`/files/${item.sectionId}/${item.contentId}/${encodeURIComponent(att.filename)}`),
+  }))
+
   return renderPug(effectiveView.template, {
     title: item.title,
     section,
@@ -479,6 +490,8 @@ function renderItemDetailPage(
     bodyHtml: renderMarkdownHtml(rawBody),
     safetyHtml: rawSafety ? renderMarkdownHtml(rawSafety) : '',
     galleryImages,
+    attachments,
+    canEditAttachments: canEdit,
     commentsOpts: buildCommentsOptsForItem(user, item),
   })
 }
@@ -487,6 +500,47 @@ function renderItemDetailPage(
  * Generic Plone-Lite Web UI & Image router mounted last in `server.ts`.
  */
 export const webContentRoutes = new Elysia()
+  .get(
+    '/files/:section/*',
+    (ctx) => {
+      const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const sectionId = ctx.params.section.trim().toLowerCase()
+      const section = getSection(sectionId)
+      if (!section) {
+        ctx.set.status = 404
+        return 'Not Found'
+      }
+      const segments = parseWildcardSegments((ctx.params as Record<string, string>)['*'])
+      if (segments.length < 2) {
+        ctx.set.status = 404
+        return 'Not Found'
+      }
+      const filename = segments[segments.length - 1]
+      const contentId = segments.slice(0, -1).join('/')
+      const item = getBundleItem(sectionId, contentId)
+      if (!item || !canReadContentItem(user, item.scopePath, item.status, item.author)) {
+        ctx.set.status = 404
+        return 'Not Found'
+      }
+      const mime = getAttachmentMimeType(filename)
+      if (!mime) {
+        ctx.set.status = 404
+        return 'Not Found'
+      }
+      const filePath = resolveSafeContentPath(item.bundleDir, filename)
+      if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        ctx.set.status = 404
+        return 'Not Found'
+      }
+      const disposition = filename.toLowerCase().endsWith('.pdf') ? 'inline' : 'attachment'
+      ctx.set.headers['Content-Type'] = mime
+      ctx.set.headers['Content-Disposition'] = `${disposition}; filename="${filename.replace(/"/g, '')}"`
+      ctx.set.headers['X-Content-Type-Options'] = 'nosniff'
+      ctx.set.headers['Cache-Control'] = 'private, max-age=3600'
+      return Bun.file(filePath)
+    },
+    { beforeHandle: requirePermission('content:read') },
+  )
   .get(
     '/images/:section/*',
     (ctx) => {
@@ -1052,6 +1106,40 @@ export const webContentRoutes = new Elysia()
       }
 
       const body = (ctx.body ?? {}) as Record<string, unknown>
+
+      // 0. Upload or delete co-located file attachments
+      if (actionSuffix === 'attachments') {
+        if (!userHasPermissionForScope(user, 'content:edit', item.scopePath)) {
+          ctx.set.status = 403
+          return 'Forbidden'
+        }
+        const removeName = typeof body.removeFilename === 'string' ? body.removeFilename.trim() : ''
+        if (removeName) {
+          await deleteBundleAttachment(item.bundleDir, removeName, resolveGitAuthor(user))
+          return redirectWithFlash(buildAppUrl(item.pathUrl), `Removed "${removeName}".`, 'info')
+        }
+        const uploaded = body.attachment
+        if (uploaded instanceof File) {
+          try {
+            const bytes = new Uint8Array(await uploaded.arrayBuffer())
+            const savedName = await saveBundleAttachment(
+              item.bundleDir,
+              uploaded.name,
+              bytes,
+              `Attach ${uploaded.name} to ${section.sectionId}/${item.contentId}`,
+              resolveGitAuthor(user),
+            )
+            return redirectWithFlash(buildAppUrl(item.pathUrl), `Attached "${savedName}".`, 'success')
+          } catch (err) {
+            return redirectWithFlash(
+              buildAppUrl(item.pathUrl),
+              err instanceof Error ? err.message : 'Failed to upload attachment.',
+              'error',
+            )
+          }
+        }
+        return redirectWithFlash(buildAppUrl(item.pathUrl), 'Please select a file to attach.', 'warning')
+      }
 
       // 1. Delete item
       if (actionSuffix === 'delete') {

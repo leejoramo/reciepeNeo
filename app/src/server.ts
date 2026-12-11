@@ -24,6 +24,7 @@ import { searchApi } from '@/routes/api/searchApi'
 import { apiDocsRoute } from '@/routes/apiDocsRoute'
 import { webAdminRoutes } from '@/routes/web/admin'
 import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
+import { webAdminSectionRoutes } from '@/routes/web/adminSections'
 import { webAuthRoutes } from '@/routes/web/auth'
 import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
@@ -91,6 +92,7 @@ export function createApp() {
     .use(apiDocsRoute)
     .use(webAuthRoutes)
     .use(webAdminRbacRoutes)
+    .use(webAdminSectionRoutes)
     .use(webConfirmationRoutes)
     .use(webNotificationRoutes)
     .use(webProfileRoutes)
