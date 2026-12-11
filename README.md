@@ -45,5 +45,6 @@ bun run dev
 - [Permissions & Authorization Architecture](docs/permissions_architecture.md) — Plone-Lite scoped RBAC (`content:*`, `inventory:*`, `admin:*`, dynamic `Owner`).
 - [Inventory System Framework](docs/inventory_system_framework.md) — Unified SQLite inventory model, Phase 1 (Ingredients) architecture, and Phases 2–4 roadmap.
 - [Phase C CMS Modules](docs/phase_c_cms_modules.md) — Status of shipped modules (Comments, Inventory) and planned CMS modules (Blog, Tasks, Calendar).
+- [Expanded Content Types & Plone-Lite CMS Architecture](docs/expanded_content_types_architecture.md) — Guiding blueprint for `/content` unified Git repo, `_folder.json`, `ViewRegistry`, canonical field contract, Barceloneta 3-zone UI, and 3-phase rollout.
 - [Production Deployment Guide](docs/phase_b_production_deployment.md) — Target host sizing, Podman Quadlets, Caddy HTTPS, backups, and Ansible deployment plan.
 - **Interactive API Docs:** Available in-app at `/api/docs` (sources in `app/src/routes/api/docs/`).
