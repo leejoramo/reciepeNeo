@@ -145,7 +145,16 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
       )
         +icon('menu', 18)
         span Menu
-        if user && user.id > 0
+      if user && user.id > 0
+        - const isMobNotifActive = activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations'
+        a.mobile-bottom-btn(
+          href=url('/notifications'),
+          class=(isMobNotifActive ? 'is-active' : ''),
+          aria-current=(isMobNotifActive ? 'page' : undefined),
+          aria-label=`Notifications (${notifTotal} unread, ${notifUrgent} needing acknowledgment)`,
+          title="Notifications & Confirmations"
+        )
+          +icon('bell', 18)
           span.mobile-bottom-badge(
             data-notif-badge="true",
             class=(notifUrgent > 0 ? 'is-urgent' : ''),
@@ -221,7 +230,7 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
           | Theme: 
           span.theme-toggle-label Neo
         if user && user.id > 0
-          form.inline-logout-form(action=url('/logout'), method="POST")
+          form.inline-logout-form(action=url('/logout'), method="POST", data-confirm-logout="true")
             button.mobile-account-item.is-danger(type="submit") Logout
 
     +modalDialog({

@@ -237,15 +237,18 @@ button.nav-search-trigger:focus-visible {
     bottom: 0;
     z-index: 80;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    background: var(--rs-header-bg);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    /* Solid opaque surface in all 7 themes (including Light/Dark where --rs-header-bg is transparent) */
+    background-color: var(--pico-card-background-color, var(--pico-background-color));
+    background-image: linear-gradient(var(--rs-header-bg), var(--rs-header-bg));
     color: var(--rs-header-fg);
     border-top: var(--rs-header-border);
     padding-bottom: env(safe-area-inset-bottom, 0px);
-    box-shadow: 0 -4px 16px rgb(0 0 0 / 14%);
+    box-shadow: 0 -4px 16px rgb(0 0 0 / 16%);
   }
 
-  button.mobile-bottom-btn {
+  .mobile-bottom-bar .mobile-bottom-btn {
     all: unset;
     box-sizing: border-box;
     display: inline-flex;
@@ -258,21 +261,23 @@ button.nav-search-trigger:focus-visible {
     color: var(--rs-header-link-fg);
     font-weight: 600;
     font-size: 0.95rem;
+    text-decoration: none;
     cursor: pointer;
     position: relative;
   }
 
-  button.mobile-bottom-btn + button.mobile-bottom-btn {
+  .mobile-bottom-bar .mobile-bottom-btn + .mobile-bottom-btn {
     border-left: 1px solid color-mix(in srgb, var(--rs-header-fg) 18%, transparent);
   }
 
-  button.mobile-bottom-btn:active,
-  button.mobile-bottom-btn:hover {
-    background: color-mix(in srgb, var(--rs-header-fg) 10%, transparent);
+  .mobile-bottom-bar .mobile-bottom-btn.is-active,
+  .mobile-bottom-bar .mobile-bottom-btn:active,
+  .mobile-bottom-bar .mobile-bottom-btn:hover {
+    background: color-mix(in srgb, var(--rs-header-fg) 12%, transparent);
     color: var(--rs-header-link-hover, var(--rs-header-link-fg));
   }
 
-  button.mobile-bottom-btn:focus-visible {
+  .mobile-bottom-bar .mobile-bottom-btn:focus-visible {
     outline: 2px solid var(--rs-header-link-hover, var(--pico-primary));
     outline-offset: -2px;
   }
@@ -416,6 +421,12 @@ dialog.mobile-nav-sheet > article {
 .mobile-account-item.is-danger {
   color: var(--rs-danger-fg);
   border-color: var(--rs-danger-border);
+}
+
+.mobile-account-item.is-danger.is-armed {
+  background: var(--rs-danger-fg);
+  border-color: var(--rs-danger-fg);
+  color: #fff;
 }
 
 /* Recipe Card Grid */

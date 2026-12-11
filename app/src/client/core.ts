@@ -303,10 +303,48 @@ function initCore(): void {
   observer.observe(document.body, { childList: true, subtree: true })
 
   const mobileDialog = document.getElementById('mobile-nav-dialog') as HTMLDialogElement | null
+  const resetMobileLogoutButtons = (): void => {
+    const armedBtns = document.querySelectorAll<HTMLButtonElement>(
+      'form[data-confirm-logout="true"] button[data-armed="true"]',
+    )
+    for (const btn of armedBtns) {
+      delete btn.dataset.armed
+      btn.classList.remove('is-armed')
+      btn.textContent = btn.dataset.defaultLabel || 'Logout'
+    }
+  }
+
+  mobileDialog?.addEventListener('close', resetMobileLogoutButtons)
   mobileDialog?.addEventListener('click', (event) => {
     // Allow tapping the dark backdrop outside the bottom-sheet article to close it
     if (event.target === mobileDialog) {
       mobileDialog.close()
+    }
+  })
+
+  // Two-tap confirmation for mobile logout so accidental taps do not sign the user out
+  document.addEventListener('submit', (event) => {
+    const form = event.target as HTMLFormElement | null
+    if (!form || form.dataset.confirmLogout !== 'true') {
+      return
+    }
+    const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')
+    if (!btn) {
+      return
+    }
+    if (btn.dataset.armed !== 'true') {
+      event.preventDefault()
+      btn.dataset.defaultLabel = btn.textContent?.trim() || 'Logout'
+      btn.dataset.armed = 'true'
+      btn.classList.add('is-armed')
+      btn.textContent = 'Tap again to Logout'
+      window.setTimeout(() => {
+        if (btn.dataset.armed === 'true') {
+          delete btn.dataset.armed
+          btn.classList.remove('is-armed')
+          btn.textContent = btn.dataset.defaultLabel || 'Logout'
+        }
+      }, 4000)
     }
   })
 
