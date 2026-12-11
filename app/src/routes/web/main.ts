@@ -3,15 +3,18 @@
  */
 
 import { Elysia } from 'elysia'
-import { canReadContentItem, scopeFor } from '@/content/contentService'
+import { listSectionItems } from '@/content/bundleStorage'
+import { canReadContentItem, scopeFor, userHasPermissionForScope } from '@/content/contentService'
+import { listSections } from '@/content/sectionRegistry'
 import { type AuthUser, requirePermission } from '@/guards/auth'
+import { listUserNotifications } from '@/modules/notifications/notificationService'
 import { computeCollectionStats } from '@/modules/recipes/analytics'
 import { getCategoryMetadata, listRecipeSummaries } from '@/modules/recipes/storage'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
 
 /**
- * Elysia router for `/` and `/search`.
+ * Elysia router for `/` (Workspace Hub) and `/search`.
  */
 export const webMainRoutes = new Elysia()
   .get(
@@ -22,7 +25,7 @@ export const webMainRoutes = new Elysia()
         canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
       )
       const stats = computeCollectionStats()
-      const recent = [...recipes]
+      const recentRecipes = [...recipes]
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .slice(0, 6)
 
@@ -31,11 +34,55 @@ export const webMainRoutes = new Elysia()
         count: c.count,
       }))
 
+      // 1. Urgent notifications & pending confirmations for signed-in user
+      const urgentNotifications =
+        user && user.id > 0
+          ? listUserNotifications(user, { tab: 'needs_ack', limit: 5 })
+          : []
+
+      // 2. Readable content sections & recent blog/non-recipe updates
+      const readableSections = listSections().filter((s) =>
+        userHasPermissionForScope(user, 'content:read', s.scopePath),
+      )
+      const sectionCards = readableSections.map((sec) => {
+        const count =
+          sec.sectionId === 'recipes'
+            ? recipes.length
+            : listSectionItems(sec.sectionId).filter((i) =>
+                canReadContentItem(user, i.scopePath, i.status, i.author),
+              ).length
+        return {
+          id: sec.sectionId,
+          title: sec.title,
+          description: sec.description,
+          href: `/${sec.sectionId}`,
+          count,
+        }
+      })
+
+      const recentBlogPosts = listSectionItems('blog')
+        .filter((i) => canReadContentItem(user, i.scopePath, i.status, i.author))
+        .slice(0, 4)
+
+      const recentOtherUpdates = readableSections
+        .filter((s) => s.sectionId !== 'recipes' && s.sectionId !== 'blog')
+        .flatMap((s) =>
+          listSectionItems(s.sectionId)
+            .filter((i) => canReadContentItem(user, i.scopePath, i.status, i.author))
+            .map((i) => ({ ...i, sectionTitle: s.title })),
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 6)
+
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('index.pug', {
         title: 'Home',
-        recentRecipes: recent,
+        urgentNotifications,
+        recentBlogPosts,
+        sectionCards,
+        recentOtherUpdates,
+        recentRecipes,
         stats,
         categoryCards,
       })

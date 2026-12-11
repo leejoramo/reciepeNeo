@@ -1,0 +1,61 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/imageGallery
+include /templates/components/commentsSection
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(showSidebar ? 'has-sidebar' : ''))
+    if showSidebar
+      +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      article.cms-document-view.cms-procedure-view
+        header.cms-doc-header
+          .cms-doc-title-row
+            h1= item.title
+            if item.status && item.status.toLowerCase() !== 'published'
+              span.chip= item.status
+          if item.summary
+            p.cms-doc-summary= item.summary
+
+          .cms-procedure-meta-grid
+            if item.values && item.values.equipmentOrArea
+              .cms-meta-card
+                small Equipment / Area
+                strong= item.values.equipmentOrArea
+            if item.values && item.values.frequency
+              .cms-meta-card
+                small Frequency
+                strong= item.values.frequency
+            if item.values && item.values.toolsRequired
+              .cms-meta-card
+                small Tools / Supplies
+                strong= item.values.toolsRequired
+
+          .cms-doc-meta
+            if item.author
+              span= `By @${item.author}`
+            span= `Updated ${formatMountainDate(item.updatedAt)}`
+          if Array.isArray(item.tags) && item.tags.length > 0
+            .tag-chips-container
+              each tag in item.tags
+                span.chip= `#${tag}`
+
+        if safetyHtml
+          aside.cms-safety-callout(role="note", aria-label="Safety notes")
+            h2 Safety Notes
+            div!= safetyHtml
+
+        if bodyHtml
+          section.cms-doc-body
+            h2 Steps &amp; Instructions
+            div!= bodyHtml
+
+        if Array.isArray(galleryImages) && galleryImages.length > 0
+          +imageGallery(galleryImages, { heading: 'Reference Photos', ariaLabel: 'Procedure photos' })
+
+      if commentsOpts
+        +commentsSection(commentsOpts)

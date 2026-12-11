@@ -1,0 +1,45 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/imageGallery
+include /templates/components/commentsSection
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(showSidebar ? 'has-sidebar' : ''))
+    if showSidebar
+      +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      article.cms-document-view
+        header.cms-doc-header
+          .cms-doc-title-row
+            h1= item.title
+            if item.status && item.status.toLowerCase() !== 'published'
+              span.chip= item.status
+          if item.summary
+            p.cms-doc-summary= item.summary
+          .cms-doc-meta
+            if item.publishedAt
+              span= `Published: ${item.publishedAt}`
+            if item.values && item.values.effectiveDate
+              span= `Effective: ${item.values.effectiveDate}`
+            if item.values && item.values.reviewDate
+              span= `Next Review: ${item.values.reviewDate}`
+            if item.author
+              span= `By @${item.author}`
+            span= `Updated ${formatMountainDate(item.updatedAt)}`
+          if Array.isArray(item.tags) && item.tags.length > 0
+            .tag-chips-container
+              each tag in item.tags
+                span.chip= `#${tag}`
+
+        if bodyHtml
+          .cms-doc-body!= bodyHtml
+
+        if Array.isArray(galleryImages) && galleryImages.length > 0
+          +imageGallery(galleryImages, { heading: 'Photos', ariaLabel: 'Document photos' })
+
+      if commentsOpts
+        +commentsSection(commentsOpts)

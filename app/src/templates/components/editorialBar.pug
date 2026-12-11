@@ -1,0 +1,77 @@
+//- Reusable Plone Classic / Barceloneta Contextual Horizontal Editorial Bar (`+editorialBar`).
+//- Rendered ONLY when the authenticated user has editorial powers on the current scope.
+//- Zero inline event handlers; uses native <details> dropdowns and standard POST forms.
+
+mixin editorialBar(ctx)
+  - const e = ctx || {}
+  - const hasAnyAction = Boolean(e.canEdit || e.canCreate || e.canManage || e.canDelete || (Array.isArray(e.transitions) && e.transitions.length > 0))
+  if hasAnyAction
+    nav.cms-editorial-bar.no-print(aria-label="Content editorial controls")
+      .cms-editorial-tabs
+        if e.viewHref
+          a.cms-ed-tab(
+            href=url(e.viewHref),
+            class=(e.activeTab === 'view' ? 'is-active' : ''),
+            aria-current=(e.activeTab === 'view' ? 'page' : undefined)
+          ) View
+        if e.canEdit && e.editHref
+          a.cms-ed-tab(
+            href=url(e.editHref),
+            class=(e.activeTab === 'edit' ? 'is-active' : ''),
+            aria-current=(e.activeTab === 'edit' ? 'page' : undefined)
+          ) Edit
+        if e.contentsHref && (e.canManage || e.canEdit)
+          a.cms-ed-tab(
+            href=url(e.contentsHref),
+            class=(e.activeTab === 'contents' ? 'is-active' : ''),
+            aria-current=(e.activeTab === 'contents' ? 'page' : undefined)
+          ) Contents
+
+      .cms-editorial-menus
+        if e.canCreate && Array.isArray(e.addTypes) && e.addTypes.length > 0
+          details.cms-ed-dropdown
+            summary.cms-ed-trigger + Add New
+            .cms-ed-menu(role="menu")
+              each t in e.addTypes
+                a.cms-ed-menu-item(href=url(t.href), role="menuitem")= `+ ${t.label}`
+              if e.canManage && e.newFolderHref
+                hr.cms-ed-sep
+                a.cms-ed-menu-item(href=url(e.newFolderHref), role="menuitem") + New Folder
+
+        if (e.canEdit || e.canManage) && Array.isArray(e.displayViews) && e.displayViews.length > 1 && e.displayAction
+          details.cms-ed-dropdown
+            summary.cms-ed-trigger= `Display: ${e.currentViewLabel || 'Default'}`
+            .cms-ed-menu(role="menu")
+              each v in e.displayViews
+                form.cms-ed-form(action=url(e.displayAction), method="POST")
+                  input(type="hidden", name="targetKind", value=e.targetKind)
+                  input(type="hidden", name="targetPath", value=e.targetPath)
+                  input(type="hidden", name="view", value=v.id)
+                  button.cms-ed-menu-item(
+                    type="submit",
+                    role="menuitem",
+                    class=(e.currentViewId === v.id ? 'is-selected' : '')
+                  )= `${e.currentViewId === v.id ? '✓ ' : ''}${v.label}`
+
+        if e.statusLabel
+          if Array.isArray(e.transitions) && e.transitions.length > 0 && e.transitionAction
+            details.cms-ed-dropdown
+              summary.cms-ed-trigger(class=`is-status-${String(e.statusLabel).toLowerCase()}`)= `State: ${e.statusLabel}`
+              .cms-ed-menu(role="menu")
+                each tr in e.transitions
+                  form.cms-ed-form(action=url(e.transitionAction), method="POST")
+                    input(type="hidden", name="action", value=tr.action)
+                    input(type="hidden", name="nextState", value=tr.nextState)
+                    button.cms-ed-menu-item(type="submit", role="menuitem")= tr.action
+          else
+            span.cms-ed-status-pill(class=`is-status-${String(e.statusLabel).toLowerCase()}`)= e.statusLabel
+
+        if e.permissionsHref || (e.canDelete && e.deleteAction)
+          details.cms-ed-dropdown
+            summary.cms-ed-trigger Actions
+            .cms-ed-menu(role="menu")
+              if e.permissionsHref
+                a.cms-ed-menu-item(href=url(e.permissionsHref), role="menuitem") Permissions
+              if e.canDelete && e.deleteAction
+                form.cms-ed-form(action=url(e.deleteAction), method="POST")
+                  button.cms-ed-menu-item.is-danger(type="submit", role="menuitem") Delete

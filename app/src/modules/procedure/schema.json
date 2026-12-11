@@ -1,0 +1,93 @@
+{
+  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "id": "procedure",
+  "name": "Procedure",
+  "description": "Operating instructions (SOPs) and equipment maintenance procedures.",
+  "metadata": {
+    "backend": "markdown",
+    "workflowFile": "workflow.md",
+    "defaultStatus": "Draft"
+  },
+  "fields": {
+    "title": {
+      "label": "Title",
+      "type": "string",
+      "widget": "text",
+      "storage": "title",
+      "placeholder": "e.g. Combi Oven Weekly Descaling",
+      "validation": { "maxLength": 200 },
+      "requiredIf": { "Draft": ["*"], "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "summary": {
+      "label": "Summary",
+      "type": "string",
+      "widget": "textarea",
+      "storage": "frontmatter",
+      "frontmatterKey": "summary",
+      "rows": 2,
+      "placeholder": "Brief purpose and scope of this procedure...",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "equipmentOrArea": {
+      "label": "Equipment or Area",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "equipment_or_area",
+      "placeholder": "e.g. Rational Combi Oven / Prep Line",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "frequency": {
+      "label": "Frequency",
+      "type": "string",
+      "widget": "select",
+      "storage": "frontmatter",
+      "frontmatterKey": "frequency",
+      "default": "As Needed",
+      "options": ["As Needed", "Daily", "Weekly", "Monthly", "Quarterly", "Annual"],
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "toolsRequired": {
+      "label": "Tools / Supplies Required",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "tools_required",
+      "placeholder": "e.g. Descaling tablets, nitrile gloves, microfiber cloth",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "safetyNotes": {
+      "label": "Safety Notes",
+      "type": "string",
+      "widget": "tiptap",
+      "storage": "section",
+      "sectionHeading": "Safety Notes",
+      "rows": 3,
+      "placeholder": "PPE, lockout/tagout, hot surfaces, chemical warnings...",
+      "widgetConfig": { "preset": "rich" },
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "body": {
+      "label": "Steps & Instructions",
+      "type": "string",
+      "widget": "tiptap",
+      "storage": "section",
+      "sectionHeading": "Body",
+      "rows": 12,
+      "placeholder": "Step-by-step operating or maintenance instructions...",
+      "widgetConfig": { "preset": "rich" },
+      "requiredIf": { "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "tags": {
+      "label": "Tags",
+      "type": "string[]",
+      "widget": "tag-chips",
+      "storage": "frontmatter",
+      "frontmatterKey": "tags",
+      "placeholder": "Type a tag and press Enter or comma...",
+      "readonlyIf": { "Archived": ["*"] }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/commentsSection
+include /templates/components/emptyState
+
+mixin outlineBranch(nodes)
+  ul.cms-outline-list
+    each node in nodes
+      li
+        if node.kind === 'folder'
+          strong
+            a(href=url(node.pathUrl))= `📁 ${node.title}`
+          if Array.isArray(node.children) && node.children.length > 0
+            +outlineBranch(node.children)
+        else
+          a(href=url(node.pathUrl))= node.title
+          if node.status && node.status.toLowerCase() !== 'published'
+            |
+            span.chip= node.status
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell.has-sidebar
+    +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      if defaultItem && defaultItemHtml
+        article.cms-document-view
+          header.cms-doc-header
+            h1= defaultItem.title
+            if defaultItem.summary
+              p.cms-doc-summary= defaultItem.summary
+          .cms-doc-body!= defaultItemHtml
+        if defaultItemComments
+          +commentsSection(defaultItemComments)
+      else
+        header.cms-folder-header
+          h1= folder.title
+          if folder.description
+            p.cms-folder-desc= folder.description
+        if !outlineNodes || outlineNodes.length === 0
+          +emptyState('This folder is empty. Use "+ Add New" above to create a page or sub-folder.')
+        else
+          .cms-outline-card
+            +outlineBranch(outlineNodes)

@@ -7,29 +7,90 @@ include /views/partials/recipe_card
 block content
   section
     h1 Welcome to recipeNeo
-    p Manage, scale, search, and version your RecipeMD collection.
+    p Recipes, team journal, policies, operating instructions, and maintenance guides.
 
     form(action=url('/search'), method="GET", role="search")
       label.sr-only(for="home-search") Search recipes
       input#home-search(type="search", name="q", placeholder="Search recipes by title, category, or tag...")
       button(type="submit") Search
 
-  +statGrid([
-    { value: stats.totalRecipes, label: 'Recipes' },
-    { value: stats.totalCategories, label: 'Categories' },
-    { value: stats.totalTags, label: 'Tags' },
-    { value: stats.totalImages, label: 'Photos' },
-  ], 'Collection summary')
+  if Array.isArray(urgentNotifications) && urgentNotifications.length > 0
+    section.hub-urgent-section
+      header.hub-section-header
+        h2 Action Needed
+        a(href=url('/notifications?tab=needs_ack')) View all notifications →
+      .notifications-list
+        each item in urgentNotifications
+          article.notification-card.is-needs-ack
+            header.notification-card-header
+              div
+                if item.event_type === 'confirmation'
+                  span.chip.chip-accent Confirmation · Action Needed
+                else
+                  span.chip.chip-accent @Mention · Action Needed
+                |
+                strong= ` @${item.actor_username}`
+                |  on
+                a(href=item.target_url)= ` ${item.content_title || item.content_id}`
+              small= formatMountainDateTime(item.created_at)
+            if item.excerpt
+              p.notification-excerpt= item.excerpt
+            footer.notification-card-actions
+              a(href=item.target_url, role="button")= item.event_type === 'confirmation' ? 'Review & Confirm' : 'Open'
 
-  if categoryCards && categoryCards.length > 0
+  if Array.isArray(recentBlogPosts) && recentBlogPosts.length > 0
     section
-      h2 Categories
-      .tag-chips-container
-        each cat in categoryCards
-          +chip(`${cat.title} (${cat.count})`, { href: url(`/recipes?category=${encodeURIComponent(cat.slug)}`), title: cat.description || cat.title })
+      header.hub-section-header
+        h2 Recent Blog Posts
+        a(href=url('/blog')) All blog entries →
+      .cms-journal-stream
+        each post in recentBlogPosts
+          article.cms-journal-entry
+            header.cms-journal-header
+              h3
+                a(href=url(post.pathUrl))= post.title
+              .cms-journal-meta
+                time= post.publishedAt || formatMountainDate(post.updatedAt)
+                if post.author
+                  span= ` · @${post.author}`
+            if post.summary
+              p.cms-journal-summary= post.summary
+
+  if Array.isArray(sectionCards) && sectionCards.length > 0
+    section
+      h2 Content Sections
+      .hub-section-grid
+        each sec in sectionCards
+          a.hub-section-card(href=url(sec.href))
+            .hub-section-card-top
+              strong= sec.title
+              span.chip= sec.count
+            if sec.description
+              small= sec.description
+
+  if Array.isArray(recentOtherUpdates) && recentOtherUpdates.length > 0
+    section
+      h2 Recent Updates Across the Site
+      .overflow-auto
+        table.striped
+          thead
+            tr
+              th Title
+              th Section
+              th Updated
+          tbody
+            each doc in recentOtherUpdates
+              tr
+                td
+                  a(href=url(doc.pathUrl))= doc.title
+                td= doc.sectionTitle
+                td
+                  small= formatMountainDate(doc.updatedAt)
 
   section
-    h2 Recently Updated Recipes
+    header.hub-section-header
+      h2 Recently Updated Recipes
+      a(href=url('/recipes')) Browse all recipes →
     if recentRecipes.length === 0
       +emptyState('No recipes found yet.', { label: 'Create your first recipe', href: url('/recipes/new') })
     else

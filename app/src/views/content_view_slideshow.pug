@@ -1,0 +1,46 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/imageGallery
+include /templates/components/commentsSection
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(showSidebar ? 'has-sidebar' : ''))
+    if showSidebar
+      +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      article.cms-slideshow-view
+        header.cms-doc-header
+          .cms-doc-title-row
+            h1= item.title
+            if item.status && item.status.toLowerCase() !== 'published'
+              span.chip= item.status
+          if item.summary
+            p.cms-doc-summary= item.summary
+          .cms-doc-meta
+            if item.publishedAt
+              span= `Published: ${item.publishedAt}`
+            if item.author
+              span= `By @${item.author}`
+            span= `Updated ${formatMountainDate(item.updatedAt)}`
+
+        if Array.isArray(galleryImages) && galleryImages.length > 0
+          .cms-slideshow-stage
+            +imageGallery(galleryImages, { heading: '', ariaLabel: `${item.title} photo slideshow` })
+        else
+          p.cms-folder-desc
+            small No photos uploaded yet. Edit this item to add photos for the slideshow view.
+
+        if bodyHtml
+          .cms-doc-body!= bodyHtml
+
+        if Array.isArray(item.tags) && item.tags.length > 0
+          .tag-chips-container
+            each tag in item.tags
+              span.chip= `#${tag}`
+
+      if commentsOpts
+        +commentsSection(commentsOpts)

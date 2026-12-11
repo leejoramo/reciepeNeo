@@ -1,0 +1,90 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/emptyState
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(showSidebar ? 'has-sidebar' : ''))
+    if showSidebar
+      +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      header.cms-folder-header
+        h1= `${folder.title} — Contents`
+        p.cms-folder-desc Manage child order, default page, and sub-folders for this folder.
+
+      if canManage
+        details.cms-inline-panel(open=(openNewFolder ? true : undefined))
+          summary + Create Sub-Folder
+          form.cms-new-folder-form(action=url(`/${section.sectionId}/new-folder`), method="POST")
+            input(type="hidden", name="parentPath", value=folder.relativePath)
+            .grid
+              label
+                | Folder Name
+                input(type="text", name="title", required, placeholder="e.g. Food Safety")
+              label
+                | Default View
+                select(name="view")
+                  option(value="") Inherit from parent
+                  option(value="tree") Tree View
+                  option(value="list") List View
+                  option(value="cards") Card View
+            button(type="submit") Create Folder
+
+      if !children || children.length === 0
+        +emptyState('This folder currently has no items or sub-folders.')
+      else
+        .overflow-auto
+          table.striped
+            thead
+              tr
+                th Order
+                th Title
+                th Kind
+                th Status
+                th Default Page
+            tbody
+              each child, idx in children
+                tr
+                  td.cms-order-cell
+                    form.cms-inline-form(action=url(`/${section.sectionId}/reorder`), method="POST")
+                      input(type="hidden", name="folderPath", value=folder.relativePath)
+                      input(type="hidden", name="slug", value=child.slug)
+                      input(type="hidden", name="direction", value="up")
+                      button.outline.cms-order-btn(
+                        type="submit",
+                        disabled=(idx === 0 ? true : undefined),
+                        aria-label=`Move ${child.title} up`
+                      ) ↑
+                    form.cms-inline-form(action=url(`/${section.sectionId}/reorder`), method="POST")
+                      input(type="hidden", name="folderPath", value=folder.relativePath)
+                      input(type="hidden", name="slug", value=child.slug)
+                      input(type="hidden", name="direction", value="down")
+                      button.outline.cms-order-btn(
+                        type="submit",
+                        disabled=(idx === children.length - 1 ? true : undefined),
+                        aria-label=`Move ${child.title} down`
+                      ) ↓
+                  td
+                    a(href=url(child.pathUrl))= child.kind === 'folder' ? `📁 ${child.title}` : child.title
+                  td= child.kind === 'folder' ? 'Folder' : child.contentType
+                  td
+                    if child.status
+                      span.chip= child.status
+                    else
+                      | —
+                  td
+                    if child.kind === 'item'
+                      if folder.defaultPage === child.slug
+                        span.chip.chip-accent Default Page
+                      else if canManage
+                        form.cms-inline-form(action=url(`/${section.sectionId}/display`), method="POST")
+                          input(type="hidden", name="targetKind", value="folder")
+                          input(type="hidden", name="targetPath", value=folder.relativePath)
+                          input(type="hidden", name="view", value="default_item")
+                          input(type="hidden", name="defaultPage", value=child.slug)
+                          button.outline.cms-order-btn(type="submit") Set Default
+                    else
+                      | —

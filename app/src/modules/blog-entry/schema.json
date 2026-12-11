@@ -1,0 +1,65 @@
+{
+  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "id": "blog-entry",
+  "name": "Blog Entry",
+  "description": "Date-based journal entry filed under YYYY/MM/<slug> with rich text and photos.",
+  "metadata": {
+    "backend": "markdown",
+    "workflowFile": "workflow.md",
+    "defaultStatus": "Draft"
+  },
+  "fields": {
+    "title": {
+      "label": "Title",
+      "type": "string",
+      "widget": "text",
+      "storage": "title",
+      "placeholder": "e.g. Holiday Prep Schedule",
+      "validation": { "maxLength": 200 },
+      "requiredIf": { "Draft": ["*"], "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "publishedAt": {
+      "label": "Publish Date",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "published_at",
+      "placeholder": "YYYY-MM-DD (defaults to today)",
+      "helpText": "Controls the YYYY/MM archive folder and chronological journal ordering.",
+      "requiredIf": { "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "summary": {
+      "label": "Summary",
+      "type": "string",
+      "widget": "textarea",
+      "storage": "frontmatter",
+      "frontmatterKey": "summary",
+      "rows": 3,
+      "placeholder": "Brief 1-2 sentence summary shown in the journal feed...",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "tags": {
+      "label": "Tags",
+      "type": "string[]",
+      "widget": "tag-chips",
+      "storage": "frontmatter",
+      "frontmatterKey": "tags",
+      "placeholder": "Type a tag and press Enter or comma...",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "body": {
+      "label": "Body",
+      "type": "string",
+      "widget": "tiptap",
+      "storage": "section",
+      "sectionHeading": "Body",
+      "rows": 10,
+      "placeholder": "Write your journal entry...",
+      "widgetConfig": { "preset": "rich" },
+      "requiredIf": { "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    }
+  }
+}

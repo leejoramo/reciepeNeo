@@ -223,7 +223,7 @@ export function openInlineCommentEditor(
     }
     saveBtn.disabled = true
     const res = await apiClient.put<{ comment: RenderedCommentDto }>(
-      `${baseApi}/${encodeURIComponent(commentId)}`,
+      baseApi,
       { body: nextMd },
     )
     saveBtn.disabled = false

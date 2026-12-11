@@ -30,6 +30,7 @@ import { webImageRoutes } from '@/routes/web/images'
 import { webInventoryRoutes } from '@/routes/web/inventory'
 import { webMainRoutes } from '@/routes/web/main'
 import { webConfirmationRoutes } from '@/routes/web/confirmations'
+import { webContentRoutes } from '@/routes/web/contentRoutes'
 import { webNotificationRoutes } from '@/routes/web/notifications'
 import { webProfileRoutes } from '@/routes/web/profile'
 import { webRecipeRoutes } from '@/routes/web/recipes'
@@ -99,6 +100,7 @@ export function createApp() {
     .use(webInventoryRoutes)
     .use(webRecipeRoutes)
     .use(webAdminRoutes)
+    .use(webContentRoutes)
 
   if (!config.prefix) {
     return prefixedApp

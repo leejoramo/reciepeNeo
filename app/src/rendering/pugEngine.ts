@@ -9,7 +9,8 @@ import path from 'node:path'
 import type { AnyElysia } from 'elysia'
 import pug from 'pug'
 import { buildAppUrl, getConfig } from '@/config'
-import type { AuthUser, Permission } from '@/guards/auth'
+import { listSections } from '@/content/sectionRegistry'
+import { type AuthUser, type Permission, userHasPermissionForScope } from '@/guards/auth'
 import { getUnreadCounts } from '@/modules/notifications/notificationService'
 import { consumeFlash } from '@/utils/flash'
 import { formatMountainDate, formatMountainDateTime, formatMountainTime } from '@/utils/timeZone'
@@ -106,6 +107,18 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
           user && user.id > 0
             ? getUnreadCounts(user)
             : { needsAckCount: 0, unreadCount: 0, totalBadgeCount: 0 }
+        const navSections = listSections()
+          .filter(
+            (s) =>
+              s.showInNav &&
+              userHasPermissionForScope(user, 'content:read', s.scopePath),
+          )
+          .map((s) => ({
+            id: s.sectionId,
+            title: s.title,
+            href: `/${s.sectionId}`,
+            icon: s.icon,
+          }))
         return renderPug(view, {
           nonce,
           csrfToken,
@@ -113,6 +126,7 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
           hasPermission,
           flash,
           notificationCounts,
+          navSections,
           ...data,
         })
       },

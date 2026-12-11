@@ -1,21 +1,14 @@
-//- Reusable accessible Breadcrumb navigation trail.
-//- Usage:
-//-   include /templates/components/breadcrumbs
-//-   +breadcrumbs([
-//-     { label: 'Recipes', href: url('/recipes') },
-//-     { label: 'dessert', href: url('/recipes?category=dessert') },
-//-     { label: 'Creme Brulee' },
-//-   ])
+//- Reusable Plone-style Breadcrumbs component (`+breadcrumbs`).
+//- Usage: +breadcrumbs([{ label: 'Home', href: '/' }, { label: 'Policies', href: '/policies' }, { label: 'Allergens' }])
 
-mixin breadcrumbs(items)
-  - const list = Array.isArray(items) ? items : []
-  if list.length > 0
-    nav(aria-label="Breadcrumb")
-      ul
-        each crumb, idx in list
-          - const isCurrent = idx === list.length - 1 || !crumb.href
-          if isCurrent
-            li(aria-current="page")= crumb.label
-          else
-            li
-              a(href=crumb.href)= crumb.label
+mixin breadcrumbs(trail)
+  if Array.isArray(trail) && trail.length > 0
+    nav.cms-breadcrumbs.no-print(aria-label="Breadcrumb")
+      ol
+        each crumb, idx in trail
+          - const isLast = idx === trail.length - 1
+          li
+            if !isLast && crumb.href
+              a(href=url(crumb.href))= crumb.label
+            else
+              span(aria-current=(isLast ? 'page' : undefined))= crumb.label

@@ -32,6 +32,7 @@ export type Permission =
   | 'content:edit'
   | 'content:publish'
   | 'content:delete'
+  | 'content:manage'
   | 'inventory:read'
   | 'inventory:write'
   | 'inventory:manage'
@@ -48,6 +49,7 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
   'content:edit',
   'content:publish',
   'content:delete',
+  'content:manage',
   'inventory:read',
   'inventory:write',
   'inventory:manage',

@@ -1,0 +1,51 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/emptyState
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(showSidebar ? 'has-sidebar' : ''))
+    if showSidebar
+      +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      header.cms-folder-header
+        h1= folder.title
+        if folder.description
+          p.cms-folder-desc= folder.description
+
+      if (!subFolders || subFolders.length === 0) && (!items || items.length === 0)
+        +emptyState('No folders or items here yet.')
+      else
+        .overflow-auto
+          table.striped
+            thead
+              tr
+                th Title
+                th Type
+                th Status
+                th Updated
+            tbody
+              if Array.isArray(subFolders)
+                each sf in subFolders
+                  tr
+                    td
+                      a(href=url(sf.pathUrl))= `📁 ${sf.title}`
+                    td Folder
+                    td —
+                    td —
+              if Array.isArray(items)
+                each item in items
+                  tr
+                    td
+                      a(href=url(item.pathUrl))= item.title
+                      if item.summary
+                        br
+                        small= item.summary
+                    td= item.contentType
+                    td
+                      span.chip= item.status
+                    td
+                      small= formatMountainDate(item.updatedAt)

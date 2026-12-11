@@ -1,0 +1,48 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+
+block content
+  - if (typeof useScript === 'function') { useScript('/static/js/tiptap-editor.js'); useScript('/static/js/tag-chips.js'); }
+  +breadcrumbs(breadcrumbs)
+  .cms-shell
+    .cms-main
+      if editorial
+        +editorialBar(editorial)
+      header.cms-folder-header
+        h1= isNew ? `New ${typeModule.label}` : `Edit ${item.title}`
+        if section
+          p.cms-folder-desc= `Section: ${section.title}`
+
+      if formError
+        p.field-error(role="alert")= formError
+
+      form.cms-editor-form(action=url(formAction), method="POST")
+        input(type="hidden", name="contentType", value=typeModule.id)
+        if baseRevision
+          input(type="hidden", name="baseRevision", value=baseRevision)
+
+        if section && section.pathStrategy === 'nested' && Array.isArray(folderOptions)
+          label(for="cms_folder_select") Folder Location
+          select#cms_folder_select(name="folderPath")
+            each fo in folderOptions
+              option(
+                value=fo.value,
+                selected=(selectedFolderPath === fo.value ? true : undefined)
+              )= fo.label
+
+        each fieldHtml in renderedFieldsList
+          .cms-editor-field!= fieldHtml
+
+        footer.cms-editor-actions
+          a.outline(href=url(cancelHref), role="button") Cancel
+          if Array.isArray(workflowActions) && workflowActions.length > 0
+            each wa in workflowActions
+              button(
+                type="submit",
+                name="workflowAction",
+                value=wa.action,
+                class=(wa.variant === 'outline' ? 'outline' : (wa.variant === 'secondary' ? 'secondary' : ''))
+              )= wa.action
+          else
+            button(type="submit") Save

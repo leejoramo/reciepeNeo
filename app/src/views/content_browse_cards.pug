@@ -1,0 +1,48 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/directoryTree
+include /templates/components/emptyState
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(showSidebar ? 'has-sidebar' : ''))
+    if showSidebar
+      +directoryTree({ sectionTitle: section.title, sectionUrl: `/${section.sectionId}`, nodes: treeNodes, currentPath })
+    .cms-main
+      +editorialBar(editorial)
+      header.cms-folder-header
+        h1= folder.title
+        if folder.description
+          p.cms-folder-desc= folder.description
+
+      if Array.isArray(subFolders) && subFolders.length > 0
+        .cms-subfolders-strip
+          each sf in subFolders
+            a.chip(href=url(sf.pathUrl))= `📁 ${sf.title}`
+
+      if !items || items.length === 0
+        +emptyState('No items in this folder yet.')
+      else
+        .recipe-grid.cms-cards-grid
+          each item in items
+            article.recipe-card
+              if item.coverImage
+                a.recipe-card-img-link(href=url(item.pathUrl))
+                  img.recipe-card-img(
+                    src=url(`/images/${item.sectionId}/${item.contentId}/${encodeURIComponent(item.coverImage)}`),
+                    alt=item.title,
+                    loading="lazy"
+                  )
+              .recipe-card-body
+                header
+                  h2.recipe-card-title
+                    a(href=url(item.pathUrl))= item.title
+                  if item.status && item.status.toLowerCase() !== 'published'
+                    span.chip= item.status
+                if item.summary
+                  p.recipe-card-summary= item.summary
+                if Array.isArray(item.tags) && item.tags.length > 0
+                  .tag-chips-container
+                    each tag in item.tags
+                      span.chip= `#${tag}`

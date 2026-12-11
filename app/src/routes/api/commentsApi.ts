@@ -23,7 +23,7 @@ import {
 import { getUnreadCounts } from '@/modules/notifications/notificationService'
 
 type CommentRouteCtx = {
-  params: Record<string, string | undefined>
+  params?: Record<string, string | undefined>
   query?: Record<string, string | undefined>
   body?: unknown
   set: { status?: number | string }
@@ -58,9 +58,9 @@ function resolveAuthorizedTarget(
     contentType = ctx.query.section.trim()
     contentId = ctx.query.id.trim().replace(/^\/+|\/+$/g, '')
   } else {
-    contentType = safeDecodeParam(ctx.params.contentType)
-    const category = safeDecodeParam(ctx.params.category)
-    const slug = safeDecodeParam(ctx.params.slug)
+    contentType = safeDecodeParam(ctx.params?.contentType)
+    const category = safeDecodeParam(ctx.params?.category)
+    const slug = safeDecodeParam(ctx.params?.slug)
     if (category && slug) {
       contentId = `${category}/${slug}`
     }
@@ -71,7 +71,7 @@ function resolveAuthorizedTarget(
   }
 
   let commentId: string | undefined
-  if (ctx.params.commentId !== undefined) {
+  if (ctx.params?.commentId !== undefined) {
     const decoded = safeDecodeParam(ctx.params.commentId)
     if (!decoded) {
       return { ok: false, status: 400, error: 'Invalid comment ID parameter' }

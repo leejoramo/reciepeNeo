@@ -21,18 +21,36 @@ import { updateNotificationBadge } from './core'
 import { clearTiptapEditor, getTiptapEditor, mountTiptapShell } from './tiptap-editor'
 
 /**
- * Builds the encoded `/api/comments/:contentType/:category/:slug` base URL.
+ * Builds the encoded comments API URL. Uses the legacy 2-segment path for `recipes`
+ * (`<category>/<slug>`) and the depth-agnostic `/api/comments/item?section=&id=` endpoint
+ * for all arbitrary-depth Plone-lite sections (`blog`, `policies`, `operating`, `maintenance`).
  *
- * @param contentType - Content type identifier (e.g. `recipes`)
- * @param contentId - Content identifier (e.g. `main-dish/filled-bell-pepper`)
- * @returns Encoded API endpoint path
+ * @param contentType - Content section identifier (e.g. `recipes`, `policies`)
+ * @param contentId - Relative bundle path (e.g. `main-dish/filled-bell-pepper` or `food-safety/allergens/nut-policy`)
+ * @returns Encoded API endpoint base + optional query suffix helper
  */
-function buildCommentsApiUrl(contentType: string, contentId: string): string {
-  const segments = contentId
-    .split('/')
-    .filter(Boolean)
-    .map((part) => encodeURIComponent(part))
-  return `/api/comments/${encodeURIComponent(contentType)}/${segments.join('/')}`
+function buildCommentsApiEndpoints(
+  contentType: string,
+  contentId: string,
+): {
+  collectionUrl: string
+  itemUrl: (commentId: string, suffix?: string) => string
+} {
+  const segments = contentId.split('/').filter(Boolean)
+  if (contentType === 'recipes' && segments.length === 2) {
+    const base = `/api/comments/${encodeURIComponent(contentType)}/${segments.map((s) => encodeURIComponent(s)).join('/')}`
+    return {
+      collectionUrl: base,
+      itemUrl: (commentId: string, suffix?: string) =>
+        `${base}/${encodeURIComponent(commentId)}${suffix ? `/${suffix}` : ''}`,
+    }
+  }
+  const qs = new URLSearchParams({ section: contentType, id: contentId }).toString()
+  return {
+    collectionUrl: `/api/comments/item?${qs}`,
+    itemUrl: (commentId: string, suffix?: string) =>
+      `/api/comments/item/${encodeURIComponent(commentId)}${suffix ? `/${suffix}` : ''}?${qs}`,
+  }
 }
 
 /**
@@ -95,7 +113,7 @@ function initCommentsSection(section: HTMLElement): void {
   if (!contentType || !contentId) {
     return
   }
-  const baseApi = buildCommentsApiUrl(contentType, contentId)
+  const endpoints = buildCommentsApiEndpoints(contentType, contentId)
   const activeListEl = section.querySelector<HTMLElement>('[data-comments-list="true"]')
   const resolvedWrapEl = section.querySelector<HTMLDetailsElement>(
     '[data-comments-resolved-wrap="true"]',
@@ -541,7 +559,7 @@ function initCommentsSection(section: HTMLElement): void {
       const res = await apiClient.post<{
         comment: RenderedCommentDto
         counts?: { totalBadgeCount: number; needsAckCount: number }
-      }>(baseApi, payload)
+      }>(endpoints.collectionUrl, payload)
       if (submitBtn) {
         submitBtn.disabled = false
       }
@@ -653,7 +671,7 @@ function initCommentsSection(section: HTMLElement): void {
         resolvedBy?: string
         resolvedAt?: string
         counts?: { totalBadgeCount: number; needsAckCount: number }
-      }>(`${baseApi}/${encodeURIComponent(ctx.commentId)}/resolve`, {})
+      }>(endpoints.itemUrl(ctx.commentId, 'resolve'), {})
       ctx.btn.disabled = false
       if (res.ok && res.data) {
         applyResolvedStateToThread(ctx.card, ctx.threadEl, ctx.btn, activeListEl, res.data)
@@ -730,7 +748,7 @@ function initCommentsSection(section: HTMLElement): void {
       const res = await apiClient.put<{
         comment: RenderedCommentDto
         counts?: { totalBadgeCount: number; needsAckCount: number }
-      }>(`${baseApi}/${encodeURIComponent(commentId)}/signers`, {
+      }>(endpoints.itemUrl(commentId, 'signers'), {
         targetUsernames: combined,
       })
       btn.disabled = false
@@ -788,7 +806,14 @@ function initCommentsSection(section: HTMLElement): void {
       if (!parentId || !threadEl || threadEl.classList.contains('is-resolved')) {
         return
       }
-      openInlineReplyComposer(threadEl, parentId, baseApi, isArchived, updateCounts, announce)
+      openInlineReplyComposer(
+        threadEl,
+        parentId,
+        endpoints.collectionUrl,
+        isArchived,
+        updateCounts,
+        announce,
+      )
       return
     }
 
@@ -825,7 +850,7 @@ function initCommentsSection(section: HTMLElement): void {
         commentId: string
         reactions: Record<string, string[]>
         userReaction: string | null
-      }>(`${baseApi}/${encodeURIComponent(commentId)}/reactions`, { emoji })
+      }>(endpoints.itemUrl(commentId, 'reactions'), { emoji })
       btn.disabled = false
       if (res.ok && res.data) {
         renderCardReactions(card, res.data.reactions, res.data.userReaction, isArchived)
@@ -870,7 +895,7 @@ function initCommentsSection(section: HTMLElement): void {
         resolvedBy?: string
         resolvedAt?: string
         counts?: { totalBadgeCount: number; needsAckCount: number }
-      }>(`${baseApi}/${encodeURIComponent(commentId)}/resolve`, {})
+      }>(endpoints.itemUrl(commentId, 'resolve'), {})
       btn.disabled = false
       if (res.ok && res.data) {
         applyResolvedStateToThread(card, threadEl, btn, activeListEl, res.data)
@@ -895,7 +920,7 @@ function initCommentsSection(section: HTMLElement): void {
       const res = await apiClient.post<{
         comment: RenderedCommentDto
         counts?: { totalBadgeCount: number; needsAckCount: number }
-      }>(`${baseApi}/${encodeURIComponent(commentId)}/respond`, { status: 'confirmed' })
+      }>(endpoints.itemUrl(commentId, 'respond'), { status: 'confirmed' })
       btn.disabled = false
       if (res.ok && res.data?.comment) {
         renderConfirmationBar(card, res.data.comment)
@@ -942,7 +967,10 @@ function initCommentsSection(section: HTMLElement): void {
 
     if (action === 'edit-comment') {
       closeAllCommentPopovers(section)
-      openInlineCommentEditor(card, baseApi, announce)
+      const commentId = card.dataset.commentId || ''
+      if (commentId) {
+        openInlineCommentEditor(card, endpoints.itemUrl(commentId), announce)
+      }
       return
     }
 
@@ -968,7 +996,7 @@ function initCommentsSection(section: HTMLElement): void {
         return
       }
       btn.disabled = true
-      const res = await apiClient.delete(`${baseApi}/${encodeURIComponent(commentId)}`)
+      const res = await apiClient.delete(endpoints.itemUrl(commentId))
       btn.disabled = false
       if (res.ok) {
         if (!isReply && threadEl) {

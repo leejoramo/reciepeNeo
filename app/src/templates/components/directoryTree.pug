@@ -1,0 +1,40 @@
+//- Reusable Collapsible Directory Tree Sidebar (`+directoryTree`) for Plone-lite `tree` sections.
+//- Uses native <details>/<summary> for zero-JS accessibility and WCAG 2.1 AA keyboard navigation.
+
+mixin directoryTreeBranch(nodes, currentPath)
+  ul.cms-tree-list
+    each node in nodes
+      - const isActive = node.pathUrl === currentPath
+      - const isAncestor = Boolean(currentPath && currentPath.startsWith(node.pathUrl + '/'))
+      li.cms-tree-item(class=(node.kind === 'folder' ? 'is-folder' : 'is-page'))
+        if node.kind === 'folder'
+          details.cms-tree-folder(open=(isActive || isAncestor ? true : undefined))
+            summary.cms-tree-summary
+              a.cms-tree-link(
+                href=url(node.pathUrl),
+                class=(isActive ? 'is-active' : ''),
+                aria-current=(isActive ? 'page' : undefined)
+              )= node.title
+            if Array.isArray(node.children) && node.children.length > 0
+              +directoryTreeBranch(node.children, currentPath)
+        else
+          a.cms-tree-link(
+            href=url(node.pathUrl),
+            class=(isActive ? 'is-active' : ''),
+            aria-current=(isActive ? 'page' : undefined)
+          )
+            span= node.title
+            if node.status && node.status.toLowerCase() === 'draft'
+              span.cms-tree-draft-tag Draft
+
+mixin directoryTree(opts)
+  - const o = opts || {}
+  aside.cms-sidebar.no-print(aria-label=`${o.sectionTitle || 'Section'} navigation`)
+    details.cms-sidebar-shell(open)
+      summary.cms-sidebar-heading
+        a(href=url(o.sectionUrl || '/'))= o.sectionTitle || 'Contents'
+      if Array.isArray(o.nodes) && o.nodes.length > 0
+        +directoryTreeBranch(o.nodes, o.currentPath || '')
+      else
+        p.cms-sidebar-empty
+          small No items yet.

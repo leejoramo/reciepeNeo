@@ -1,0 +1,72 @@
+{
+  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "id": "page",
+  "name": "Page",
+  "description": "Rich document for policies, standards, and general handbook pages.",
+  "metadata": {
+    "backend": "markdown",
+    "workflowFile": "workflow.md",
+    "defaultStatus": "Draft"
+  },
+  "fields": {
+    "title": {
+      "label": "Title",
+      "type": "string",
+      "widget": "text",
+      "storage": "title",
+      "placeholder": "e.g. Allergen Handling Policy",
+      "validation": { "maxLength": 200 },
+      "requiredIf": { "Draft": ["*"], "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "summary": {
+      "label": "Summary",
+      "type": "string",
+      "widget": "textarea",
+      "storage": "frontmatter",
+      "frontmatterKey": "summary",
+      "rows": 2,
+      "placeholder": "Short overview shown in directory listings and search...",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "effectiveDate": {
+      "label": "Effective Date",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "effective_date",
+      "placeholder": "Optional (e.g. 2026-01-01)",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "reviewDate": {
+      "label": "Next Review Date",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "review_date",
+      "placeholder": "Optional (e.g. 2027-01-01)",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "tags": {
+      "label": "Tags",
+      "type": "string[]",
+      "widget": "tag-chips",
+      "storage": "frontmatter",
+      "frontmatterKey": "tags",
+      "placeholder": "Type a tag and press Enter or comma...",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "body": {
+      "label": "Body",
+      "type": "string",
+      "widget": "tiptap",
+      "storage": "section",
+      "sectionHeading": "Body",
+      "rows": 12,
+      "placeholder": "Write policy or guide content...",
+      "widgetConfig": { "preset": "rich" },
+      "requiredIf": { "Published": ["*"] },
+      "readonlyIf": { "Archived": ["*"] }
+    }
+  }
+}

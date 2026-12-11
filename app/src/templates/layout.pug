@@ -25,11 +25,20 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
         nav.site-nav(aria-label="Primary navigation")
           a.brand-link(href=url('/')) recipeNeo
 
+          - const sectionsList = Array.isArray(navSections) && navSections.length > 0 ? navSections : [{ id: 'recipes', title: 'Recipes', href: '/recipes' }]
+          - const primarySections = sectionsList.slice(0, 4)
+          - const overflowSections = sectionsList.slice(4)
           ul.nav-links-desktop
-            li
-              a(href=url('/recipes')) Recipes
-            li
-              a(href=url('/recipes/new')) New Recipe
+            each sec in primarySections
+              li
+                a(href=url(sec.href))= sec.title
+            if overflowSections.length > 0
+              li
+                details.nav-dropdown
+                  summary More
+                  .nav-dropdown-menu(role="menu")
+                    each sec in overflowSections
+                      a(href=url(sec.href), role="menuitem")= sec.title
             if hasPermission && hasPermission('inventory:read')
               li
                 a(href=url('/inventory')) Inventory
@@ -37,14 +46,14 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
               li
                 a(href=url('/confirmations')) Confirmations
             li
-              a(href=url('/stats')) Stats
-            li
-              a(href=url('/validate-all')) Audit
-            li
-              a(href=url('/api/docs')) API Docs
-            if hasPermission && hasPermission('admin:users')
-              li
-                a(href=url('/admin/users')) Users
+              details.nav-dropdown
+                summary Tools
+                .nav-dropdown-menu(role="menu")
+                  a(href=url('/stats'), role="menuitem") Stats
+                  a(href=url('/validate-all'), role="menuitem") Audit
+                  a(href=url('/api/docs'), role="menuitem") API Docs
+                  if hasPermission && hasPermission('admin:users')
+                    a(href=url('/admin/users'), role="menuitem") Users
             li
               button.outline.theme-toggle-btn(
                 type="button",
@@ -97,10 +106,9 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
         ul
           li
             a(href=url('/')) Home
-          li
-            a(href=url('/recipes')) Recipes
-          li
-            a(href=url('/recipes/new')) New Recipe
+          each sec in sectionsList
+            li
+              a(href=url(sec.href))= sec.title
           if hasPermission && hasPermission('inventory:read')
             li
               a(href=url('/inventory')) Inventory

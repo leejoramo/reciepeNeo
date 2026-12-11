@@ -1,0 +1,67 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/editorialBar
+include /templates/components/emptyState
+
+block content
+  +breadcrumbs(breadcrumbs)
+  .cms-shell(class=(Array.isArray(archiveMonths) && archiveMonths.length > 0 ? 'has-sidebar' : ''))
+    if Array.isArray(archiveMonths) && archiveMonths.length > 0
+      aside.cms-sidebar.no-print(aria-label="Journal archive")
+        details.cms-sidebar-shell(open)
+          summary.cms-sidebar-heading Archive
+          ul.cms-tree-list
+            li.cms-tree-item
+              a.cms-tree-link(
+                href=url(`/${section.sectionId}`),
+                class=(!activeArchive ? 'is-active' : '')
+              ) All Entries
+            each m in archiveMonths
+              li.cms-tree-item
+                a.cms-tree-link(
+                  href=url(`/${section.sectionId}/${m.year}/${m.month}`),
+                  class=(activeArchive === `${m.year}/${m.month}` ? 'is-active' : '')
+                )= `${m.label} (${m.count})`
+    .cms-main
+      +editorialBar(editorial)
+      header.cms-folder-header
+        h1= folder.title
+        if folder.description
+          p.cms-folder-desc= folder.description
+
+      if !entries || entries.length === 0
+        +emptyState('No journal entries yet.')
+      else
+        .cms-journal-stream
+          each entry in entries
+            article.cms-journal-entry
+              header.cms-journal-header
+                h2
+                  a(href=url(entry.pathUrl))= entry.title
+                .cms-journal-meta
+                  if entry.publishedAt
+                    time= entry.publishedAt
+                  else
+                    time= formatMountainDate(entry.updatedAt)
+                  if entry.author
+                    span= ` · @${entry.author}`
+                  if entry.status && entry.status.toLowerCase() !== 'published'
+                    |
+                    span.chip= entry.status
+              if entry.coverImage
+                a.cms-journal-cover(href=url(entry.pathUrl))
+                  img(
+                    src=url(`/images/${entry.sectionId}/${entry.contentId}/${encodeURIComponent(entry.coverImage)}`),
+                    alt=entry.title,
+                    loading="lazy"
+                  )
+              if isFullJournal && entry.bodyHtml
+                .cms-doc-body!= entry.bodyHtml
+              else if entry.summary
+                p.cms-journal-summary= entry.summary
+              footer.cms-journal-footer
+                if Array.isArray(entry.tags) && entry.tags.length > 0
+                  .tag-chips-container
+                    each tag in entry.tags
+                      span.chip= `#${tag}`
+                a.outline(href=url(entry.pathUrl), role="button") Read entry →

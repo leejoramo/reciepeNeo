@@ -41,7 +41,7 @@ export function listContentTypes(): ContentTypeModule[] {
   return Array.from(typeRegistry.values())
 }
 
-// ── Built-in Type: Recipe ──────────────────────────────────────────────────────
+// ── Built-in Content Types ─────────────────────────────────────────────────────
 
 registerContentType({
   id: 'recipe',
@@ -52,4 +52,37 @@ registerContentType({
   editorTemplate: 'editor_recipe.pug',
   getSchema: () => loadSchemaContentType('recipes').definition,
   getWorkflow: () => loadSchemaContentType('recipes').workflow,
+})
+
+registerContentType({
+  id: 'blog-entry',
+  label: 'Blog Entry',
+  pluralLabel: 'Blog Entries',
+  defaultView: 'document',
+  allowedViews: ['document', 'slideshow'],
+  editorTemplate: 'content_editor.pug',
+  getSchema: () => loadSchemaContentType('blog-entry').definition,
+  getWorkflow: () => loadSchemaContentType('blog-entry').workflow,
+})
+
+registerContentType({
+  id: 'page',
+  label: 'Page',
+  pluralLabel: 'Pages',
+  defaultView: 'document',
+  allowedViews: ['document', 'slideshow'],
+  editorTemplate: 'content_editor.pug',
+  getSchema: () => loadSchemaContentType('page').definition,
+  getWorkflow: () => loadSchemaContentType('page').workflow,
+})
+
+registerContentType({
+  id: 'procedure',
+  label: 'Procedure',
+  pluralLabel: 'Procedures',
+  defaultView: 'procedure',
+  allowedViews: ['procedure', 'document', 'slideshow'],
+  editorTemplate: 'content_editor.pug',
+  getSchema: () => loadSchemaContentType('procedure').definition,
+  getWorkflow: () => loadSchemaContentType('procedure').workflow,
 })
