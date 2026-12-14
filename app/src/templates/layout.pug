@@ -33,6 +33,15 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
     - const overflowSections = sectionsList.slice(6)
     - const notifTotal = user && user.id > 0 && notificationCounts ? notificationCounts.totalBadgeCount : 0
     - const notifUrgent = user && user.id > 0 && notificationCounts ? notificationCounts.needsAckCount : 0
+    - const canScope = (perm, targetScope) => Boolean(hasPermissionForScope ? hasPermissionForScope(perm, targetScope) : (hasPermission && hasPermission(perm)))
+    - const canInventory = canScope('inventory:read', '/inventory')
+    - const canStats = canScope('admin:stats', '/stats')
+    - const canValidate = canScope('admin:validate', '/validate-all')
+    - const canApiDocs = canScope('api:docs', '/api/docs')
+    - const canManageContent = canScope('content:manage', '/admin/sections')
+    - const canAdminUsers = canScope('admin:users', '/admin/users')
+    - const canExport = canScope('admin:export', '/export-all')
+    - const hasAnyTool = Boolean(canStats || canValidate || canApiDocs || canManageContent || canAdminUsers)
 
     header.site-header
       .container.site-header-inner
@@ -41,7 +50,7 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
 
           nav.site-nav-utility(aria-label="System navigation")
             ul.nav-utility-links
-              if hasPermission && hasPermission('inventory:read')
+              if canInventory
                 - const isInvActive = activePath === '/inventory' || activePath.startsWith('/inventory/')
                 li
                   a(
@@ -49,19 +58,23 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                     class=(isInvActive ? 'is-active' : ''),
                     aria-current=(isInvActive ? 'page' : undefined)
                   ) Inventory
-              li
-                details.nav-dropdown
-                  summary Tools
-                  .nav-dropdown-menu(role="menu")
-                    a(href=url('/stats'), role="menuitem") Stats
-                    a(href=url('/validate-all'), role="menuitem") Audit
-                    a(href=url('/api/docs'), role="menuitem") API Docs
-                    if hasPermission && hasPermission('content:manage')
-                      a(href=url('/admin/sections'), role="menuitem") Sections
-                    if hasPermission && hasPermission('admin:users')
-                      a(href=url('/admin/users'), role="menuitem") Users
-                      a(href=url('/admin/health'), role="menuitem") Health
-                      a(href=url('/admin/logs'), role="menuitem") Logs
+              if hasAnyTool
+                li
+                  details.nav-dropdown
+                    summary Tools
+                    .nav-dropdown-menu(role="menu")
+                      if canStats
+                        a(href=url('/stats'), role="menuitem") Stats
+                      if canValidate
+                        a(href=url('/validate-all'), role="menuitem") Audit
+                      if canApiDocs
+                        a(href=url('/api/docs'), role="menuitem") API Docs
+                      if canManageContent
+                        a(href=url('/admin/sections'), role="menuitem") Sections
+                      if canAdminUsers
+                        a(href=url('/admin/users'), role="menuitem") Users
+                        a(href=url('/admin/health'), role="menuitem") Health
+                        a(href=url('/admin/logs'), role="menuitem") Logs
               if user && user.id > 0
                 - const isNotifActive = activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations'
                 li
@@ -189,7 +202,7 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
         .mobile-nav-col
           h3.mobile-nav-heading System
           ul.mobile-nav-list
-            if hasPermission && hasPermission('inventory:read')
+            if canInventory
               li
                 a(
                   href=url('/inventory'),
@@ -201,16 +214,19 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                   href=url('/notifications'),
                   class=(activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations' ? 'is-active' : '')
                 )= notifTotal > 0 ? `Notifications (${notifTotal})` : 'Notifications'
-            li
-              a(href=url('/stats'), class=(activePath === '/stats' ? 'is-active' : '')) Stats
-            li
-              a(href=url('/validate-all'), class=(activePath === '/validate-all' ? 'is-active' : '')) Audit
-            li
-              a(href=url('/api/docs'), class=(activePath === '/api/docs' ? 'is-active' : '')) API Docs
-            if hasPermission && hasPermission('content:manage')
+            if canStats
+              li
+                a(href=url('/stats'), class=(activePath === '/stats' ? 'is-active' : '')) Stats
+            if canValidate
+              li
+                a(href=url('/validate-all'), class=(activePath === '/validate-all' ? 'is-active' : '')) Audit
+            if canApiDocs
+              li
+                a(href=url('/api/docs'), class=(activePath === '/api/docs' ? 'is-active' : '')) API Docs
+            if canManageContent
               li
                 a(href=url('/admin/sections'), class=(activePath === '/admin/sections' ? 'is-active' : '')) Sections
-            if hasPermission && hasPermission('admin:users')
+            if canAdminUsers
               li
                 a(href=url('/admin/users'), class=(activePath === '/admin/users' || activePath.startsWith('/admin/users/') ? 'is-active' : '')) Users
               li
@@ -275,12 +291,13 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
 
     footer.site-footer.container
       small
-        | recipeNeo · Mountain Time (America/Denver) ·
-        |
-        a(href=url('/export-all')) Export ZIP
-        |  ·
-        |
-        a(href=url('/api/docs')) REST API
+        | recipeNeo · Mountain Time (America/Denver)
+        if canExport
+          |  · 
+          a(href=url('/export-all')) Export ZIP
+        if canApiDocs
+          |  · 
+          a(href=url('/api/docs')) REST API
 
     script(type="module", src=url(`/static/js/core.js?v=${assetVersion}`), nonce=nonce)
     script(type="module", src=url(`/static/js/global-search.js?v=${assetVersion}`), nonce=nonce)

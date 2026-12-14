@@ -45,7 +45,7 @@ block content
 
       +workflowActions(workflow.allowedActions, mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'))
 
-    if mode === 'edit'
+    if mode === 'edit' && canDelete
       hr
       form#delete-recipe-form(action=url(`/recipes/${stored.id}/delete`), method="POST")
         button.outline(type="submit", data-action="confirm-delete-recipe") Delete This Recipe

@@ -3,8 +3,9 @@
  */
 
 import { Elysia } from 'elysia'
+import { userHasPermissionForScope } from '@/content/contentService'
 import { getDatabase } from '@/database/sqlite'
-import { type AuthUser, requirePermission, userHasPermission } from '@/guards/auth'
+import { type AuthUser, requirePermission } from '@/guards/auth'
 import {
   getInventoryItemBySlug,
   getUnmatchedInbox,
@@ -34,8 +35,12 @@ export const webInventoryRoutes = new Elysia()
     (ctx) => {
       ensureInitialRecipeSync()
       const user = (ctx as unknown as { user?: AuthUser | null }).user ?? null
-      const tab = ctx.query.tab === 'unmatched' ? 'unmatched' : 'stock'
-      const isBulkMode = tab === 'stock' && ctx.query.mode === 'bulk'
+      const canWrite = userHasPermissionForScope(user, 'inventory:write', '/inventory')
+      const canManage = userHasPermissionForScope(user, 'inventory:manage', '/inventory')
+      const canEditRecipes = userHasPermissionForScope(user, 'content:edit', '/recipes')
+      const canReviewUnmatched = canWrite || canEditRecipes
+      const tab = ctx.query.tab === 'unmatched' && canReviewUnmatched ? 'unmatched' : 'stock'
+      const isBulkMode = tab === 'stock' && canWrite && ctx.query.mode === 'bulk'
       const stockFilter =
         ctx.query.stock === 'low' || ctx.query.stock === 'out' ? ctx.query.stock : 'all'
       const q = typeof ctx.query.q === 'string' ? ctx.query.q.trim() : ''
@@ -81,9 +86,10 @@ export const webInventoryRoutes = new Elysia()
         isBulkMode,
         stockFilter,
         q,
-        canWrite: userHasPermission(user, 'inventory:write'),
-        canManage: userHasPermission(user, 'inventory:manage'),
-        canEditRecipes: userHasPermission(user, 'content:edit'),
+        canWrite,
+        canManage,
+        canEditRecipes,
+        canReviewUnmatched,
       })
     },
     { beforeHandle: requirePermission('inventory:read') },
@@ -135,8 +141,8 @@ export const webInventoryRoutes = new Elysia()
         defaultReceiveUnit,
         defaultCountUnit,
         locations,
-        canWrite: userHasPermission(user, 'inventory:write'),
-        canManage: userHasPermission(user, 'inventory:manage'),
+        canWrite: userHasPermissionForScope(user, 'inventory:write', '/inventory'),
+        canManage: userHasPermissionForScope(user, 'inventory:manage', '/inventory'),
       })
     },
     { beforeHandle: requirePermission('inventory:read') },

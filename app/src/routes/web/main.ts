@@ -83,6 +83,7 @@ export const webMainRoutes = new Elysia()
         sectionCards,
         recentOtherUpdates,
         recentRecipes,
+        canCreateRecipe: userHasPermissionForScope(user, 'content:create', '/recipes'),
         stats,
         categoryCards,
       })
@@ -113,6 +114,7 @@ export const webMainRoutes = new Elysia()
       return renderPug('recipes.pug', {
         title: q ? `Search: ${q}` : 'Search Recipes',
         recipes: results,
+        canCreateRecipe: userHasPermissionForScope(user, 'content:create', '/recipes'),
         categories: Array.from(new Set(all.map((r) => r.category))).sort(),
         activeCategory: '',
         activeTag: '',

@@ -92,7 +92,7 @@ block content
       h2 Recently Updated Recipes
       a(href=url('/recipes')) Browse all recipes →
     if recentRecipes.length === 0
-      +emptyState('No recipes found yet.', { label: 'Create your first recipe', href: url('/recipes/new') })
+      +emptyState('No recipes found yet.', canCreateRecipe ? { label: 'Create your first recipe', href: url('/recipes/new') } : undefined)
     else
       .recipe-grid
         each item in recentRecipes

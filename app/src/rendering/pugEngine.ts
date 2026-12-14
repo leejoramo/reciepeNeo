@@ -138,6 +138,8 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
           csrfToken,
           user,
           hasPermission,
+          hasPermissionForScope: (perm: Permission, targetScope: string) =>
+            userHasPermissionForScope(user, perm, targetScope),
           flash,
           currentPath,
           notificationCounts,

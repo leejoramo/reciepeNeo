@@ -103,6 +103,7 @@ export const webRecipeRoutes = new Elysia()
         title: categoryMeta ? categoryMeta.title : 'All Recipes',
         breadcrumbs,
         editorial,
+        canCreateRecipe: canCreate,
         categoryMeta,
         recipes: paged,
         categories,
@@ -232,10 +233,16 @@ export const webRecipeRoutes = new Elysia()
       const { visibleThreads, olderResolvedThreads } = groupCommentThreads(comments)
       const viewerInitials = getAuthorInitials(user?.displayName || '', user?.username || 'Me')
       const isArchivedRecipe = stored.recipe.status.trim().toLowerCase() === 'archived'
+      const isDraftRecipe = stored.recipe.status.trim().toLowerCase() === 'draft'
+      const isOwner =
+        Boolean(user && stored.recipe.author) &&
+        stored.recipe.author.trim().toLowerCase() === user!.username.trim().toLowerCase()
       const isThreadMuted = user && user.id > 0 ? isTargetMuted(user.id, 'recipes', stored.id) : false
       const itemScope = scopeFor('recipes', stored.category, stored.slug)
-      const canEditRecipe =
-        !isArchivedRecipe && userHasPermissionForScope(user, 'content:edit', itemScope)
+      const canEditRecipe = isArchivedRecipe
+        ? userHasPermissionForScope(user, 'content:publish', itemScope)
+        : userHasPermissionForScope(user, 'content:edit', itemScope) ||
+          (isDraftRecipe && isOwner && userHasPermissionForScope(user, 'content:create', itemScope))
       let complianceIssues: {
         errors: string[]
         warnings: string[]
@@ -243,7 +250,7 @@ export const webRecipeRoutes = new Elysia()
         auditHref?: string
         contentLabel: string
       } | null = null
-      if (canEditRecipe) {
+      if (!isArchivedRecipe && canEditRecipe) {
         const validation = validateRecipeMarkdown(stored.rawContent)
         if (validation.errors.length > 0 || validation.warnings.length > 0) {
           complianceIssues = {
@@ -261,7 +268,9 @@ export const webRecipeRoutes = new Elysia()
         ? getRecipeHighlights(stored.id)
         : []
       const ingredientsHtml = decorateIngredientsHtml(rawIngredientsHtml, inventoryHighlights)
-      const canWriteInventory = userHasPermission(user, 'inventory:write') && !isArchivedRecipe
+      const canViewInventoryPage = userHasPermissionForScope(user, 'inventory:read', '/inventory')
+      const canWriteInventory =
+        userHasPermissionForScope(user, 'inventory:write', '/inventory') && !isArchivedRecipe
 
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
@@ -281,7 +290,9 @@ export const webRecipeRoutes = new Elysia()
         ingredientsHtml,
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
         hasInventoryHighlights: inventoryHighlights.length > 0,
+        canViewInventoryPage,
         canWriteInventory,
+        canEditRecipe,
         complianceIssues,
         images,
         comments,

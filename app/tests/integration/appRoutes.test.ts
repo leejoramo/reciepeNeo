@@ -289,6 +289,8 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
       expect(editorHtml).toContain('compliance-banner')
       expect(editorHtml).toContain('No tags defined in frontmatter')
       expect(editorHtml).toContain('/recipeNeo/recipes/dessert/minimal-toast/edit')
+      expect(editorHtml).toContain('<summary>Tools</summary>')
+      expect(editorHtml).toContain('/recipeNeo/export-all')
 
       const readerView = await app.handle(
         new Request('http://localhost/recipeNeo/recipes/dessert/minimal-toast?scale=1', {
@@ -298,6 +300,13 @@ describe('Integration: REST API & Web Routes (with APP_PREFIX=/recipeNeo)', () =
       expect(readerView.status).toBe(200)
       const readerHtml = await readerView.text()
       expect(readerHtml).not.toContain('compliance-banner')
+      expect(readerHtml).not.toContain('/recipeNeo/recipes/dessert/minimal-toast/edit')
+      expect(readerHtml).not.toContain('<summary>Tools</summary>')
+      expect(readerHtml).not.toContain('/recipeNeo/inventory')
+      expect(readerHtml).not.toContain('/recipeNeo/stats')
+      expect(readerHtml).not.toContain('/recipeNeo/validate-all')
+      expect(readerHtml).not.toContain('/recipeNeo/api/docs')
+      expect(readerHtml).not.toContain('/recipeNeo/export-all')
     } finally {
       process.env.AUTH_ENABLED = 'false'
     }

@@ -43,30 +43,30 @@ block content
     .inventory-detail-grid
       article.inventory-panel
         h2 Pack &amp; Unit Conversions
-        - const convLinesText = detail.conversions.map((c) => c.notes || `${c.unit_name.split(' (')[0]}, ${c.display_amount || `${c.to_base_factor} ${item.base_unit}`}`).join('\n')
-        p.inventory-help-text
-          | One pack per line: 
-          if item.base_unit === 'g'
-            code bag, 50 lbs
-            | , 
-            code bag, 25 lbs
-            | , 
-            code box, 10 kg
-            | , or 
-            code case, 6, 5 lbs
-          else if item.base_unit === 'ml'
-            code jug, 1 gal
-            | , 
-            code case, 6, 1 gal
-            | , or 
-            code case, 12, 0.5 l
-          else
-            code case, 32
-            | , 
-            code case, 12
-            | , or 
-            code flat, 30
         if canWrite
+          - const convLinesText = detail.conversions.map((c) => c.notes || `${c.unit_name.split(' (')[0]}, ${c.display_amount || `${c.to_base_factor} ${item.base_unit}`}`).join('\n')
+          p.inventory-help-text
+            | One pack per line: 
+            if item.base_unit === 'g'
+              code bag, 50 lbs
+              | , 
+              code bag, 25 lbs
+              | , 
+              code box, 10 kg
+              | , or 
+              code case, 6, 5 lbs
+            else if item.base_unit === 'ml'
+              code jug, 1 gal
+              | , 
+              code case, 6, 1 gal
+              | , or 
+              code case, 12, 0.5 l
+            else
+              code case, 32
+              | , 
+              code case, 12
+              | , or 
+              code flat, 30
           form.inventory-pack-textarea-form(data-pack-textarea-form=item.slug)
             label.sr-only(for="pack-conversions-text") Pack and unit conversions
             textarea#pack-conversions-text(

@@ -70,6 +70,7 @@ function renderRecipeEditorView(
     newCategoryValue?: string
     fieldErrors?: Record<string, string>
     errors?: string[]
+    canDelete?: boolean
   },
 ): string {
   const contentType = getContentType('recipes')
@@ -121,6 +122,7 @@ function renderRecipeEditorView(
         : 'New Recipe',
     mode: options.mode,
     stored: options.stored,
+    canDelete: Boolean(options.canDelete),
     baseRevision: options.stored ? computeDocumentRevision(options.stored.rawContent) : '',
     existingTags,
     fields,
@@ -332,6 +334,7 @@ export const webEditorRoutes = new Elysia()
         currentState,
         userRoles: getEffectiveRolesForContent(user, itemScope, stored.recipe.author, false),
         values: recipeToFormValues(stored),
+        canDelete: userHasPermissionForScope(user, 'content:delete', itemScope),
       })
     },
     { beforeHandle: requirePermission('content:create') },

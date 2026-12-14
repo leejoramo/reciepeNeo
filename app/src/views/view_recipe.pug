@@ -12,6 +12,11 @@ block content
     - if (typeof useScript === 'function') useScript('/static/js/recipe-inventory.js')
   article
     header
+      - const recipeActions = []
+      - if (canEditRecipe) recipeActions.push({ icon: 'edit', href: url(`/recipes/${stored.id}/edit`), label: 'Edit recipe', title: 'Edit recipe' })
+      - recipeActions.push({ icon: 'markdown', href: url(`/recipes/${stored.id}.md`), label: 'View raw Markdown', title: 'Raw Markdown' })
+      - recipeActions.push({ icon: 'json', href: url(`/recipes/${stored.id}.json`), label: 'View JSON', title: 'JSON' })
+      - recipeActions.push({ icon: 'print', action: 'print-recipe', label: 'Print recipe', title: 'Print recipe' })
       +contentHeader({
         breadcrumbs: [
           { label: 'Recipes', href: '/recipes' },
@@ -20,12 +25,7 @@ block content
         ],
         title: recipe.title,
         actionsAriaLabel: 'Recipe actions',
-        actions: [
-          { icon: 'edit', href: url(`/recipes/${stored.id}/edit`), label: 'Edit recipe', title: 'Edit recipe' },
-          { icon: 'markdown', href: url(`/recipes/${stored.id}.md`), label: 'View raw Markdown', title: 'Raw Markdown' },
-          { icon: 'json', href: url(`/recipes/${stored.id}.json`), label: 'View JSON', title: 'JSON' },
-          { icon: 'print', action: 'print-recipe', label: 'Print recipe', title: 'Print recipe' },
-        ],
+        actions: recipeActions,
         category: {
           label: stored.category,
           href: url(`/recipes?category=${encodeURIComponent(stored.category)}`),
@@ -122,8 +122,9 @@ block content
             unitOptions: [],
             idPrefix: 'sa_popover',
           })
-        p
-          a(href=url('/inventory'), data-inspect-link="true") View full item &amp; history →
+        if canViewInventoryPage
+          p
+            a(href=url('/inventory'), data-inspect-link="true") View full item &amp; history →
 
       if canWriteInventory
         +modalDialog({

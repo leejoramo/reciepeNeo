@@ -38,10 +38,11 @@ block content
         href=url('/inventory?tab=stock&stock=low'),
         class=(activeTab === 'stock' && stockFilter === 'low' ? 'is-active' : '')
       )= `Low / Out (${lowCount})`
-      a.inventory-tab(
-        href=url('/inventory?tab=unmatched'),
-        class=(activeTab === 'unmatched' ? 'is-active' : '')
-      )= `Unmatched in Recipes (${unmatchedEntries.length})`
+      if canReviewUnmatched
+        a.inventory-tab(
+          href=url('/inventory?tab=unmatched'),
+          class=(activeTab === 'unmatched' ? 'is-active' : '')
+        )= `Unmatched in Recipes (${unmatchedEntries.length})`
 
     if activeTab === 'stock'
       form.inventory-search-form(method="GET", action=url('/inventory'))
@@ -59,8 +60,8 @@ block content
 
       if items.length === 0
         +emptyState(
-          'No ingredients tracked yet. Add an ingredient or review unmatched ingredients extracted from your recipes.',
-          unmatchedEntries.length > 0
+          'No ingredients tracked yet.',
+          canReviewUnmatched && unmatchedEntries.length > 0
             ? { label: `Review ${unmatchedEntries.length} Unmatched Ingredients`, href: url('/inventory?tab=unmatched') }
             : undefined
         )

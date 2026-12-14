@@ -46,7 +46,7 @@ block content
     })
 
   if recipes.length === 0
-    +emptyState('No recipes matched your filter criteria.', { label: 'Create a Recipe', href: url('/recipes/new') })
+    +emptyState('No recipes matched your filter criteria.', canCreateRecipe ? { label: 'Create a Recipe', href: url('/recipes/new') } : undefined)
   else
     .recipe-grid
       each item in recipes
