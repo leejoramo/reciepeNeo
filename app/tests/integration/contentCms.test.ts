@@ -329,7 +329,10 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
       }),
     )
     expect(adminPage.status).toBe(200)
-    expect(await adminPage.text()).toContain('Content Sections')
+    const adminHtml = await adminPage.text()
+    expect(adminHtml).toContain('Content Sections')
+    expect(adminHtml).toContain('data-sortable-list="/admin/sections/reorder"')
+    expect(adminHtml).toContain('Direct Permissions')
 
     const createSec = await app.handle(
       new Request('http://localhost/admin/sections/create', {
@@ -343,6 +346,7 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
           _csrf: adminCsrf,
           title: 'Training Guides',
           slug: 'training',
+          icon: 'graduation-cap',
           pathStrategy: 'nested',
           view: 'tree',
           allowedTypes: 'page, procedure',
@@ -351,6 +355,84 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
       }),
     )
     expect(createSec.status).toBe(302)
+
+    // 2b. Reorder sections via POST /admin/sections/reorder
+    const reorderRes = await app.handle(
+      new Request('http://localhost/admin/sections/reorder', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: JSON.stringify({ order: ['training', 'blog', 'policies'] }),
+      }),
+    )
+    expect(reorderRes.status).toBe(200)
+    const reorderJson = (await reorderRes.json()) as { ok: boolean; order: string[] }
+    expect(reorderJson.ok).toBe(true)
+    expect(reorderJson.order[0]).toBe('training')
+
+    // 2c. Grant & revoke a direct user permission on /training from /admin/sections
+    const grantRes = await app.handle(
+      new Request('http://localhost/admin/sections/training/grants', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: adminCsrf,
+          principal: 'user:2',
+          roleName: 'Editor',
+        }).toString(),
+      }),
+    )
+    expect(grantRes.status).toBe(302)
+
+    const afterGrantPage = await app.handle(
+      new Request('http://localhost/admin/sections?open=training', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    const afterGrantHtml = await afterGrantPage.text()
+    expect(afterGrantHtml).toContain('@staffreader')
+    expect(afterGrantHtml).toContain('id="sec-training" data-sort-item="training" open')
+    const revokeMatch = afterGrantHtml.match(/\/admin\/sections\/training\/grants\/(\d+)\/revoke/)
+    expect(revokeMatch).not.toBeNull()
+
+    const revokeRes = await app.handle(
+      new Request(`http://localhost/admin/sections/training/grants/${revokeMatch![1]}/revoke`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({ _csrf: adminCsrf }).toString(),
+      }),
+    )
+    expect(revokeRes.status).toBe(302)
+
+    // Non-admin:users cannot grant section permissions
+    const readerCsrf = generateCsrfToken(readerSession)
+    const forbiddenGrant = await app.handle(
+      new Request('http://localhost/admin/sections/training/grants', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${readerSession}`,
+          'x-csrf-token': readerCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: readerCsrf,
+          principal: 'user:2',
+          roleName: 'Editor',
+        }).toString(),
+      }),
+    )
+    expect(forbiddenGrant.status).toBe(403)
 
     const trainingPage = await app.handle(
       new Request('http://localhost/training', {

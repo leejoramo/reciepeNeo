@@ -2732,6 +2732,322 @@ button.comment-picker-user-pill.is-locked {
   color: var(--rs-danger-fg);
 }
 
+/* ── Condensed Collapsible Content Sections Manager (/admin/sections) ────── */
+.hub-section-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.section-create-panel {
+  margin-bottom: 0.85rem;
+}
+
+.section-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+details.section-card {
+  margin: 0;
+  border: 1px solid var(--rs-border);
+  border-radius: 0.55rem;
+  background: var(--pico-card-background-color, var(--pico-background-color));
+  transition: border-color 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+}
+
+details.section-card.is-dragging {
+  opacity: 0.55;
+  border-color: var(--pico-primary);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 16%);
+}
+
+details.section-card > summary.section-card-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  margin: 0;
+  list-style: none;
+  cursor: pointer;
+  line-height: 1.3;
+}
+
+details.section-card > summary.section-card-summary::-webkit-details-marker {
+  display: none;
+}
+
+details.section-card > summary.section-card-summary::after {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+details.section-card[open] > summary.section-card-summary {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--rs-border);
+  background: var(--rs-surface-muted);
+  border-radius: 0.55rem 0.55rem 0 0;
+}
+
+.section-sort-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+.sort-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  border-radius: 0.25rem;
+  color: var(--pico-muted-color);
+  cursor: grab;
+}
+
+.sort-handle:hover {
+  background: var(--rs-surface-muted);
+  color: var(--pico-color);
+}
+
+button.sort-step-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  border-radius: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--pico-muted-color);
+  cursor: pointer;
+}
+
+button.sort-step-btn:hover {
+  background: var(--rs-surface-muted);
+  color: var(--pico-primary);
+}
+
+button.sort-step-btn:focus-visible {
+  outline: 2px solid var(--pico-primary);
+}
+
+.section-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 0.4rem;
+  background: var(--rs-surface-muted);
+  color: var(--pico-primary);
+  flex-shrink: 0;
+}
+
+.section-card-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.section-card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+
+.section-card-title {
+  font-size: 0.98rem;
+}
+
+.section-card-title-row .chip {
+  padding: 0.08rem 0.45rem;
+  font-size: 0.74rem;
+}
+
+.section-card-desc {
+  color: var(--pico-muted-color);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-card-body {
+  padding: 0.75rem;
+}
+
+.section-card-feedback {
+  margin-bottom: 0.65rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--rs-status-published-border);
+  background: var(--rs-status-published-bg);
+  color: var(--rs-status-published-fg);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.section-card-feedback.is-error {
+  border-color: var(--rs-danger-border);
+  background: color-mix(in srgb, var(--rs-danger-fg) 10%, transparent);
+  color: var(--rs-danger-fg);
+}
+
+.section-card-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+@media (min-width: 860px) {
+  .section-card-grid.has-permissions {
+    grid-template-columns: 1.25fr 1fr;
+  }
+}
+
+.section-compact-form label {
+  font-size: 0.82rem;
+  margin-bottom: 0.45rem;
+}
+
+.section-compact-form input,
+.section-compact-form select {
+  margin-bottom: 0;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.88rem;
+  height: auto;
+}
+
+.section-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.section-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.section-checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.section-checkbox-inline input {
+  margin: 0;
+}
+
+.section-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.section-card-actions a,
+.section-card-actions button {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+  margin: 0;
+  width: auto;
+}
+
+.section-grants-panel {
+  border: 1px solid var(--rs-border);
+  border-radius: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--rs-surface-muted);
+}
+
+.section-grants-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.section-grants-header a {
+  font-size: 0.78rem;
+}
+
+.section-grants-empty {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--pico-muted-color);
+}
+
+.section-grants-list {
+  list-style: none;
+  margin: 0 0 0.55rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.section-grant-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.25rem 0.45rem;
+  border-radius: 0.3rem;
+  background: var(--pico-card-background-color, var(--pico-background-color));
+  border: 1px solid var(--rs-border);
+  font-size: 0.82rem;
+}
+
+.section-grant-row .chip {
+  padding: 0.05rem 0.4rem;
+  font-size: 0.72rem;
+}
+
+button.section-grant-revoke {
+  padding: 0.05rem 0.45rem;
+  min-height: 0;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.section-grant-add-form {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 0.35rem;
+  align-items: center;
+  margin: 0;
+}
+
+.section-grant-add-form select,
+.section-grant-add-form button {
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.82rem;
+  height: auto;
+  width: 100%;
+}
+
 .cms-breadcrumbs {
   margin: 0 0 0.85rem;
   font-size: 0.86rem;

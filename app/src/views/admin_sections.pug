@@ -1,32 +1,39 @@
 extends /templates/layout
 include /templates/components/breadcrumbs
+include /templates/components/icon
 
 block content
+  - if (typeof useScript === 'function') useScript('/static/js/sortable-list.js')
   +breadcrumbs([{ label: 'Home', href: '/' }, { label: 'Content Sections' }])
-  section
+
+  section.sections-admin-page
     header.cms-folder-header
       h1 Content Sections
-      p.cms-folder-desc Create top-level sections under <code>/content/</code> and configure their default views, allowed content types, and navigation order.
+      p.cms-folder-desc Drag cards by the handle (or use ↑/↓) to set top-nav order. Expand any section to edit settings or manage direct user &amp; group permissions.
 
-    details.cms-inline-panel
+    #sections-sort-status.inventory-status-bar(role="status", aria-live="polite", hidden)
+
+    details.cms-inline-panel.section-create-panel
       summary + Create New Section
-      form(action=url('/admin/sections/create'), method="POST")
-        .grid
+      form.section-compact-form(action=url('/admin/sections/create'), method="POST")
+        .section-form-grid
           label
-            | Section Title
+            | Title
             input(type="text", name="title", required, placeholder="e.g. Training Guides")
           label
             | URL Slug (optional)
             input(type="text", name="slug", placeholder="e.g. training")
-        label
-          | Description
-          input(type="text", name="description", placeholder="Short description shown on the Workspace Hub...")
-        .grid
           label
-            | Folder Path Strategy
+            | Icon
+            select(name="icon")
+              each opt in iconOptions
+                option(value=opt.id)= opt.label
+        .section-form-grid
+          label
+            | Directory Style
             select(name="pathStrategy")
-              option(value="nested") Nested Directory Tree (Policies / SOPs)
-              option(value="date") Date-Based Journal (YYYY/MM)
+              option(value="nested") Nested Tree (Policies / SOPs)
+              option(value="date") Date Journal (YYYY/MM)
               option(value="category") Category Cards (2-level)
           label
             | Default View
@@ -34,43 +41,139 @@ block content
               each v in folderViews
                 option(value=v.id)= v.label
           label
-            | Nav Order
-            input(type="number", name="navOrder", value="60")
+            | Allowed Types
+            input(type="text", name="allowedTypes", value="page", placeholder="e.g. page, procedure")
         label
-          | Allowed Content Types (comma-separated)
-          input(type="text", name="allowedTypes", value="page", placeholder="e.g. page, procedure")
+          | Description
+          input(type="text", name="description", placeholder="Short description shown on the Workspace Hub...")
         button(type="submit") Create Section
 
-    each sec in sections
-      article
-        header.cms-doc-title-row
-          h2
-            a(href=url(`/${sec.sectionId}`))= sec.title
-          span.chip= `/${sec.sectionId}`
-          span.chip= sec.pathStrategy
-        form(action=url(`/admin/sections/${encodeURIComponent(sec.sectionId)}/update`), method="POST")
-          .grid
-            label
-              | Title
-              input(type="text", name="title", value=sec.title, required)
-            label
-              | Default View
-              select(name="view")
-                each v in folderViews
-                  option(value=v.id, selected=(sec.view === v.id ? true : undefined))= v.label
-            label
-              | Nav Order
-              input(type="number", name="navOrder", value=sec.navOrder)
-          label
-            | Description
-            input(type="text", name="description", value=sec.description)
-          .grid
-            label
-              | Allowed Types (comma-separated)
-              input(type="text", name="allowedTypes", value=sec.allowedTypes.join(', '))
-            label
-              input(type="checkbox", name="showInNav", value="1", checked=(sec.showInNav ? true : undefined))
-              |  Show in top navigation
-          .cms-editor-actions
-            a.outline(href=url(`/admin/users?scope=${encodeURIComponent(sec.scopePath)}`), role="button") Permissions
-            button(type="submit") Save Section
+    .section-cards-stack(
+      data-sortable-list=url('/admin/sections/reorder'),
+      data-sortable-status="#sections-sort-status"
+    )
+      each sec, idx in sections
+        - const secGrants = grantsByScope && grantsByScope[sec.scopePath] ? grantsByScope[sec.scopePath] : []
+        - const isCardOpen = openSectionId === sec.sectionId
+        details.section-card(
+          id=`sec-${sec.sectionId}`,
+          data-sort-item=sec.sectionId,
+          open=(isCardOpen ? true : undefined)
+        )
+          summary.section-card-summary
+            .section-sort-controls
+              span.sort-handle(
+                data-sort-handle="true",
+                title="Drag to reorder navigation",
+                aria-hidden="true"
+              )
+                +icon('grip-vertical', 16)
+              button.sort-step-btn(
+                type="button",
+                data-sort-move="up",
+                aria-label=`Move ${sec.title} up`,
+                title="Move up"
+              ) ↑
+              button.sort-step-btn(
+                type="button",
+                data-sort-move="down",
+                aria-label=`Move ${sec.title} down`,
+                title="Move down"
+              ) ↓
+            span.section-icon-badge(aria-hidden="true")
+              +icon(sec.icon || 'folder', 18)
+            .section-card-summary-main
+              .section-card-title-row
+                strong.section-card-title= sec.title
+                span.chip= `/${sec.sectionId}`
+                span.chip= sec.pathStrategy
+                if !sec.showInNav
+                  span.chip Hidden from Nav
+              if sec.description
+                small.section-card-desc= sec.description
+
+          .section-card-body
+            if isCardOpen && flash && flash.text
+              .section-card-feedback(class=`is-${flash.type || 'info'}`, role="status", aria-live="polite")= flash.text
+            .section-card-grid(class=(canAdminUsers ? 'has-permissions' : ''))
+              form.section-compact-form(
+                action=url(`/admin/sections/${encodeURIComponent(sec.sectionId)}/update`),
+                method="POST"
+              )
+                .section-form-grid
+                  label
+                    | Title
+                    input(type="text", name="title", value=sec.title, required)
+                  label
+                    | Icon
+                    select(name="icon")
+                      each opt in iconOptions
+                        option(
+                          value=opt.id,
+                          selected=((sec.icon || 'folder') === opt.id ? true : undefined)
+                        )= opt.label
+                .section-form-grid
+                  label
+                    | Default View
+                    select(name="view")
+                      each v in folderViews
+                        option(value=v.id, selected=(sec.view === v.id ? true : undefined))= v.label
+                  label
+                    | Allowed Types
+                    input(type="text", name="allowedTypes", value=sec.allowedTypes.join(', '))
+                label
+                  | Description
+                  input(type="text", name="description", value=sec.description)
+                .section-form-footer
+                  label.section-checkbox-inline
+                    input(type="checkbox", name="showInNav", value="1", checked=(sec.showInNav ? true : undefined))
+                    |  Show in top nav
+                  .section-card-actions
+                    a.outline(href=url(`/${sec.sectionId}`), role="button") Open
+                    button(type="submit") Save
+
+              if canAdminUsers
+                .section-grants-panel
+                  header.section-grants-header
+                    strong= `Direct Permissions (${sec.scopePath})`
+                    a(href=url(`/admin/users?scope=${encodeURIComponent(sec.scopePath)}`)) Full RBAC →
+                  if secGrants.length === 0
+                    p.section-grants-empty No direct grants on this section yet.
+                  else
+                    ul.section-grants-list
+                      each g in secGrants
+                        li.section-grant-row
+                          span.section-grant-principal
+                            strong= g.principal_type === 'user' ? `@${g.principal_name}` : g.principal_name
+                            |  · 
+                            span.chip= g.role_name
+                          form.cms-inline-form(
+                            action=url(`/admin/sections/${encodeURIComponent(sec.sectionId)}/grants/${g.id}/revoke`),
+                            method="POST"
+                          )
+                            button.outline.section-grant-revoke(
+                              type="submit",
+                              title=`Revoke ${g.role_name} from ${g.principal_name}`,
+                              aria-label=`Revoke ${g.role_name} from ${g.principal_name}`
+                            ) ×
+
+                  form.section-grant-add-form(
+                    action=url(`/admin/sections/${encodeURIComponent(sec.sectionId)}/grants`),
+                    method="POST"
+                  )
+                    label.sr-only(for=`grant_principal_${sec.sectionId}`) User or Group
+                    select(id=`grant_principal_${sec.sectionId}`, name="principal", required)
+                      option(value="") User or Group...
+                      if users && users.length > 0
+                        optgroup(label="Users")
+                          each u in users
+                            option(value=`user:${u.id}`)= `${u.display_name || u.username} (@${u.username})`
+                      if groups && groups.length > 0
+                        optgroup(label="Groups")
+                          each grp in groups
+                            option(value=`group:${grp.id}`)= grp.name
+                    label.sr-only(for=`grant_role_${sec.sectionId}`) Role
+                    select(id=`grant_role_${sec.sectionId}`, name="roleName", required)
+                      each r in roles
+                        option(value=r.name)= r.name
+                    button(type="submit") Grant

@@ -2,6 +2,7 @@ extends /templates/layout
 include /templates/components/chip
 include /templates/components/statGrid
 include /templates/components/emptyState
+include /templates/components/icon
 include /views/partials/recipe_card
 
 block content
@@ -63,7 +64,9 @@ block content
         each sec in sectionCards
           a.hub-section-card(href=url(sec.href))
             .hub-section-card-top
-              strong= sec.title
+              span.hub-section-card-title
+                +icon(sec.icon || 'folder', 18)
+                strong= sec.title
               span.chip= sec.count
             if sec.description
               small= sec.description

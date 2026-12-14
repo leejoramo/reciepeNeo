@@ -21,6 +21,38 @@ import type {
 /** Canonical metadata filename for both root sections and optional nested sub-folders. */
 export const FOLDER_CONFIG_FILENAME = '_folder.json'
 
+/** Curated inline SVG icon options supported for top-level content sections. */
+export const SECTION_ICON_OPTIONS: readonly { id: string; label: string }[] = [
+  { id: 'folder', label: 'Folder' },
+  { id: 'utensils', label: 'Utensils (Recipes)' },
+  { id: 'book-open', label: 'Book (Blog / Journal)' },
+  { id: 'shield', label: 'Shield (Policies)' },
+  { id: 'clipboard', label: 'Clipboard (Operating)' },
+  { id: 'wrench', label: 'Wrench (Maintenance)' },
+  { id: 'file-text', label: 'Document (Guides)' },
+  { id: 'graduation-cap', label: 'Graduation Cap (Training)' },
+  { id: 'calendar', label: 'Calendar (Schedule)' },
+  { id: 'star', label: 'Star (Featured)' },
+] as const
+
+const VALID_SECTION_ICONS = new Set(SECTION_ICON_OPTIONS.map((o) => o.id))
+
+/**
+ * Normalizes a requested section icon key against `SECTION_ICON_OPTIONS`, defaulting to `'folder'`.
+ *
+ * @param raw - Raw icon key
+ * @returns Validated icon key
+ */
+export function normalizeSectionIcon(raw: unknown): string {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase()
+    if (VALID_SECTION_ICONS.has(clean)) {
+      return clean
+    }
+  }
+  return 'folder'
+}
+
 /** Top-level URL segments reserved by application routes (never allowed as section IDs). */
 export const RESERVED_SECTION_SLUGS: ReadonlySet<string> = new Set([
   'api',
@@ -418,4 +450,69 @@ export async function writeFolderConfig(
       authorEmail: author?.authorEmail,
     })
   })
+}
+
+/**
+ * Reorders top-level content sections by assigning sequential `navOrder` values
+ * (`10, 20, 30, ...`) inside each section's `_folder.json` in a single atomic Git commit.
+ *
+ * @param orderedSectionIds - Section IDs in desired display order
+ * @param author - Optional Git author info
+ * @param contentDir - Optional content repo root
+ * @returns List of updated section IDs in their persisted order
+ */
+export async function reorderSections(
+  orderedSectionIds: string[],
+  author?: GitAuthorInfo,
+  contentDir?: string,
+): Promise<string[]> {
+  const repoRoot = path.resolve(contentDir ?? getConfig().contentDir)
+  const existing = listSections(repoRoot)
+  const byId = new Map(existing.map((s) => [s.sectionId, s]))
+
+  const finalOrder: FolderConfig[] = []
+  const seen = new Set<string>()
+  for (const rawId of orderedSectionIds) {
+    const id = String(rawId || '').trim().toLowerCase()
+    const sec = byId.get(id)
+    if (sec && !seen.has(id)) {
+      seen.add(id)
+      finalOrder.push(sec)
+    }
+  }
+  for (const sec of existing) {
+    if (!seen.has(sec.sectionId)) {
+      seen.add(sec.sectionId)
+      finalOrder.push(sec)
+    }
+  }
+
+  const changedPaths: string[] = []
+  await withRepoLock(repoRoot, async () => {
+    finalOrder.forEach((sec, index) => {
+      const nextNavOrder = (index + 1) * 10
+      const cfgPath = path.join(sec.dirPath, FOLDER_CONFIG_FILENAME)
+      const currentRaw = readRawFolderConfig(sec.dirPath) ?? {}
+      if (currentRaw.navOrder === nextNavOrder && fs.existsSync(cfgPath)) {
+        return
+      }
+      const nextRaw: RawFolderConfig = {
+        ...currentRaw,
+        navOrder: nextNavOrder,
+      }
+      fs.mkdirSync(sec.dirPath, { recursive: true })
+      fs.writeFileSync(cfgPath, `${JSON.stringify(nextRaw, null, 2)}\n`, 'utf-8')
+      changedPaths.push(path.relative(repoRoot, cfgPath))
+    })
+
+    if (changedPaths.length > 0) {
+      await gitCommitPaths(changedPaths, 'Reorder content sections navigation', {
+        repoDir: repoRoot,
+        authorName: author?.authorName,
+        authorEmail: author?.authorEmail,
+      })
+    }
+  })
+
+  return finalOrder.map((s) => s.sectionId)
 }
