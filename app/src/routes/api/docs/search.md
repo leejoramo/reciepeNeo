@@ -2,7 +2,7 @@
 
 ## `GET /api/search/index`
 
-Returns a lightweight JSON array of readable recipes, categories, tags, and (when the caller has `inventory:read`) active inventory items used by the client-side `Ctrl+K` Global Command Palette for instant fuzzy filtering.
+Returns a lightweight JSON array of readable recipes, categories, tags, all readable CMS content sections (`blog`, `policies`, `operating`, `maintenance`, and custom sections), and (when the caller has `inventory:read`) active inventory items used by the client-side `Ctrl+K` Global Command Palette for instant fuzzy filtering.
 
 ```json
 {

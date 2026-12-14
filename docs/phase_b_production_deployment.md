@@ -36,8 +36,10 @@ This document specifies the target host, production container, reverse proxy, se
 | `OIDC_CLIENT_ID` | OAuth2 Client ID | Enables built-in Authorization Code + PKCE flow automatically |
 | `OIDC_CLIENT_SECRET` | OAuth2 Client Secret | Stored encrypted via SOPS/Ansible Vault |
 | `OIDC_REDIRECT_URI` | `https://<host>/auth/oidc/callback` | Explicit callback URI registered with IdP |
-| `RECIPES_DIR` | `/data/recipes` | Mounted persistent Git repo volume |
+| `CONTENT_DIR` | `/data/content` | Mounted persistent unified Git content repo volume (recipes, blog, policies, operating, maintenance) |
 | `SQLITE_DB_PATH` | `/data/sqlite/recipeserver.sqlite` | Mounted persistent SQLite volume |
+| `FEED_MAX_INACTIVE_DAYS` | `30` | Max days since last interactive login before Atom feeds pause with a re-auth notice (`0` disables) |
+| `TRUST_PROXY` | `true` | Trust `X-Forwarded-For` from localhost Caddy for per-IP rate limiting & audit logs |
 
 ---
 
@@ -66,6 +68,13 @@ This document specifies the target host, production container, reverse proxy, se
 
 ### `recipes/` Git Backup
 - Scheduled systemd timer running `git push --quiet` to a private bare Git remote (or encrypted rsync snapshot) after verifying `recipes/` is clean.
+
+---
+
+### Built-In Runtime Operations & Guards
+- **Self-Monitoring & Alerting (`/admin/health`, `/admin/logs`):** Built-in disk/inode headroom (`statfsSync`), CPU/RAM, Linux PSI, 15m/60m HTTP traffic/bandwidth ring buffer, 6-hour throttled `system_alert` notifications to Super Users, and capped SQLite `app_logs` (`WARN`/`ERROR`) with automated 6-hour pruning + `PRAGMA incremental_vacuum`.
+- **Application DoS Guards (`src/guards/dosGuards.ts`):** Trusted-proxy IP resolution (`TRUST_PROXY=true`), per-IP sliding-window rate limits (`/login`, `/feeds/notifications/*`, `/export-all`), and in-flight concurrency capping on `/export-all`.
+- **Deferred Auth Option:** OIDC primary authentication and FastMail SMTP email-OTP fallback (short-TTL hashed single-use codes, strict rate limits, active-user-only) are currently set aside while OIDC strategy is finalized; local Argon2id sessions remain fully operational.
 
 ---
 

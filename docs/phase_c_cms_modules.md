@@ -11,20 +11,11 @@ This document specifies the architecture, data models, RBAC scopes, and UI patte
 
 ---
 
-## 1. Blog / Plain Content Pages (`app/src/modules/blog/`)
+## 1. Blog / Plain Content Pages & Procedures (`app/src/modules/{blog-entry,page,procedure}/`) — ✅ Implemented
 
-- **Storage Backend:** Markdown + Git Named Page-Bundles (`<blogDir>/<category>/<slug>/<slug>.md` + co-located photos) powered directly by the generic lossless **`MarkdownDocumentStore`** (`src/content/markdownStore.ts`) + **`withRepoLock()`** + **`ContentService`**.
-- **RBAC Scope:** `/blog`, `/blog/<category>`, `/blog/<category>/<slug>`.
-- **Schema (`schema.json`):**
-  - `title` (`text`, `storage: "title"`)
-  - `category` (`category-select`, `storage: "category"`, e.g. `announcements`, `kitchen-notes`, `guides`)
-  - `publishedAt` (`date`, `storage: "frontmatter"`, `frontmatterKey: "published_at"`)
-  - `tags` (`tag-chips`, `type: "string[]"`, `storage: "frontmatter"`)
-  - `summary` (`textarea`, `storage: "frontmatter"`, `frontmatterKey: "summary"`)
-  - `body` (`tiptap`, `storage: "section"`, `sectionHeading: "Body"`, `preset: "rich"`, `H3+` headings)
-  - `images` (`image-gallery`, `storage: "attachment"`)
-- **Workflow (`workflow.md`):** Same 3-state `Draft` → `Published` → `Archived` lifecycle as Recipes, validated at startup by `validateWorkflowDefinition()`.
-- **Views:** Reuses `+contentCard`, `+contentHeader`, `+filterBar`, `+pagination`, `+imageGallery`, and `+workflowActions`. Sorted reverse-chronologically by `published_at` (with fallback to `updatedAt`).
+- **Storage Backend:** Unified `/content` Git repository (`content/blog/YYYY/MM/<slug>/<slug>.md`, `content/policies/...`, `content/operating/...`, `content/maintenance/...`) powered by `BundleStorage`, `SectionRegistry` (`_folder.json`), auto-discovering `TypeRegistry` (`schema.json` single source of truth), `ViewRegistry`, and co-located PDF/doc attachments.
+- **Dublin Core & Unified Validation:** Every content file persists immutable UUIDv7 `guid`, explicit `type`, `created`, YAML frontmatter `description`, and optional `source`, with unified server + client Zod v4 validation (`content_editor.pug` + `client-validation.js`).
+- **Details:** See [Expanded Content Types & Plone-Lite CMS Architecture](expanded_content_types_architecture.md).
 
 ---
 

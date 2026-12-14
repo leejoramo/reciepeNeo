@@ -123,10 +123,10 @@ Every top-level section under `/content/` contains a `_folder.json`, and any nes
 
 ## 4. Canonical Field Naming Contract & Built-In Content Types
 
-To keep reusable views (`cards`, `list`, `tree`, `journal`, `journal_full`, `document`, `slideshow`), search, and notifications completely type-agnostic, **all** content types follow one canonical field contract:
+To keep reusable views (`cards`, `list`, `tree`, `journal`, `journal_full`, `document`, `slideshow`), search, and notifications completely type-agnostic and aligned with **Dublin Core (`dcterms`)**, **all** content types follow one canonical field contract:
 
-- **Canonical Fields:** `title` (H1), `summary` (short blurb), `body` (main rich Markdown section), `tags` (`string[]`), `status` (`Draft` | `Published` | `Archived`), `author`, `published_at` (Mountain Time date), `images` (`images[0]` = cover photo), `attachments` (Phase 3), and `view` (optional frontmatter view override).
-- **Recipe Standardization:** Existing `recipe` schema, parser/writer, and RecipeMD files migrate cleanly from `description` → `summary` (retaining a read fallback for legacy `description` during transition).
+- **Canonical Fields:** `guid` (immutable UUIDv7 in YAML frontmatter, `dc:identifier`), `type` (explicit frontmatter type ID, `dc:type`), `title` (`# H1`, `dc:title`), `description` (plain-text YAML frontmatter blurb across all types including Recipes, `dc:description`), `created` (`YYYY-MM-DD` MT date, `dc:created`), `published_at` (`dc:issued`), `author` (`dc:creator`), `tags` (`string[]`, `dc:subject`), `status` (`Draft` | `Published` | `Archived`), optional `source` (`dc:source` on Recipes & Pages), `body` (main rich Markdown section), `images` (`images[0]` = cover photo), `attachments`, and `view` (optional frontmatter view override).
+- **Single Source of Truth:** Declarative type metadata (`contentTypeId`, `label`, `pluralLabel`, `defaultView`, `allowedViews`, `editorTemplate`) lives inside each module's `schema.json` (validated by `app/schemas/content-definition.schema.json`) and is auto-discovered by `typeRegistry.ts`.
 
 ### Built-In Content Types (`app/src/modules/<type>/`)
 

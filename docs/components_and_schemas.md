@@ -10,9 +10,12 @@ All shared UI components are implemented as Pug mixins in `app/src/templates/com
 
 | File | Mixin(s) | Purpose | Auto-Loaded Scripts |
 | :--- | :--- | :--- | :--- |
-| `icon.pug` | `+icon(name, size, cls)` | Accessible inline SVG icons (`edit`, `print`, `history`, `plus`, `search`, `trash`, `portions`, `close`, `bell`, `comment`, etc.) | — |
+| `icon.pug` | `+icon(name, size, cls)` | Accessible inline SVG icons (`edit`, `markdown`, `json`, `print`, `pie-chart`, `chevron-down`, `bell`, `comment`, `clock`, `search`, `menu`) | — |
 | `chip.pug` | `+chip(text, opts)` | Semantic pill/tag chip (static, linked, accented, or removable with right-aligned `×`) | — |
-| `breadcrumbs.pug` | `+breadcrumbs(items)` | Semantic `<nav aria-label="Breadcrumb">` trail | — |
+| `breadcrumbs.pug` | `+breadcrumbs(items)` | Semantic `<nav aria-label="Breadcrumb">` trail (calls `url()` internally; pass raw paths) | — |
+| `editorialBar.pug` | `+editorialBar(ctx)` | Plone Classic contextual editorial bar (`View/Edit/Contents`, `+ Add New`, `Display`, `State`, `Actions`), rendered only for users with editorial powers | — |
+| `directoryTree.pug` | `+directoryTree(opts)` | Collapsible left-hand folder tree for `tree` sections using native `<details>`/`<summary>` | — |
+| `complianceBanner.pug` | `+complianceBanner(opts)` | Reusable editor-only compliance warning/error banner (`.no-print`) with quick Edit & Audit links | — |
 | `actionIconBar.pug` | `+actionIconBar(actions)` | Compact inline icon action bar (`width: auto`) for headers | — |
 | `alert.pug` | `+alert(opts)` | Inline status/error alert banner (`role="alert"`) | — |
 | `emptyState.pug` | `+emptyState(opts)` | Centered empty-state card with optional CTA link | — |
@@ -50,7 +53,9 @@ Views do **not** need to manually track `<script>` tags for interactive Pug comp
 
 ## 2. Schema-Driven Field Widgets (`app/src/templates/fields/`)
 
-Content types define their form fields in `app/src/modules/<type>/schema.json` and state transitions in `workflow.md`. The schema engine (`src/schemaEngine/`) renders fields, evaluates `visibleIf` / `readonlyIf` / `requiredIf`, validates submissions via shared jitless Zod (`src/shared/schema-builder.ts`), and auto-registers required widget scripts.
+Content types define their metadata (`contentTypeId`, `label`, `pluralLabel`, `defaultView`, `allowedViews`, `editorTemplate`) and form fields in `app/src/modules/<type>/schema.json` (validated against `app/schemas/content-definition.schema.json`) and state transitions in `workflow.md`. `typeRegistry.ts` auto-discovers every module directly from `schema.json`.
+
+> **Mandatory Project Requirement — Unified Server + Client Zod Validation:** Every content-type editor (`editor_recipe.pug`, `content_editor.pug`, and any future form) MUST pass `pageScripts: getSchemaWidgetScripts(schema, context)` and `clientSchemaPayload` (`<script id="form-schema-data" type="application/json">`) with `data-schema-form="true"` on the `<form>` so browser blur/submit validation and server POST validation execute the exact same jitless Zod v4 schema (`src/shared/schema-builder.ts`) with zero duplication.
 
 ### Available Widgets
 
