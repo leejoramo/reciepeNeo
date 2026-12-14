@@ -60,6 +60,7 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                       a(href=url('/admin/sections'), role="menuitem") Sections
                     if hasPermission && hasPermission('admin:users')
                       a(href=url('/admin/users'), role="menuitem") Users
+                      a(href=url('/admin/logs'), role="menuitem") Logs
               if user && user.id > 0
                 - const isNotifActive = activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations'
                 li
@@ -211,6 +212,8 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
             if hasPermission && hasPermission('admin:users')
               li
                 a(href=url('/admin/users'), class=(activePath === '/admin/users' || activePath.startsWith('/admin/users/') ? 'is-active' : '')) Users
+              li
+                a(href=url('/admin/logs'), class=(activePath === '/admin/logs' ? 'is-active' : '')) Logs
 
         .mobile-nav-col
           h3.mobile-nav-heading Content

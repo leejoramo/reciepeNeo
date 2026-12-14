@@ -13,6 +13,27 @@ const LEVELS: Record<string, number> = {
 }
 
 /**
+ * Optional sink callback invoked when `WARN` or `ERROR` messages are emitted.
+ */
+export type LogSinkFn = (
+  level: 'WARN' | 'ERROR',
+  scope: string,
+  message: string,
+  args: unknown[],
+) => void
+
+let registeredLogSink: LogSinkFn | null = null
+
+/**
+ * Registers (or clears) a persistent log sink for `WARN` and `ERROR` events.
+ *
+ * @param sink - Sink callback or `null` to disable
+ */
+export function registerLogSink(sink: LogSinkFn | null): void {
+  registeredLogSink = sink
+}
+
+/**
  * Logger interface returned by `createLogger`.
  */
 export interface AppLogger {
@@ -57,6 +78,13 @@ export function createLogger(scope: string): AppLogger {
       fn(`[${ts}] [${level}] [${scope}] ${message}`, ...args)
     } else {
       fn(`[${ts}] [${level}] [${scope}] ${message}`)
+    }
+    if ((level === 'WARN' || level === 'ERROR') && registeredLogSink) {
+      try {
+        registeredLogSink(level, scope, message, args)
+      } catch {
+        // Never allow sink failures to crash request logging
+      }
     }
   }
 

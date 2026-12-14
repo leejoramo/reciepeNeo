@@ -13,7 +13,7 @@ import { cleanupGitState } from '@/content/gitOperations'
 import { runMigrations } from '@/database/migrations'
 import { authPlugin } from '@/guards/auth'
 import { csrfGuard } from '@/guards/csrf'
-import { createLogger, relativePath } from '@/logger'
+import { createLogger, registerLogSink, relativePath } from '@/logger'
 import { applySecurityHeaders, handleServerErrors } from '@/middleware/securityHeaders'
 import { pugPlugin } from '@/rendering/pugEngine'
 import { commentsApi } from '@/routes/api/commentsApi'
@@ -23,6 +23,7 @@ import { recipesApi } from '@/routes/api/recipesApi'
 import { searchApi } from '@/routes/api/searchApi'
 import { apiDocsRoute } from '@/routes/apiDocsRoute'
 import { webAdminRoutes } from '@/routes/web/admin'
+import { webAdminLogRoutes } from '@/routes/web/adminLogs'
 import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
 import { webAdminSectionRoutes } from '@/routes/web/adminSections'
 import { webAuthRoutes } from '@/routes/web/auth'
@@ -35,6 +36,7 @@ import { webContentRoutes } from '@/routes/web/contentRoutes'
 import { webNotificationRoutes } from '@/routes/web/notifications'
 import { webProfileRoutes } from '@/routes/web/profile'
 import { webRecipeRoutes } from '@/routes/web/recipes'
+import { persistAppLog, pruneDatabaseLogs } from '@/services/logStore'
 import { resolveSafeContentPath } from '@/utils/pathSafety'
 
 const log = createLogger(relativePath(import.meta.url))
@@ -49,6 +51,10 @@ const PUBLIC_DIR = path.resolve(import.meta.dir, '..', 'public')
 export function createApp() {
   const config = getConfig()
   runMigrations()
+  if (config.appEnv !== 'testing') {
+    registerLogSink((level, scope, message, args) => persistAppLog(level, scope, message, args))
+    pruneDatabaseLogs()
+  }
 
   const prefixedApp = new Elysia({ prefix: config.prefix })
     .use(html())
@@ -127,6 +133,7 @@ export function createApp() {
     .use(searchApi)
     .use(apiDocsRoute)
     .use(webAuthRoutes)
+    .use(webAdminLogRoutes)
     .use(webAdminRbacRoutes)
     .use(webAdminSectionRoutes)
     .use(webConfirmationRoutes)
@@ -154,6 +161,12 @@ if (import.meta.main) {
   const config = getConfig()
   const mainApp = createApp()
   await cleanupGitState()
+
+  // Periodically prune persisted logs and reclaim freed SQLite pages every 6 hours
+  const pruneTimer = setInterval(() => {
+    pruneDatabaseLogs()
+  }, 6 * 60 * 60 * 1000)
+  pruneTimer.unref?.()
 
   mainApp.listen({ port: config.port, hostname: '0.0.0.0' }, (server) => {
     log.INFO(`recipeNeo started at http://${server.hostname}:${server.port}${config.prefix || '/'}`)

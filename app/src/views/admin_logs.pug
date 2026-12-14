@@ -1,0 +1,66 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/statGrid
+include /templates/components/emptyState
+
+block content
+  +breadcrumbs([{ label: 'Home', href: '/' }, { label: 'Application Logs' }])
+
+  header.notifications-header
+    div
+      h1 Application Logs &amp; DB Size
+      p Persisted WARN and ERROR events with automated 30-day / 10,000-row retention and SQLite incremental vacuum.
+    form(action=url('/admin/logs/prune'), method="POST")
+      button.outline(type="submit") Prune &amp; Vacuum Now
+
+  +statGrid([
+    { value: dbSizeDisplay, label: 'SQLite + WAL Size' },
+    { value: reclaimableDisplay, label: 'Reclaimable Pages' },
+    { value: dbStats.appLogCount, label: 'App Logs (WARN/ERR)' },
+    { value: dbStats.auditLogCount, label: 'Security Audit Rows' },
+  ], 'Database storage summary')
+
+  nav.tab-list(aria-label="Filter application logs by level")
+    a(
+      href=url('/admin/logs?level=ALL'),
+      aria-current=(level === 'ALL' ? 'page' : undefined),
+      class=(level === 'ALL' ? '' : 'outline')
+    ) All
+    a(
+      href=url('/admin/logs?level=ERROR'),
+      aria-current=(level === 'ERROR' ? 'page' : undefined),
+      class=(level === 'ERROR' ? '' : 'outline')
+    ) Errors
+    a(
+      href=url('/admin/logs?level=WARN'),
+      aria-current=(level === 'WARN' ? 'page' : undefined),
+      class=(level === 'WARN' ? '' : 'outline')
+    ) Warnings
+
+  if !logs || logs.length === 0
+    +emptyState('No persisted warnings or errors in this view.')
+  else
+    .table-scroll
+      table
+        thead
+          tr
+            th Time (MT)
+            th Level
+            th Scope
+            th Message
+        tbody
+          each entry in logs
+            tr
+              td
+                small= formatMountainDateTime(entry.created_at)
+              td
+                span.chip(class=(entry.level === 'ERROR' ? 'chip-accent' : ''))= entry.level
+              td
+                code= entry.scope
+              td
+                div= entry.message
+                if entry.meta_json
+                  details
+                    summary Details
+                    pre
+                      code= entry.meta_json

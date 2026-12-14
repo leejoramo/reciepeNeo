@@ -41,6 +41,7 @@ export function getDatabase(dbPath?: string): Database {
   db.run('PRAGMA foreign_keys = ON;')
   if (targetPath !== ':memory:') {
     db.run('PRAGMA journal_mode = WAL;')
+    db.run('PRAGMA auto_vacuum = INCREMENTAL;')
   }
 
   activeDb = db
