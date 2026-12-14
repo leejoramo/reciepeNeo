@@ -806,3 +806,370 @@ export function listRbacOverview(db: Database = getDatabase()): {
 
   return { users, groups, memberships, roles, grants, tokens }
 }
+
+/**
+ * Explicit privilege rank ladder used to enforce non-escalation invariants.
+ * Higher numbers represent greater privilege; non-root admins may only manage
+ * roles, users, and groups strictly below their own rank.
+ */
+export const ROLE_RANKS: Readonly<Record<string, number>> = {
+  Reader: 10,
+  Writer: 20,
+  Editor: 30,
+  Publisher: 40,
+  'CMS Manager': 60,
+  'Super User': 100,
+}
+
+/**
+ * Returns the numeric privilege rank for a role name (unknown roles default to `0`).
+ *
+ * @param roleName - Role display name (e.g. `'Publisher'`, `'CMS Manager'`, `'Super User'`)
+ * @returns Numeric privilege rank
+ */
+export function getRoleRank(roleName: string): number {
+  return ROLE_RANKS[roleName] ?? 0
+}
+
+/**
+ * Returns the highest role rank held by a user across all direct and group-inherited grants.
+ *
+ * @param userId - Target user ID
+ * @param db - Optional SQLite database
+ * @returns Highest role rank (`0` if user holds no grants)
+ */
+export function getUserMaxRoleRank(userId: number, db: Database = getDatabase()): number {
+  const { grants } = getUserGrants(userId, db)
+  let maxRank = 0
+  for (const grant of grants) {
+    const rank = getRoleRank(grant.roleName)
+    if (rank > maxRank) {
+      maxRank = rank
+    }
+  }
+  return maxRank
+}
+
+/**
+ * Returns the highest role rank directly granted to a group on any scope.
+ *
+ * @param groupId - Target group ID
+ * @param db - Optional SQLite database
+ * @returns Highest role rank (`0` if group holds no grants)
+ */
+export function getGroupMaxRoleRank(groupId: number, db: Database = getDatabase()): number {
+  const rows = db
+    .query<{ role_name: string }, [number]>(
+      `SELECT r.name AS role_name
+       FROM role_grants rg
+       JOIN roles r ON r.id = rg.role_id
+       WHERE rg.principal_type = 'group' AND rg.principal_id = ?`,
+    )
+    .all(groupId)
+  let maxRank = 0
+  for (const row of rows) {
+    const rank = getRoleRank(row.role_name)
+    if (rank > maxRank) {
+      maxRank = rank
+    }
+  }
+  return maxRank
+}
+
+/**
+ * Fetches a single `role_grants` record by ID (with resolved role name), or `null` if not found.
+ *
+ * @param grantId - Grant ID
+ * @param db - Optional SQLite database
+ * @returns Matching grant metadata or `null`
+ */
+export function getRoleGrantById(
+  grantId: number,
+  db: Database = getDatabase(),
+): {
+  id: number
+  principal_type: 'user' | 'group'
+  principal_id: number
+  role_id: number
+  role_name: string
+  scope_path: string
+} | null {
+  return (
+    db
+      .query<
+        {
+          id: number
+          principal_type: 'user' | 'group'
+          principal_id: number
+          role_id: number
+          role_name: string
+          scope_path: string
+        },
+        [number]
+      >(
+        `SELECT rg.id, rg.principal_type, rg.principal_id, rg.role_id, r.name AS role_name, rg.scope_path
+         FROM role_grants rg
+         JOIN roles r ON r.id = rg.role_id
+         WHERE rg.id = ?`,
+      )
+      .get(grantId) ?? null
+  )
+}
+
+/**
+ * Checks whether an actor holds a Root `Super User` grant on `'/'`.
+ *
+ * @param grants - Actor's pre-loaded effective grants
+ * @returns True if the actor is a Root Super User
+ */
+export function isRootSuperUserGrants(grants?: EffectiveUserGrant[]): boolean {
+  if (!grants) {
+    return false
+  }
+  return grants.some(
+    (g) => g.roleName === 'Super User' && normalizeScopePath(g.scopePath) === '/',
+  )
+}
+
+/**
+ * Computes an actor's highest role rank applicable to `targetScope` (via prefix inheritance).
+ *
+ * @param grants - Actor's pre-loaded effective grants
+ * @param targetScope - Logical scope path (e.g. `'/'`, `'/recipes'`)
+ * @returns Highest applicable role rank on `targetScope`
+ */
+export function getActorRankForScope(
+  grants: EffectiveUserGrant[] | undefined,
+  targetScope: string,
+): number {
+  if (!grants) {
+    return 0
+  }
+  let maxRank = 0
+  for (const grant of grants) {
+    if (scopeMatchesPath(grant.scopePath, targetScope)) {
+      const rank = getRoleRank(grant.roleName)
+      if (rank > maxRank) {
+        maxRank = rank
+      }
+    }
+  }
+  return maxRank
+}
+
+/**
+ * Non-escalation check: verifies whether an actor may grant or revoke `targetRoleName`
+ * on `targetScope`.
+ * - Root `Super User` on `'/'` may manage any role on any scope.
+ * - Non-root admins (e.g. `CMS Manager`) may only manage roles with rank strictly less
+ *   than their own rank on `targetScope`.
+ *
+ * @param actor - Actor context (`roles`, `grants`)
+ * @param targetRoleName - Role name being granted or revoked
+ * @param targetScope - Scope path of the grant
+ * @returns True if the actor is allowed to manage this role on `targetScope`
+ */
+export function canActorManageRole(
+  actor: { roles: string[]; grants?: EffectiveUserGrant[] } | null | undefined,
+  targetRoleName: string,
+  targetScope: string,
+): boolean {
+  if (!actor) {
+    return false
+  }
+  if (isRootSuperUserGrants(actor.grants) || (!actor.grants && actor.roles.includes('Super User'))) {
+    return true
+  }
+  const targetRank = getRoleRank(targetRoleName)
+  if (targetRank <= 0) {
+    return false
+  }
+  const actorRank = getActorRankForScope(actor.grants, targetScope)
+  return actorRank > targetRank
+}
+
+/**
+ * Protected-principal check: verifies whether an actor may edit, reset password,
+ * or deactivate `targetUserId`.
+ * - Root `Super User` may manage any user.
+ * - Non-root admins may only manage users whose highest role rank is strictly lower
+ *   than the actor's own highest role rank.
+ *
+ * @param actor - Actor context (`roles`, `grants`)
+ * @param targetUserId - Target user ID
+ * @param db - Optional SQLite database
+ * @returns True if the actor is allowed to manage the target user
+ */
+export function canActorManageUser(
+  actor: { roles: string[]; grants?: EffectiveUserGrant[] } | null | undefined,
+  targetUserId: number,
+  db: Database = getDatabase(),
+): boolean {
+  if (!actor) {
+    return false
+  }
+  if (isRootSuperUserGrants(actor.grants) || (!actor.grants && actor.roles.includes('Super User'))) {
+    return true
+  }
+  const actorMax = (actor.grants ?? []).reduce(
+    (max, g) => Math.max(max, getRoleRank(g.roleName)),
+    0,
+  )
+  const targetMax = getUserMaxRoleRank(targetUserId, db)
+  return actorMax > targetMax
+}
+
+/**
+ * Protected-group check: verifies whether an actor may add/remove members or assign grants
+ * to `targetGroupId`.
+ * - Root `Super User` may manage any group.
+ * - Non-root admins may only manage groups whose highest role rank is strictly lower
+ *   than the actor's own highest role rank (blocking escalation via `Administrators`).
+ *
+ * @param actor - Actor context (`roles`, `grants`)
+ * @param targetGroupId - Target group ID
+ * @param db - Optional SQLite database
+ * @returns True if the actor is allowed to manage the target group
+ */
+export function canActorManageGroup(
+  actor: { roles: string[]; grants?: EffectiveUserGrant[] } | null | undefined,
+  targetGroupId: number,
+  db: Database = getDatabase(),
+): boolean {
+  if (!actor) {
+    return false
+  }
+  if (isRootSuperUserGrants(actor.grants) || (!actor.grants && actor.roles.includes('Super User'))) {
+    return true
+  }
+  const actorMax = (actor.grants ?? []).reduce(
+    (max, g) => Math.max(max, getRoleRank(g.roleName)),
+    0,
+  )
+  const groupMax = getGroupMaxRoleRank(targetGroupId, db)
+  return actorMax > groupMax
+}
+
+/**
+ * Returns the set of active user IDs who hold `Super User` on `'/'` (directly or via group).
+ *
+ * @param db - Optional SQLite database
+ * @returns Array of active Root Super User IDs
+ */
+export function listActiveRootSuperUserIds(db: Database = getDatabase()): number[] {
+  const rows = db
+    .query<{ id: number }, []>(
+      `SELECT DISTINCT u.id
+       FROM users u
+       WHERE u.is_active = 1
+         AND (
+           EXISTS (
+             SELECT 1 FROM role_grants rg
+             JOIN roles r ON r.id = rg.role_id
+             WHERE rg.principal_type = 'user'
+               AND rg.principal_id = u.id
+               AND r.name = 'Super User'
+               AND rg.scope_path = '/'
+           )
+           OR EXISTS (
+             SELECT 1 FROM user_groups ug
+             JOIN role_grants rg ON rg.principal_type = 'group' AND rg.principal_id = ug.group_id
+             JOIN roles r ON r.id = rg.role_id
+             WHERE ug.user_id = u.id
+               AND r.name = 'Super User'
+               AND rg.scope_path = '/'
+           )
+         )`,
+    )
+    .all()
+  return rows.map((r) => r.id)
+}
+
+/**
+ * Last-Super-User lockout guard: returns `true` if applying the proposed mutation would
+ * leave zero active users holding `Super User` on `'/'`.
+ *
+ * @param action - Proposed deactivation, grant revocation, or group removal
+ * @param db - Optional SQLite database
+ * @returns True if the mutation would cause a total Root Super User lockout
+ */
+export function wouldRemoveLastSuperUser(
+  action:
+    | { type: 'deactivate_user'; userId: number }
+    | { type: 'revoke_grant'; grantId: number }
+    | { type: 'remove_group_member'; groupId: number; userId: number },
+  db: Database = getDatabase(),
+): boolean {
+  const currentRoots = listActiveRootSuperUserIds(db)
+  if (currentRoots.length === 0) {
+    return false
+  }
+
+  if (action.type === 'deactivate_user') {
+    return currentRoots.length === 1 && currentRoots[0] === action.userId
+  }
+
+  if (action.type === 'revoke_grant') {
+    const grant = getRoleGrantById(action.grantId, db)
+    if (!grant || grant.role_name !== 'Super User' || normalizeScopePath(grant.scope_path) !== '/') {
+      return false
+    }
+    const remaining = db
+      .query<{ id: number }, [number, number]>(
+        `SELECT DISTINCT u.id
+         FROM users u
+         WHERE u.is_active = 1
+           AND (
+             EXISTS (
+               SELECT 1 FROM role_grants rg
+               JOIN roles r ON r.id = rg.role_id
+               WHERE rg.id != ?
+                 AND rg.principal_type = 'user'
+                 AND rg.principal_id = u.id
+                 AND r.name = 'Super User'
+                 AND rg.scope_path = '/'
+             )
+             OR EXISTS (
+               SELECT 1 FROM user_groups ug
+               JOIN role_grants rg ON rg.principal_type = 'group' AND rg.principal_id = ug.group_id
+               JOIN roles r ON r.id = rg.role_id
+               WHERE rg.id != ?
+                 AND ug.user_id = u.id
+                 AND r.name = 'Super User'
+                 AND rg.scope_path = '/'
+             )
+           )`,
+      )
+      .all(action.grantId, action.grantId)
+    return remaining.length === 0
+  }
+
+  // remove_group_member
+  const remaining = db
+    .query<{ id: number }, [number, number]>(
+      `SELECT DISTINCT u.id
+       FROM users u
+       WHERE u.is_active = 1
+         AND (
+           EXISTS (
+             SELECT 1 FROM role_grants rg
+             JOIN roles r ON r.id = rg.role_id
+             WHERE rg.principal_type = 'user'
+               AND rg.principal_id = u.id
+               AND r.name = 'Super User'
+               AND rg.scope_path = '/'
+           )
+           OR EXISTS (
+             SELECT 1 FROM user_groups ug
+             JOIN role_grants rg ON rg.principal_type = 'group' AND rg.principal_id = ug.group_id
+             JOIN roles r ON r.id = rg.role_id
+             WHERE ug.user_id = u.id
+               AND NOT (ug.group_id = ? AND ug.user_id = ?)
+               AND r.name = 'Super User'
+               AND rg.scope_path = '/'
+           )
+         )`,
+    )
+    .all(action.groupId, action.userId)
+  return remaining.length === 0
+}

@@ -1,6 +1,7 @@
 extends /templates/layout
 include /templates/components/workflow
 include /templates/components/alert
+include /templates/components/confirmationRequestPanel
 
 block content
   header
@@ -43,7 +44,22 @@ block content
       div!= fields['source']
       div!= fields['images']
 
-      +workflowActions(workflow.allowedActions, mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'))
+      - const recipePublishAction = workflow && Array.isArray(workflow.allowedActions) ? workflow.allowedActions.find((act) => String(act.nextState || '').toLowerCase() === 'published') : null
+      - const isAlreadyPublishedRecipe = Boolean(mode === 'edit' && workflow && String(workflow.currentState || '').toLowerCase() === 'published')
+      - const hasConfirmTargets = Boolean(confirmationTargets && ((confirmationTargets.users && confirmationTargets.users.length > 0) || (confirmationTargets.groups && confirmationTargets.groups.length > 0)))
+      - const confirmTriggerOpts = recipePublishAction && hasConfirmTargets ? { actionId: recipePublishAction.id, isAlreadyPublished: isAlreadyPublishedRecipe } : null
+
+      +workflowActions(workflow.allowedActions, mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'), confirmTriggerOpts)
+
+      if recipePublishAction && hasConfirmTargets
+        +confirmationDrawer({
+          targets: confirmationTargets,
+          isNew: mode !== 'edit',
+          isAlreadyPublished: isAlreadyPublishedRecipe,
+          actionFieldName: '_action',
+          actionValue: recipePublishAction.id,
+          excludeAuthor: user && user.username ? user.username : ''
+        })
 
     if mode === 'edit' && canDelete
       hr

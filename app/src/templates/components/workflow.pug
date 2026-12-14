@@ -3,7 +3,7 @@ mixin workflowBadge(state)
   - const slug = normalized.toLowerCase().replace(/[^a-z0-9]+/g, '-')
   span.chip(class=`status-badge status-${slug}`, data-workflow-state=normalized)= normalized
 
-mixin workflowActions(allowedActions, cancelUrl)
+mixin workflowActions(allowedActions, cancelUrl, confirmTrigger)
   .workflow-actions(role="group", aria-label="Workflow actions")
     each act in allowedActions || []
       - const cls = act.buttonVariant === 'primary' ? '' : act.buttonVariant === 'secondary' ? 'secondary' : 'outline'
@@ -14,5 +14,12 @@ mixin workflowActions(allowedActions, cancelUrl)
         class=cls,
         data-target-state=act.nextState
       )= act.action
+      if confirmTrigger && confirmTrigger.actionId === act.id
+        button.outline(
+          type="button",
+          data-action="toggle-confirm-drawer",
+          aria-expanded="false",
+          aria-controls="editor-confirm-drawer"
+        )= confirmTrigger.isAlreadyPublished ? 'Save with Confirmation' : 'Publish with Confirmation'
     if cancelUrl
       a.outline(role="button", href=cancelUrl) Cancel

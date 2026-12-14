@@ -11,6 +11,7 @@ import type { AnyElysia } from 'elysia'
 import { buildUserAvatarUrl } from '@/auth/avatarService'
 import {
   type EffectiveUserGrant,
+  getRoleRank,
   getUserByApiToken,
   getUserBySessionToken,
   getUserGrants,
@@ -18,6 +19,7 @@ import {
   scopeMatchesPath,
 } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
+import { BINARY_TOOL_PERMISSIONS } from '@/content/systemAreas'
 import { extractApiToken, readCookieValue } from './csrf'
 
 /** HTTP-only session cookie name used when `AUTH_ENABLED=true`. */
@@ -41,6 +43,9 @@ export type Permission =
   | 'admin:export'
   | 'admin:users'
   | 'api:docs'
+  | 'system:health'
+  | 'system:logs'
+  | 'system:tokens'
 
 /** Complete list of all granular permission keys supported by the RBAC engine. */
 export const ALL_PERMISSIONS: readonly Permission[] = [
@@ -58,6 +63,9 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
   'admin:export',
   'admin:users',
   'api:docs',
+  'system:health',
+  'system:logs',
+  'system:tokens',
 ] as const
 
 /**
@@ -286,6 +294,30 @@ export function getUserRolesForScope(
 }
 
 /**
+ * Checks whether a user holds an explicit exact-scope grant (`Reader` or higher) on a
+ * binary operational tool scope (e.g. `/stats`, `/validate-all`, `/api/docs`, `/export-all`).
+ * Crucially, `/` grants do NOT match here so a site-wide `Reader` never leaks into tools.
+ *
+ * @param user - Authenticated user (with pre-loaded `grants`)
+ * @param targetScope - Canonical tool scope path (e.g. `'/stats'`)
+ * @returns True if the user has an exact-scope grant on `targetScope`
+ */
+export function hasExplicitScopedToolAccess(
+  user: AuthUser | null | undefined,
+  targetScope: string,
+): boolean {
+  if (!user || !user.grants) {
+    return false
+  }
+  const normalizedTarget = normalizeScopePath(targetScope)
+  return user.grants.some(
+    (g) =>
+      normalizeScopePath(g.scopePath) === normalizedTarget &&
+      getRoleRank(g.roleName) >= 10,
+  )
+}
+
+/**
  * Checks whether a user holds a given permission at a specific logical content `scopePath`.
  *
  * @param user - Authenticated user
@@ -311,6 +343,14 @@ export function userHasPermissionForScope(
     if (grant.roleName === 'Super User' || grant.permissions.includes(permission)) {
       return true
     }
+  }
+  const binaryToolScope = BINARY_TOOL_PERMISSIONS[permission]
+  if (
+    binaryToolScope &&
+    normalizeScopePath(scopePath) === binaryToolScope &&
+    hasExplicitScopedToolAccess(user, binaryToolScope)
+  ) {
+    return true
   }
   return false
 }
@@ -481,6 +521,56 @@ export const authPlugin = <T extends AnyElysia>(app: T) =>
       })
     })
 
+const CONTENT_SCOPED_ITEM_PERMS = new Set<Permission>([
+  'content:read',
+  'content:create',
+  'content:edit',
+  'content:publish',
+  'content:delete',
+])
+
+/**
+ * Creates a beforeHandle guard requiring only an authenticated active user
+ * (for personal account routes such as `/profile`, `/notifications`, `/confirmations`,
+ * and `/avatars/*` that should not depend on `content:read`).
+ *
+ * @returns Elysia beforeHandle hook
+ */
+export function requireAuth() {
+  return ({
+    user,
+    request,
+    set,
+  }: {
+    user?: AuthUser | null
+    request: Request
+    set: { status?: number | string }
+  }) => {
+    const config = getConfig()
+    if (!config.authEnabled) {
+      return
+    }
+    if (user) {
+      return
+    }
+    const url = new URL(request.url)
+    const acceptsJson =
+      (request.headers.get('accept') || '').includes('application/json') ||
+      url.pathname.includes('/api/')
+
+    if (acceptsJson) {
+      set.status = 401
+      return { error: 'Authentication required' }
+    }
+    const nextTarget = `${url.pathname}${url.search}`
+    const loginUrl = buildAppUrl(`/login?next=${encodeURIComponent(nextTarget)}`)
+    return new Response(null, {
+      status: 302,
+      headers: { Location: loginUrl },
+    })
+  }
+}
+
 /**
  * Creates a beforeHandle guard requiring an authenticated user and specific permission/power.
  * When `AUTH_ENABLED=false`, passes through seamlessly.
@@ -490,9 +580,10 @@ export const authPlugin = <T extends AnyElysia>(app: T) =>
  * - Authenticated users missing the required power receive `403`
  *
  * @param permission - Required permission key
+ * @param canonicalScope - Optional canonical resource scope (e.g. `'/inventory'` for `/api/inventory/*`)
  * @returns Elysia beforeHandle hook
  */
-export function requirePermission(permission: Permission) {
+export function requirePermission(permission: Permission, canonicalScope?: string) {
   return ({
     user,
     request,
@@ -525,18 +616,32 @@ export function requirePermission(permission: Permission) {
       })
     }
 
-    const logicalPath = getLogicalRequestPath(request.url)
-    const isContentPerm = permission.startsWith('content:')
-    const hasScopedMatch = userHasPermission(user, permission)
-    const hasAnyContentGrant =
-      isContentPerm &&
-      Boolean(
-        user.grants?.some(
-          (g) => g.roleName === 'Super User' || g.permissions.includes(permission),
-        ),
-      )
+    const authorized = canonicalScope
+      ? userHasPermissionForScope(user, permission, canonicalScope)
+      : (() => {
+          if (userHasPermission(user, permission)) {
+            return true
+          }
+          // For content item/browsing routes where individual handlers enforce exact item scope,
+          // allow entry if the user holds the permission on at least one content scope.
+          // Never bypass `content:manage` globally.
+          if (
+            CONTENT_SCOPED_ITEM_PERMS.has(permission) &&
+            user.grants?.some(
+              (g) => g.roleName === 'Super User' || g.permissions.includes(permission),
+            )
+          ) {
+            return true
+          }
+          // Explicit exact-scope grant on a binary operational tool (e.g. Reader on /stats).
+          const binaryToolScope = BINARY_TOOL_PERMISSIONS[permission]
+          if (binaryToolScope && hasExplicitScopedToolAccess(user, binaryToolScope)) {
+            return true
+          }
+          return false
+        })()
 
-    if (!hasScopedMatch && !hasAnyContentGrant) {
+    if (!authorized) {
       set.status = 403
       if (acceptsJson) {
         return { error: `Forbidden: missing permission "${permission}"` }

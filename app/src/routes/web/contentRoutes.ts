@@ -13,6 +13,8 @@ import path from 'node:path'
 import { Elysia } from 'elysia'
 import { buildAppUrl, getConfig } from '@/config'
 import {
+  applyBundleMediaFormUpdate,
+  buildBundleMediaEditorItems,
   deleteBundleAttachment,
   getAttachmentMimeType,
   listBundleAttachments,
@@ -49,6 +51,10 @@ import type { ContentTreeNode, FolderConfig, RawFolderConfig, StoredContentItem 
 import { listViews, resolveEffectiveView } from '@/content/viewRegistry'
 import { type AuthUser, requirePermission } from '@/guards/auth'
 import { listRenderedComments } from '@/modules/comments/commentsService'
+import {
+  applyEditorConfirmation,
+  listEditorConfirmationTargets,
+} from '@/modules/comments/editorConfirmation'
 import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
 import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
@@ -638,6 +644,7 @@ export const webContentRoutes = new Elysia()
         selectedFolderPath: folderPath,
         folderOptions: section.pathStrategy === 'nested' ? collectFolderOptions(section, user) : [],
         renderedFieldsList: Object.values(renderedFieldsMap),
+        confirmationTargets: listEditorConfirmationTargets(section.scopePath),
         workflowActions: getAllowedActions(workflow, workflow.initialState, roles),
         pageScripts: getSchemaWidgetScripts(schema, {
           currentState: workflow.initialState,
@@ -751,7 +758,28 @@ export const webContentRoutes = new Elysia()
         author: resolveGitAuthor(user),
       })
 
-      return redirectWithFlash(buildAppUrl(saved.pathUrl), `Created "${saved.title}".`, 'success')
+      await applyBundleMediaFormUpdate(saved.bundleDir, body, 'attachments', resolveGitAuthor(user))
+
+      const confirmRes = await applyEditorConfirmation({
+        user,
+        parent: {
+          contentType: section.sectionId,
+          contentId: saved.contentId,
+          title: saved.title,
+          scopePath: saved.scopePath,
+          status: saved.status,
+          author: saved.author || user.username,
+          viewUrl: saved.pathUrl,
+          isArchived: saved.status.toLowerCase() === 'archived',
+        },
+        body,
+        isNew: true,
+      })
+      const createMsg = confirmRes.notice
+        ? `Created "${saved.title}". ${confirmRes.notice}`
+        : `Created "${saved.title}".`
+
+      return redirectWithFlash(buildAppUrl(saved.pathUrl), createMsg, 'success')
     },
     { beforeHandle: requirePermission('content:read') },
   )
@@ -1016,11 +1044,20 @@ export const webContentRoutes = new Elysia()
         const workflow = typeModule.getWorkflow()
         const currentState = normalizeWorkflowState(workflow, item.status)
         const roles = getEffectiveRolesForContent(user, item.scopePath, item.author, false)
+        const existingMediaItems = buildBundleMediaEditorItems(
+          item.bundleDir,
+          item.images,
+          (filename) =>
+            buildAppUrl(`/files/${item.sectionId}/${item.contentId}/${encodeURIComponent(filename)}`),
+        )
         const renderedFieldsMap = renderSchemaFields(schema, {
           values: item.values,
           context: {
             currentState,
             userRoles: roles,
+          },
+          extraLocals: {
+            attachments: { existingImages: existingMediaItems },
           },
         })
         const folderSegs = item.folderPath ? item.folderPath.split('/').filter(Boolean) : []
@@ -1048,6 +1085,7 @@ export const webContentRoutes = new Elysia()
           selectedFolderPath: item.folderPath,
           folderOptions: section.pathStrategy === 'nested' ? collectFolderOptions(section, user) : [],
           renderedFieldsList: Object.values(renderedFieldsMap),
+          confirmationTargets: listEditorConfirmationTargets(section.scopePath),
           workflowActions: getAllowedActions(workflow, currentState, roles),
           pageScripts: getSchemaWidgetScripts(schema, {
             currentState,
@@ -1261,10 +1299,19 @@ export const webContentRoutes = new Elysia()
         if (!validation.success) {
           const folderSegs = item.folderPath ? item.folderPath.split('/').filter(Boolean) : []
           const folder = resolveFolderConfig(section, folderSegs)
+          const existingMediaItems = buildBundleMediaEditorItems(
+            item.bundleDir,
+            item.images,
+            (filename) =>
+              buildAppUrl(`/files/${item.sectionId}/${item.contentId}/${encodeURIComponent(filename)}`),
+          )
           const renderedFieldsMap = renderSchemaFields(schema, {
             values: protectedValues,
             context: { currentState, userRoles: roles },
             fieldErrors: validation.fieldErrors,
+            extraLocals: {
+              attachments: { existingImages: existingMediaItems },
+            },
           })
           ctx.set.status = 400
           ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
@@ -1338,7 +1385,28 @@ export const webContentRoutes = new Elysia()
           author: resolveGitAuthor(user),
         })
 
-        return redirectWithFlash(buildAppUrl(saved.pathUrl), `Saved "${saved.title}".`, 'success')
+        await applyBundleMediaFormUpdate(saved.bundleDir, body, 'attachments', resolveGitAuthor(user))
+
+        const confirmRes = await applyEditorConfirmation({
+          user,
+          parent: {
+            contentType: section.sectionId,
+            contentId: saved.contentId,
+            title: saved.title,
+            scopePath: saved.scopePath,
+            status: saved.status,
+            author: saved.author || user.username,
+            viewUrl: saved.pathUrl,
+            isArchived: saved.status.toLowerCase() === 'archived',
+          },
+          body,
+          isNew: false,
+        })
+        const saveMsg = confirmRes.notice
+          ? `Saved "${saved.title}". ${confirmRes.notice}`
+          : `Saved "${saved.title}".`
+
+        return redirectWithFlash(buildAppUrl(saved.pathUrl), saveMsg, 'success')
       }
 
       ctx.set.status = 404

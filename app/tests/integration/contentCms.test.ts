@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createUser, grantRole } from '@/auth/rbacService'
+import { addUserToGroup, createGroup, createUser, grantRole, listRbacOverview } from '@/auth/rbacService'
 import { resetConfigCache } from '@/config'
 import { writeFolderConfig } from '@/content/sectionRegistry'
 import { runMigrations } from '@/database/migrations'
@@ -311,31 +311,33 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(hubHtml).toContain('Combi Oven Descaling')
   })
 
-  it('supports /admin/sections manager (RBAC + create section), co-located PDF attachments (/files/:section/*), and unified Ctrl+K search across all sections', async () => {
+  it('supports /admin/navigation manager (RBAC + create section + system areas), co-located PDF attachments (/files/:section/*), and unified Ctrl+K search across all sections', async () => {
     const adminCsrf = generateCsrfToken(adminSession)
 
-    // 1. Reader is blocked from /admin/sections -> 403
+    // 1. Reader is blocked from /admin/navigation -> 403
     const forbiddenAdmin = await app.handle(
-      new Request('http://localhost/admin/sections', {
+      new Request('http://localhost/admin/navigation', {
         headers: { Cookie: `rs_session=${readerSession}` },
       }),
     )
     expect(forbiddenAdmin.status).toBe(403)
 
-    // 2. Super User loads /admin/sections and creates a new "training" section
+    // 2. Super User loads /admin/navigation and creates a new "training" section
     const adminPage = await app.handle(
-      new Request('http://localhost/admin/sections', {
+      new Request('http://localhost/admin/navigation', {
         headers: { Cookie: `rs_session=${adminSession}` },
       }),
     )
     expect(adminPage.status).toBe(200)
     const adminHtml = await adminPage.text()
+    expect(adminHtml).toContain('Navigation &amp; Permissions')
     expect(adminHtml).toContain('Content Sections')
-    expect(adminHtml).toContain('data-sortable-list="/admin/sections/reorder"')
+    expect(adminHtml).toContain('System &amp; Tools')
+    expect(adminHtml).toContain('data-sortable-list="/admin/navigation/sections/reorder"')
     expect(adminHtml).toContain('Direct Permissions')
 
     const createSec = await app.handle(
-      new Request('http://localhost/admin/sections/create', {
+      new Request('http://localhost/admin/navigation/sections/create', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -356,9 +358,9 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     )
     expect(createSec.status).toBe(302)
 
-    // 2b. Reorder sections via POST /admin/sections/reorder
+    // 2b. Reorder sections via POST /admin/navigation/sections/reorder
     const reorderRes = await app.handle(
-      new Request('http://localhost/admin/sections/reorder', {
+      new Request('http://localhost/admin/navigation/sections/reorder', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -373,9 +375,9 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(reorderJson.ok).toBe(true)
     expect(reorderJson.order[0]).toBe('training')
 
-    // 2c. Grant & revoke a direct user permission on /training from /admin/sections
+    // 2c. Grant & revoke a direct user permission on /training from /admin/navigation
     const grantRes = await app.handle(
-      new Request('http://localhost/admin/sections/training/grants', {
+      new Request('http://localhost/admin/navigation/grants', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -384,6 +386,8 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
         },
         body: new URLSearchParams({
           _csrf: adminCsrf,
+          scopePath: '/training',
+          cardId: 'sec-training',
           principal: 'user:2',
           roleName: 'Editor',
         }).toString(),
@@ -392,25 +396,25 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(grantRes.status).toBe(302)
 
     const afterGrantPage = await app.handle(
-      new Request('http://localhost/admin/sections?open=training', {
+      new Request('http://localhost/admin/navigation?open=sec-training', {
         headers: { Cookie: `rs_session=${adminSession}` },
       }),
     )
     const afterGrantHtml = await afterGrantPage.text()
     expect(afterGrantHtml).toContain('@staffreader')
     expect(afterGrantHtml).toContain('id="sec-training" data-sort-item="training" open')
-    const revokeMatch = afterGrantHtml.match(/\/admin\/sections\/training\/grants\/(\d+)\/revoke/)
+    const revokeMatch = afterGrantHtml.match(/\/admin\/navigation\/grants\/(\d+)\/revoke/)
     expect(revokeMatch).not.toBeNull()
 
     const revokeRes = await app.handle(
-      new Request(`http://localhost/admin/sections/training/grants/${revokeMatch![1]}/revoke`, {
+      new Request(`http://localhost/admin/navigation/grants/${revokeMatch![1]}/revoke`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Cookie: `rs_session=${adminSession}`,
           'x-csrf-token': adminCsrf,
         },
-        body: new URLSearchParams({ _csrf: adminCsrf }).toString(),
+        body: new URLSearchParams({ _csrf: adminCsrf, cardId: 'sec-training' }).toString(),
       }),
     )
     expect(revokeRes.status).toBe(302)
@@ -418,7 +422,7 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     // Non-admin:users cannot grant section permissions
     const readerCsrf = generateCsrfToken(readerSession)
     const forbiddenGrant = await app.handle(
-      new Request('http://localhost/admin/sections/training/grants', {
+      new Request('http://localhost/admin/navigation/grants', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -427,6 +431,8 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
         },
         body: new URLSearchParams({
           _csrf: readerCsrf,
+          scopePath: '/training',
+          cardId: 'sec-training',
           principal: 'user:2',
           roleName: 'Editor',
         }).toString(),
@@ -486,5 +492,349 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(titles).toContain('Holiday Prep Schedule')
     expect(titles).toContain('Allergen Handling')
     expect(titles).toContain('Combi Oven Descaling')
+  })
+
+  it('enforces CMS Manager vs Root Super User boundaries, non-escalation, last-Super-User guard, binary tool delegation, and /api/inventory canonical scoping', async () => {
+    const adminCsrf = generateCsrfToken(adminSession)
+
+    // Provision a CMS Manager user, an inventory-only user, and a privileged group
+    const cmsMgr = await createUser({
+      username: 'cmsmgr',
+      email: 'cmsmgr@test.local',
+      displayName: 'CMS Manager',
+      password: 'Password123!',
+    })
+    grantRole('user', cmsMgr.id, 'CMS Manager', '/')
+    const cmsMgrSession = await loginAs('cmsmgr', 'Password123!')
+    const cmsMgrCsrf = generateCsrfToken(cmsMgrSession)
+
+    const invOnly = await createUser({
+      username: 'invclerk',
+      email: 'invclerk@test.local',
+      displayName: 'Inventory Clerk',
+      password: 'Password123!',
+    })
+    grantRole('user', invOnly.id, 'Editor', '/inventory')
+    const invSession = await loginAs('invclerk', 'Password123!')
+
+    const rootGroup = createGroup('RootAdmins', 'Privileged group')
+    grantRole('group', rootGroup.id, 'Super User', '/')
+
+    // 1. /api/inventory/* canonical scope fix + requireAuth() on personal routes
+    const invApiRes = await app.handle(
+      new Request('http://localhost/api/inventory/items', {
+        headers: { Cookie: `rs_session=${invSession}` },
+      }),
+    )
+    expect(invApiRes.status).toBe(200)
+
+    const invProfileRes = await app.handle(
+      new Request('http://localhost/profile', {
+        headers: { Cookie: `rs_session=${invSession}` },
+      }),
+    )
+    expect(invProfileRes.status).toBe(200)
+
+    const invNotifRes = await app.handle(
+      new Request('http://localhost/notifications', {
+        headers: { Cookie: `rs_session=${invSession}` },
+      }),
+    )
+    expect(invNotifRes.status).toBe(200)
+
+    // 2. Explicit binary tool delegation: grant Reader on /stats to staffreader
+    const readerStatsBefore = await app.handle(
+      new Request('http://localhost/stats', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(readerStatsBefore.status).toBe(403)
+
+    const grantStatsRes = await app.handle(
+      new Request('http://localhost/admin/navigation/grants', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: adminCsrf,
+          scopePath: '/stats',
+          cardId: 'area-stats',
+          principal: 'user:2',
+          roleName: 'Reader',
+        }).toString(),
+      }),
+    )
+    expect(grantStatsRes.status).toBe(302)
+
+    const readerStatsAfter = await app.handle(
+      new Request('http://localhost/stats', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(readerStatsAfter.status).toBe(200)
+    const statsHtml = await readerStatsAfter.text()
+    expect(statsHtml).toContain('href="/stats"')
+    expect(statsHtml).not.toContain('href="/validate-all"')
+
+    // /validate-all and /export-all remain 403 for staffreader
+    const readerAudit = await app.handle(
+      new Request('http://localhost/validate-all', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(readerAudit.status).toBe(403)
+
+    // Toggle showInNav off on Stats: link disappears from nav, route stays accessible
+    const hideStatsRes = await app.handle(
+      new Request('http://localhost/admin/navigation/areas/stats/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({ _csrf: adminCsrf }).toString(),
+      }),
+    )
+    expect(hideStatsRes.status).toBe(302)
+    const hiddenStatsPage = await app.handle(
+      new Request('http://localhost/stats', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(hiddenStatsPage.status).toBe(200)
+    expect(await hiddenStatsPage.text()).not.toContain('href="/stats" role="menuitem"')
+
+    // 3. CMS Manager boundaries
+    const mgrNav = await app.handle(
+      new Request('http://localhost/admin/navigation', {
+        headers: { Cookie: `rs_session=${cmsMgrSession}` },
+      }),
+    )
+    expect(mgrNav.status).toBe(200)
+    const mgrNavHtml = await mgrNav.text()
+    expect(mgrNavHtml).toContain('id="area-inventory"')
+    expect(mgrNavHtml).toContain('id="area-stats"')
+    expect(mgrNavHtml).not.toContain('id="area-health"')
+    expect(mgrNavHtml).not.toContain('id="area-logs"')
+    expect(mgrNavHtml).not.toContain('id="area-export"')
+
+    for (const rootOnlyPath of ['/admin/health', '/admin/logs', '/export-all']) {
+      const res = await app.handle(
+        new Request(`http://localhost${rootOnlyPath}`, {
+          headers: { Cookie: `rs_session=${cmsMgrSession}` },
+        }),
+      )
+      expect(res.status).toBe(403)
+    }
+
+    // CMS Manager cannot mint API tokens
+    const mgrTokenRes = await app.handle(
+      new Request('http://localhost/admin/tokens', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${cmsMgrSession}`,
+          'x-csrf-token': cmsMgrCsrf,
+        },
+        body: new URLSearchParams({ _csrf: cmsMgrCsrf, userId: '1', name: 'stolen' }).toString(),
+      }),
+    )
+    expect(mgrTokenRes.status).toBe(403)
+
+    // CMS Manager cannot grant Super User or CMS Manager
+    const mgrEscalateRole = await app.handle(
+      new Request('http://localhost/admin/grants', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${cmsMgrSession}`,
+          'x-csrf-token': cmsMgrCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: cmsMgrCsrf,
+          principalType: 'user',
+          principalId: String(cmsMgr.id),
+          roleName: 'Super User',
+          scopePath: '/',
+        }).toString(),
+      }),
+    )
+    expect(mgrEscalateRole.status).toBe(403)
+
+    // CMS Manager cannot add themselves to a Super User group
+    const mgrEscalateGroup = await app.handle(
+      new Request('http://localhost/admin/groups/members', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${cmsMgrSession}`,
+          'x-csrf-token': cmsMgrCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: cmsMgrCsrf,
+          userId: String(cmsMgr.id),
+          groupId: String(rootGroup.id),
+        }).toString(),
+      }),
+    )
+    expect(mgrEscalateGroup.status).toBe(403)
+
+    // CMS Manager cannot edit or deactivate Root Super User (user #1)
+    const mgrDeactivateRoot = await app.handle(
+      new Request('http://localhost/admin/users/1/toggle-active', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${cmsMgrSession}`,
+          'x-csrf-token': cmsMgrCsrf,
+        },
+        body: new URLSearchParams({ _csrf: cmsMgrCsrf, active: '0' }).toString(),
+      }),
+    )
+    expect(mgrDeactivateRoot.status).toBe(403)
+
+    // CMS Manager cannot toggle showInNav on Health
+    const mgrHideHealth = await app.handle(
+      new Request('http://localhost/admin/navigation/areas/health/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${cmsMgrSession}`,
+          'x-csrf-token': cmsMgrCsrf,
+        },
+        body: new URLSearchParams({ _csrf: cmsMgrCsrf, showInNav: '0' }).toString(),
+      }),
+    )
+    expect(mgrHideHealth.status).toBe(403)
+
+    // 4. Last-Super-User lockout guard: Root cannot revoke the last active Super User grant on /
+    const overview = listRbacOverview()
+    const rootUserGrant = overview.grants.find(
+      (g) => g.principal_type === 'user' && g.principal_id === 1 && g.role_name === 'Super User',
+    )
+    expect(rootUserGrant).toBeDefined()
+    const revokeLastRoot = await app.handle(
+      new Request(`http://localhost/admin/grants/${rootUserGrant!.id}/revoke`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({ _csrf: adminCsrf }).toString(),
+      }),
+    )
+    expect(revokeLastRoot.status).toBe(302)
+    // Grant must still exist!
+    const afterAttempt = listRbacOverview()
+    expect(afterAttempt.grants.some((g) => g.id === rootUserGrant!.id)).toBe(true)
+  })
+
+  it('supports "Require Confirmation on Save" in editors with group expansion, author self-exclusion, default note, and Draft visibility filtering', async () => {
+    const adminCsrf = generateCsrfToken(adminSession)
+
+    // Create a Kitchen group containing both the author (admin #1) and staffreader (#2)
+    const kitchenGrp = createGroup('KitchenTeam', 'All kitchen staff')
+    addUserToGroup(1, kitchenGrp.id)
+    addUserToGroup(2, kitchenGrp.id)
+
+    // 1. Editor page renders the collapsible Require Confirmation on Save panel
+    const newPolicyForm = await app.handle(
+      new Request('http://localhost/policies/new', {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(newPolicyForm.status).toBe(200)
+    const formHtml = await newPolicyForm.text()
+    expect(formHtml).toContain('Publish with Confirmation')
+    expect(formHtml).toContain('data-action="toggle-confirm-drawer"')
+    expect(formHtml).toContain('data-confirm-drawer="true"')
+    expect(formHtml).toContain('Publish &amp; Request Confirmation')
+    expect(formHtml).toContain('name="confirmOnSave"')
+    expect(formHtml).toContain('data-recipient-picker="true"')
+    expect(formHtml).toContain('comment-picker-group-chip')
+    expect(formHtml).toContain('comment-picker-user-pill')
+    expect(formHtml).toContain('All Active Users')
+    expect(formHtml).toContain('/static/js/recipient-picker.js')
+    expect(formHtml).toContain('KitchenTeam')
+    // Unified Media & Attachments dropzone is rendered in Edit mode
+    expect(formHtml).toContain('enctype="multipart/form-data"')
+    expect(formHtml).toContain('data-image-gallery-editor="true"')
+    expect(formHtml).toContain('/static/js/image-gallery-editor.js')
+    expect(formHtml).toContain('.pdf,.txt,.csv,.xlsx,.docx')
+
+    // 2. Create a Published Policy with confirmOnSave=1 and KitchenTeam selected (blank note -> default prompt)
+    const createPub = await app.handle(
+      new Request('http://localhost/policies/new', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: adminCsrf,
+          contentType: 'page',
+          title: 'Knife Safety Rules',
+          body: 'Always store knives on the magnetic strip.',
+          workflowAction: 'Publish',
+          confirmOnSave: '1',
+          confirmGroups: String(kitchenGrp.id),
+        }).toString(),
+      }),
+    )
+    expect(createPub.status).toBe(302)
+    const pubLocation = createPub.headers.get('location') || ''
+    expect(pubLocation).toContain('/policies/knife-safety-rules')
+
+    const pubView = await app.handle(
+      new Request(`http://localhost${pubLocation}`, {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(pubView.status).toBe(200)
+    const pubHtml = await pubView.text()
+    // Default confirmation message created for staffreader, excluding author (admin) from group expansion
+    expect(pubHtml).toContain('Please review and confirm you have read this document.')
+    expect(pubHtml).toContain('staffreader')
+    expect(pubHtml).not.toContain('data-confirm-user="admin"')
+    // View mode hides Attachments section completely when 0 files are attached
+    expect(pubHtml).not.toContain('cms-attachments-section')
+    expect(pubHtml).not.toContain('Upload File')
+
+    // 3. Create a Draft Policy with confirmOnSave=1 targeting staffreader (Reader) -> skipped because Reader cannot read Drafts
+    const createDraft = await app.handle(
+      new Request('http://localhost/policies/new', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: `rs_session=${adminSession}`,
+          'x-csrf-token': adminCsrf,
+        },
+        body: new URLSearchParams({
+          _csrf: adminCsrf,
+          contentType: 'page',
+          title: 'Draft Freezer SOP',
+          body: 'Work in progress.',
+          workflowAction: 'Save Draft',
+          confirmOnSave: '1',
+          confirmUsers: 'staffreader',
+        }).toString(),
+      }),
+    )
+    expect(createDraft.status).toBe(302)
+    const draftLoc = createDraft.headers.get('location') || ''
+    const draftView = await app.handle(
+      new Request(`http://localhost${draftLoc}`, {
+        headers: { Cookie: `rs_session=${adminSession}` },
+      }),
+    )
+    expect(draftView.status).toBe(200)
+    const draftHtml = await draftView.text()
+    expect(draftHtml).not.toContain('Please review and confirm you have read this document.')
   })
 })

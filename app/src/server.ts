@@ -26,7 +26,7 @@ import { webAdminRoutes } from '@/routes/web/admin'
 import { webAdminHealthRoutes } from '@/routes/web/adminHealth'
 import { webAdminLogRoutes } from '@/routes/web/adminLogs'
 import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
-import { webAdminSectionRoutes } from '@/routes/web/adminSections'
+import { webAdminNavigationRoutes } from '@/routes/web/adminNavigation'
 import { webAuthRoutes } from '@/routes/web/auth'
 import { webEditorRoutes } from '@/routes/web/editor'
 import { webImageRoutes } from '@/routes/web/images'
@@ -151,7 +151,7 @@ export function createApp() {
     .use(webAdminHealthRoutes)
     .use(webAdminLogRoutes)
     .use(webAdminRbacRoutes)
-    .use(webAdminSectionRoutes)
+    .use(webAdminNavigationRoutes)
     .use(webConfirmationRoutes)
     .use(webNotificationRoutes)
     .use(webProfileRoutes)

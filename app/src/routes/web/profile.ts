@@ -8,7 +8,7 @@ import { recordAuditEvent } from '@/auth/auditService'
 import { buildUserAvatarUrl, getUserAvatarBlob, processAvatarBuffer } from '@/auth/avatarService'
 import { getUserById, updateUserProfile } from '@/auth/rbacService'
 import { buildAppUrl } from '@/config'
-import { type AuthUser, requirePermission } from '@/guards/auth'
+import { type AuthUser, requireAuth } from '@/guards/auth'
 import { getAuthorInitials } from '@/modules/comments/parser'
 import { redirectWithFlash } from '@/utils/flash'
 
@@ -51,7 +51,7 @@ export const webProfileRoutes = new Elysia()
         },
       })
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .get(
     '/profile',
@@ -78,7 +78,7 @@ export const webProfileRoutes = new Elysia()
         },
       })
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .post(
     '/profile',
@@ -136,5 +136,5 @@ export const webProfileRoutes = new Elysia()
         )
       }
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )

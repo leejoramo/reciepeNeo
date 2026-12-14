@@ -15,6 +15,7 @@ import {
   getCommentType,
   summarizeConfirmationResponses,
 } from '@/modules/comments/commentTypes'
+import { parseEditorConfirmationForm } from '@/modules/comments/editorConfirmation'
 import { countBundleComments, markdownCommentStore } from '@/modules/comments/markdownStore'
 import type { CommentEntry } from '@/modules/comments/types'
 import {
@@ -548,6 +549,17 @@ describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom f
     expect(confType?.canUserRespond?.(parsed[0], 'bob')).toBe(true)
     expect(confType?.canUserRespond?.(parsed[0], 'sarah')).toBe(false)
     expect(confType?.canUserRespond?.(parsed[0], 'lee')).toBe(false)
+
+    const parsedForm = parseEditorConfirmationForm({
+      confirmOnSave: '1',
+      confirmUsers: ['Sarah', 'bob', 'sarah'],
+      confirmGroups: ['2', 'bad', '2'],
+      confirmMessage: '  Please sign off before Friday.  ',
+    })
+    expect(parsedForm.enabled).toBe(true)
+    expect(parsedForm.explicitUsernames).toEqual(['sarah', 'bob'])
+    expect(parsedForm.groupIds).toEqual([2])
+    expect(parsedForm.customMessage).toBe('Please sign off before Friday.')
   })
 
   it('enforces RSS/Atom login freshness, token-free feed IDs, and permanent UUID entry IDs', () => {

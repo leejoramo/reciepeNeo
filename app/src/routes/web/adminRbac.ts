@@ -9,9 +9,13 @@ import { listRecentAuditLogs, recordAuditEvent } from '@/auth/auditService'
 import { buildUserAvatarUrl, processAvatarBuffer } from '@/auth/avatarService'
 import {
   addUserToGroup,
+  canActorManageGroup,
+  canActorManageRole,
+  canActorManageUser,
   createApiToken,
   createGroup,
   createUser,
+  getRoleGrantById,
   getUserById,
   grantRole,
   listRbacOverview,
@@ -20,17 +24,22 @@ import {
   revokeRoleGrant,
   setUserActive,
   updateUserProfile,
+  wouldRemoveLastSuperUser,
 } from '@/auth/rbacService'
 import { buildAppUrl } from '@/config'
-import { type AuthUser, requirePermission } from '@/guards/auth'
+import { type AuthUser, requirePermission, userHasPermissionForScope } from '@/guards/auth'
 import { getAuthorInitials } from '@/modules/comments/parser'
 import { extractUploadedFile } from '@/routes/web/profile'
 import { redirectWithFlash } from '@/utils/flash'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
 
+function getActorUser(ctx: unknown): AuthUser | null {
+  return (ctx as { user?: AuthUser | null }).user ?? null
+}
+
 function getActor(ctx: unknown): { id: number | null; username: string } {
-  const user = (ctx as { user?: AuthUser | null }).user
+  const user = getActorUser(ctx)
   return {
     id: user && user.id > 0 ? user.id : null,
     username: user?.username || 'system',
@@ -44,19 +53,44 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
   .get(
     '/users',
     (ctx) => {
+      const actorUser = getActorUser(ctx)
       const overview = listRbacOverview()
       const auditLogs = listRecentAuditLogs(25)
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
+      const canManageTokens = userHasPermissionForScope(actorUser, 'system:tokens', '/admin/users')
       const usersWithAvatars = overview.users.map((u) => ({
         ...u,
         initials: getAuthorInitials(u.display_name || u.username, u.username),
         avatarUrl: buildUserAvatarUrl(u.id, u.avatar_version),
+        canManage: canActorManageUser(actorUser, u.id),
+      }))
+      const groupsWithAccess = overview.groups.map((g) => ({
+        ...g,
+        canManage: canActorManageGroup(actorUser, g.id),
+      }))
+      const assignableRoles = overview.roles.filter((r) =>
+        canActorManageRole(actorUser, r.name, '/'),
+      )
+      const grantsWithAccess = overview.grants.map((g) => ({
+        ...g,
+        canRevoke: canActorManageRole(actorUser, g.role_name, g.scope_path),
+      }))
+      const membershipsWithAccess = overview.memberships.map((m) => ({
+        ...m,
+        canManage: canActorManageGroup(actorUser, m.group_id),
       }))
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('admin_rbac.pug', {
         title: 'Users, Groups, Scoped Roles & Tokens',
         ...overview,
         users: usersWithAvatars,
+        groups: groupsWithAccess,
+        manageableGroups: groupsWithAccess.filter((g) => g.canManage),
+        roles: assignableRoles,
+        grants: grantsWithAccess,
+        memberships: membershipsWithAccess,
+        tokens: canManageTokens ? overview.tokens : [],
+        canManageTokens,
         auditLogs,
       })
     },
@@ -66,9 +100,14 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
     '/users/:id/edit',
     (ctx) => {
       const targetId = Number(ctx.params.id)
+      const actorUser = getActorUser(ctx)
       const target = getUserById(targetId)
       if (!target) {
         return redirectWithFlash(buildAppUrl('/admin/users'), 'User not found.', 'error')
+      }
+      if (!canActorManageUser(actorUser, targetId)) {
+        ctx.set.status = 403
+        return 'Forbidden: cannot manage a user with equal or higher privilege rank'
       }
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
@@ -87,10 +126,15 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
     '/users/:id/edit',
     async (ctx) => {
       const targetId = Number(ctx.params.id)
+      const actorUser = getActorUser(ctx)
       const actor = getActor(ctx)
       const target = getUserById(targetId)
       if (!target) {
         return redirectWithFlash(buildAppUrl('/admin/users'), 'User not found.', 'error')
+      }
+      if (!canActorManageUser(actorUser, targetId)) {
+        ctx.set.status = 403
+        return 'Forbidden: cannot modify a user with equal or higher privilege rank'
       }
 
       const data = (ctx.body ?? {}) as Record<string, unknown>
@@ -227,15 +271,27 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
       const targetId = Number(ctx.params.id)
       const data = (ctx.body ?? {}) as Record<string, unknown>
       const nextActive = String(data.active ?? '') === '1'
+      const actorUser = getActorUser(ctx)
       const actor = getActor(ctx)
 
       if (!Number.isInteger(targetId)) {
         return redirectWithFlash(buildAppUrl('/admin/users'), 'Invalid user ID.', 'error')
       }
+      if (!canActorManageUser(actorUser, targetId)) {
+        ctx.set.status = 403
+        return 'Forbidden: cannot modify a user with equal or higher privilege rank'
+      }
       if (actor.id !== null && actor.id === targetId && !nextActive) {
         return redirectWithFlash(
           buildAppUrl('/admin/users'),
           'You cannot deactivate your own active admin account.',
+          'error',
+        )
+      }
+      if (!nextActive && wouldRemoveLastSuperUser({ type: 'deactivate_user', userId: targetId })) {
+        return redirectWithFlash(
+          buildAppUrl('/admin/users'),
+          'Cannot deactivate the last active Root Super User.',
           'error',
         )
       }
@@ -282,9 +338,14 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
       const data = (ctx.body ?? {}) as Record<string, unknown>
       const userId = Number(data.userId)
       const groupId = Number(data.groupId)
+      const actorUser = getActorUser(ctx)
       const actor = getActor(ctx)
       if (!Number.isInteger(userId) || !Number.isInteger(groupId)) {
         return redirectWithFlash(buildAppUrl('/admin/users'), 'Select both a user and a group.', 'error')
+      }
+      if (!canActorManageGroup(actorUser, groupId)) {
+        ctx.set.status = 403
+        return 'Forbidden: cannot modify membership of a privileged group'
       }
       addUserToGroup(userId, groupId)
       recordAuditEvent({
@@ -302,8 +363,20 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
     (ctx) => {
       const groupId = Number(ctx.params.groupId)
       const userId = Number(ctx.params.userId)
+      const actorUser = getActorUser(ctx)
       const actor = getActor(ctx)
       if (Number.isInteger(groupId) && Number.isInteger(userId)) {
+        if (!canActorManageGroup(actorUser, groupId)) {
+          ctx.set.status = 403
+          return 'Forbidden: cannot modify membership of a privileged group'
+        }
+        if (wouldRemoveLastSuperUser({ type: 'remove_group_member', groupId, userId })) {
+          return redirectWithFlash(
+            buildAppUrl('/admin/users'),
+            'Cannot remove the last active Root Super User from this group.',
+            'error',
+          )
+        }
         removeUserFromGroup(userId, groupId)
         recordAuditEvent({
           actorUserId: actor.id,
@@ -324,10 +397,19 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
       const principalId = Number(data.principalId)
       const roleName = String(data.roleName ?? '').trim()
       const scopePath = String(data.scopePath ?? '/').trim() || '/'
+      const actorUser = getActorUser(ctx)
       const actor = getActor(ctx)
 
       if (!Number.isInteger(principalId) || !roleName) {
         return redirectWithFlash(buildAppUrl('/admin/users'), 'Select a principal and role.', 'error')
+      }
+      if (!canActorManageRole(actorUser, roleName, scopePath)) {
+        ctx.set.status = 403
+        return `Forbidden: cannot grant role "${roleName}" on "${scopePath}"`
+      }
+      if (principalType === 'group' && !canActorManageGroup(actorUser, principalId)) {
+        ctx.set.status = 403
+        return 'Forbidden: cannot modify grants on a privileged group'
       }
 
       grantRole(principalType, principalId, roleName, scopePath)
@@ -350,8 +432,23 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
     '/grants/:id/revoke',
     (ctx) => {
       const id = Number(ctx.params.id)
+      const actorUser = getActorUser(ctx)
       const actor = getActor(ctx)
       if (Number.isInteger(id)) {
+        const existingGrant = getRoleGrantById(id)
+        if (existingGrant) {
+          if (!canActorManageRole(actorUser, existingGrant.role_name, existingGrant.scope_path)) {
+            ctx.set.status = 403
+            return `Forbidden: cannot revoke role "${existingGrant.role_name}"`
+          }
+          if (wouldRemoveLastSuperUser({ type: 'revoke_grant', grantId: id })) {
+            return redirectWithFlash(
+              buildAppUrl('/admin/users'),
+              'Cannot revoke the last active Root Super User grant.',
+              'error',
+            )
+          }
+        }
         revokeRoleGrant(id)
         recordAuditEvent({
           actorUserId: actor.id,
@@ -391,7 +488,7 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
         'success',
       )
     },
-    { beforeHandle: requirePermission('admin:users') },
+    { beforeHandle: requirePermission('system:tokens') },
   )
   .post(
     '/tokens/:id/revoke',
@@ -409,5 +506,5 @@ export const webAdminRbacRoutes = new Elysia({ prefix: '/admin' })
       }
       return redirectWithFlash(buildAppUrl('/admin/users'), 'Revoked API token.', 'info')
     },
-    { beforeHandle: requirePermission('admin:users') },
+    { beforeHandle: requirePermission('system:tokens') },
   )

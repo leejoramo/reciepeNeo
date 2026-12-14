@@ -10,6 +10,7 @@ import type { AnyElysia } from 'elysia'
 import pug from 'pug'
 import { buildAppUrl, getConfig } from '@/config'
 import { listSections } from '@/content/sectionRegistry'
+import { listSystemAreas } from '@/content/systemAreas'
 import { type AuthUser, type Permission, userHasPermissionForScope } from '@/guards/auth'
 import { getUnreadCounts } from '@/modules/notifications/notificationService'
 import { consumeFlash } from '@/utils/flash'
@@ -133,6 +134,19 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
             href: `/${s.sectionId}`,
             icon: s.icon,
           }))
+        const navAreas = listSystemAreas()
+          .filter(
+            (area) =>
+              area.showInNav &&
+              userHasPermissionForScope(user, area.permission, area.scopePath),
+          )
+          .map((area) => ({
+            id: area.id,
+            title: area.title,
+            route: area.route,
+            location: area.location,
+            icon: area.icon,
+          }))
         return renderPug(view, {
           nonce,
           csrfToken,
@@ -144,6 +158,7 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
           currentPath,
           notificationCounts,
           navSections,
+          navAreas,
           ...data,
         })
       },

@@ -4,12 +4,17 @@ block widget
   - const cfg = widgetConfig || {}
   - const initialImages = Array.isArray(existingImages) ? existingImages : (Array.isArray(value) ? value : [])
   - const acceptTypes = cfg.accept ? String(cfg.accept) : 'image/png,image/jpeg,image/webp'
+  - const acceptsDocuments = acceptTypes.includes('.pdf') || acceptTypes.includes('.txt') || acceptTypes.includes('.csv') || acceptTypes.includes('.xlsx') || acceptTypes.includes('.docx')
+  - const dropzoneText = cfg.dropzoneText ? String(cfg.dropzoneText) : (acceptsDocuments ? 'Drag & drop photos or files here, or select below' : 'Drag & drop photos here, or select files below')
+  - const emptyText = cfg.emptyText ? String(cfg.emptyText) : (acceptsDocuments ? 'No photos or files attached yet.' : 'No photos attached yet.')
   - const enableReorder = cfg.enableReorder !== false
   - const enableCaptions = cfg.enableCaptions !== false
   - const coverBadge = cfg.coverBadge !== false
   .image-gallery-editor(
     data-image-gallery-editor="true",
     data-field-name=name,
+    data-accept-types=acceptTypes,
+    data-empty-text=emptyText,
     data-readonly=(readonly ? 'true' : 'false'),
     data-enable-reorder=(enableReorder ? 'true' : 'false'),
     data-enable-captions=(enableCaptions ? 'true' : 'false'),
@@ -20,7 +25,7 @@ block widget
 
     if !readonly
       .dropzone(data-gallery-dropzone="true")
-        p Drag & drop photos here, or select files below
+        p= dropzoneText
         input.image-gallery-file-input(
           type="file",
           id=id,
@@ -36,7 +41,7 @@ block widget
       aria-live="polite"
     )
       if initialImages.length === 0
-        p.image-gallery-empty No photos attached yet.
+        p.image-gallery-empty= emptyText
 
     dialog.image-gallery-lightbox(aria-label="Image preview")
       article

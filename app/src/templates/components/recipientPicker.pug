@@ -1,0 +1,69 @@
+//- Reusable User & Group Recipient Picker component (shared across Comments, Content Editor, and Recipe Editor).
+//- Renders `.comment-confirmation-picker` with avatar user pills, group toggle chips,
+//- "All Active Users" button, live selected count, and hidden form inputs synced by `recipient-picker.js`.
+//-
+//- Usage:
+//-   include /templates/components/recipientPicker
+//-   +recipientPicker({
+//-     title: 'Request confirmation from:',
+//-     targets: confirmationTargets,
+//-     inputName: 'confirmUsers',
+//-     autoEnableSelector: 'input[name="confirmOnSave"]',
+//-     excludeAuthorFromGroups: user ? user.username : ''
+//-   })
+
+mixin recipientPicker(opts)
+  - const o = opts || {}
+  - const pickerTitle = o.title || 'Request confirmation from:'
+  - const targets = o.targets || { users: [], groups: [] }
+  - const usersList = Array.isArray(targets.users) ? targets.users : []
+  - const groupsList = Array.isArray(targets.groups) ? targets.groups : []
+  - const inputName = o.inputName || ''
+  - const autoEnableSelector = o.autoEnableSelector || ''
+  - const excludeAuthor = o.excludeAuthorFromGroups || ''
+  - if (typeof useScript === 'function') useScript('/static/js/recipient-picker.js')
+  .comment-confirmation-picker(
+    data-recipient-picker="true",
+    data-picker-input-name=(inputName || undefined),
+    data-picker-auto-enable=(autoEnableSelector || undefined),
+    data-picker-exclude-author=(excludeAuthor || undefined),
+    hidden=(o.hidden ? true : undefined)
+  )
+    .comment-picker-header
+      span.comment-picker-title= pickerTitle
+      span.comment-picker-count(data-picker-count="true") 0 selected
+      button.outline.comment-picker-all-btn(
+        type="button",
+        data-picker-action="toggle-all",
+        aria-pressed="false"
+      ) All Active Users
+
+    .comment-picker-groups(
+      data-picker-groups="true",
+      hidden=(groupsList.length === 0 ? true : undefined)
+    )
+      each g in groupsList
+        button.comment-picker-group-chip(
+          type="button",
+          data-picker-action="toggle-group",
+          data-group-id=String(g.id),
+          data-members=(Array.isArray(g.memberUsernames) ? g.memberUsernames.join(',') : ''),
+          aria-pressed="false"
+        )= `${g.name} (${g.activeMemberCount})`
+
+    .comment-picker-users(data-picker-users="true")
+      each u in usersList
+        button.comment-picker-user-pill(
+          type="button",
+          data-picker-action="toggle-user",
+          data-username=u.username,
+          aria-pressed="false"
+        )
+          if u.avatarUrl
+            img.comment-confirm-avatar-img(src=u.avatarUrl, alt="", width="22", height="22")
+          else
+            span.comment-confirm-avatar(aria-hidden="true")= u.initials
+          span= u.displayName
+
+    if inputName
+      .recipient-picker-inputs(data-picker-inputs="true", hidden)

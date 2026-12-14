@@ -45,7 +45,7 @@ export const webAdminLogRoutes = new Elysia()
         reclaimableDisplay: formatBytes(dbStats.freelistCount * dbStats.pageSize),
       })
     },
-    { beforeHandle: requirePermission('admin:users') },
+    { beforeHandle: requirePermission('system:logs') },
   )
   .post(
     '/admin/logs/prune',
@@ -57,5 +57,5 @@ export const webAdminLogRoutes = new Elysia()
         'success',
       )
     },
-    { beforeHandle: requirePermission('admin:users') },
+    { beforeHandle: requirePermission('system:logs') },
   )

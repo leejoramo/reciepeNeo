@@ -41,6 +41,47 @@ interface NewGalleryItem {
 
 type GalleryItem = ExistingGalleryItem | NewGalleryItem
 
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif'])
+
+function getFileExt(filename: string): string {
+  const dot = filename.lastIndexOf('.')
+  return dot >= 0 ? filename.slice(dot).toLowerCase() : ''
+}
+
+function isImageItem(filename: string, mimeType?: string): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith('image/')) {
+    return true
+  }
+  return IMAGE_EXTENSIONS.has(getFileExt(filename))
+}
+
+function fileMatchesAccept(file: File, acceptTypesRaw: string): boolean {
+  const tokens = acceptTypesRaw
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+  if (tokens.length === 0) {
+    return file.type.startsWith('image/')
+  }
+  const ext = getFileExt(file.name)
+  const mime = (file.type || '').toLowerCase()
+  for (const token of tokens) {
+    if (token.startsWith('.')) {
+      if (ext === token) {
+        return true
+      }
+    } else if (token.endsWith('/*')) {
+      const prefix = token.slice(0, -1)
+      if (mime.startsWith(prefix)) {
+        return true
+      }
+    } else if (mime === token) {
+      return true
+    }
+  }
+  return false
+}
+
 let uidSeq = 0
 function nextUid(): string {
   uidSeq += 1
@@ -182,6 +223,8 @@ function mountImageGalleryEditor(root: HTMLElement): void {
   const enableReorder = root.dataset.enableReorder !== 'false'
   const enableCaptions = root.dataset.enableCaptions !== 'false'
   const coverBadge = root.dataset.coverBadge !== 'false'
+  const acceptTypesRaw = root.dataset.acceptTypes || 'image/png,image/jpeg,image/webp'
+  const emptyText = root.dataset.emptyText || 'No photos attached yet.'
 
   let initialData: InitialImageData[] = []
   if (initialScript?.textContent) {
@@ -264,84 +307,109 @@ function mountImageGalleryEditor(root: HTMLElement): void {
     if (items.length === 0) {
       const empty = document.createElement('p')
       empty.className = 'image-gallery-empty'
-      empty.textContent = 'No photos attached yet.'
+      empty.textContent = emptyText
       cardsContainer.appendChild(empty)
       return
     }
 
     // Identify the first non-deleted image for the Cover badge
-    const firstActiveUid = items.find((i) => i.kind === 'new' || !i.deleted)?.uid || null
+    const firstActiveImageUid =
+      items.find(
+        (i) =>
+          (i.kind === 'new' || !i.deleted) &&
+          isImageItem(i.filename, i.kind === 'new' ? i.file.type : undefined),
+      )?.uid || null
 
     items.forEach((item, index) => {
       const isDeleted = item.kind === 'existing' && item.deleted
+      const isImg = isImageItem(item.filename, item.kind === 'new' ? item.file.type : undefined)
       const card = document.createElement('article')
-      card.className = `image-gallery-card${isDeleted ? ' is-deleted' : ''}`
+      card.className = `image-gallery-card${isDeleted ? ' is-deleted' : ''}${isImg ? '' : ' is-file'}`
       card.dataset.uid = item.uid
       if (enableReorder && !isReadonly) {
         card.draggable = true
       }
 
-      // Thumbnail wrapper + focal crosshair + badges
+      // Thumbnail wrapper (photo with focal crosshair OR document file-type tile)
       const thumbWrap = document.createElement('div')
       thumbWrap.className = 'image-gallery-thumb-wrap'
 
-      const img = document.createElement('img')
-      img.src = item.url
-      img.alt = item.title || item.filename
-      img.className = 'image-gallery-thumb'
-      img.style.objectPosition = item.focalPoint || '50% 50%'
+      let imgEl: HTMLImageElement | null = null
+      let focalDotEl: HTMLSpanElement | null = null
 
-      const focalDot = document.createElement('span')
-      focalDot.className = 'image-gallery-focal-dot'
-      focalDot.setAttribute('aria-hidden', 'true')
-      const [initFx, initFy] = parseFocalCoords(item.focalPoint || '50% 50%')
-      focalDot.style.left = `${initFx}%`
-      focalDot.style.top = `${initFy}%`
+      if (isImg) {
+        const img = document.createElement('img')
+        img.src = item.url
+        img.alt = item.title || item.filename
+        img.className = 'image-gallery-thumb'
+        img.style.objectPosition = item.focalPoint || '50% 50%'
 
-      // Auto-detect smart focal point when a newly uploaded image finishes loading
-      if (item.kind === 'new' && !item.autoDetectedFocal) {
-        img.addEventListener('load', () => {
-          if (item.autoDetectedFocal) {
-            return
-          }
-          item.autoDetectedFocal = true
-          const smart = detectSmartFocalPoint(img)
-          item.focalPoint = smart
-          img.style.objectPosition = smart
-          const [sx, sy] = parseFocalCoords(smart)
-          focalDot.style.left = `${sx}%`
-          focalDot.style.top = `${sy}%`
-          syncFormState()
-        })
-      }
+        const focalDot = document.createElement('span')
+        focalDot.className = 'image-gallery-focal-dot'
+        focalDot.setAttribute('aria-hidden', 'true')
+        const [initFx, initFy] = parseFocalCoords(item.focalPoint || '50% 50%')
+        focalDot.style.left = `${initFx}%`
+        focalDot.style.top = `${initFy}%`
 
-      if (!isReadonly && !isDeleted) {
-        img.title = 'Click anywhere on the photo to set the crop focal point'
-        img.addEventListener('click', (e) => {
-          const rect = img.getBoundingClientRect()
-          if (rect.width <= 0 || rect.height <= 0) {
-            return
-          }
-          const x = Math.round(Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)))
-          const y = Math.round(Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)))
-          const nextFocal = `${x}% ${y}%`
-          item.focalPoint = nextFocal
-          if (item.kind === 'new') {
+        // Auto-detect smart focal point when a newly uploaded image finishes loading
+        if (item.kind === 'new' && !item.autoDetectedFocal) {
+          img.addEventListener('load', () => {
+            if (item.autoDetectedFocal) {
+              return
+            }
             item.autoDetectedFocal = true
-          }
-          img.style.objectPosition = nextFocal
-          focalDot.style.left = `${x}%`
-          focalDot.style.top = `${y}%`
-          syncFormState()
-        })
+            const smart = detectSmartFocalPoint(img)
+            item.focalPoint = smart
+            img.style.objectPosition = smart
+            const [sx, sy] = parseFocalCoords(smart)
+            focalDot.style.left = `${sx}%`
+            focalDot.style.top = `${sy}%`
+            syncFormState()
+          })
+        }
+
+        if (!isReadonly && !isDeleted) {
+          img.title = 'Click anywhere on the photo to set the crop focal point'
+          img.addEventListener('click', (e) => {
+            const rect = img.getBoundingClientRect()
+            if (rect.width <= 0 || rect.height <= 0) {
+              return
+            }
+            const x = Math.round(Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)))
+            const y = Math.round(Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)))
+            const nextFocal = `${x}% ${y}%`
+            item.focalPoint = nextFocal
+            if (item.kind === 'new') {
+              item.autoDetectedFocal = true
+            }
+            img.style.objectPosition = nextFocal
+            focalDot.style.left = `${x}%`
+            focalDot.style.top = `${y}%`
+            syncFormState()
+          })
+        }
+
+        thumbWrap.appendChild(img)
+        if (!isDeleted) {
+          thumbWrap.appendChild(focalDot)
+        }
+        imgEl = img
+        focalDotEl = focalDot
+      } else {
+        const tile = document.createElement('div')
+        tile.className = 'image-gallery-file-tile'
+        const extBadge = document.createElement('span')
+        extBadge.className = 'image-gallery-file-ext'
+        extBadge.textContent = (getFileExt(item.filename).replace(/^\./, '') || 'FILE').toUpperCase()
+        const nameHint = document.createElement('span')
+        nameHint.className = 'image-gallery-file-name'
+        nameHint.textContent = item.filename
+        tile.appendChild(extBadge)
+        tile.appendChild(nameHint)
+        thumbWrap.appendChild(tile)
       }
 
-      thumbWrap.appendChild(img)
-      if (!isDeleted) {
-        thumbWrap.appendChild(focalDot)
-      }
-
-      if (coverBadge && item.uid === firstActiveUid) {
+      if (coverBadge && isImg && item.uid === firstActiveImageUid) {
         const badge = document.createElement('span')
         badge.className = 'image-gallery-badge is-cover'
         badge.textContent = 'Cover'
@@ -381,7 +449,9 @@ function mountImageGalleryEditor(root: HTMLElement): void {
         titleInput.addEventListener('input', () => {
           item.title = titleInput.value
           const labelText = item.title || item.filename
-          img.alt = labelText
+          if (imgEl) {
+            imgEl.alt = labelText
+          }
           const up = card.querySelector<HTMLButtonElement>('[data-gallery-move="up"]')
           const down = card.querySelector<HTMLButtonElement>('[data-gallery-move="down"]')
           const auto = card.querySelector<HTMLButtonElement>('[data-gallery-auto-focal="true"]')
@@ -442,46 +512,58 @@ function mountImageGalleryEditor(root: HTMLElement): void {
           actions.appendChild(downBtn)
         }
 
-        const autoBtn = document.createElement('button')
-        autoBtn.type = 'button'
-        autoBtn.className = 'image-gallery-icon-btn'
-        autoBtn.dataset.galleryAutoFocal = 'true'
-        autoBtn.title = 'Auto-detect focal point'
-        autoBtn.setAttribute('aria-label', `Auto-detect focal point for ${item.title || item.filename}`)
-        autoBtn.textContent = 'Auto'
-        autoBtn.disabled = isDeleted
-        autoBtn.addEventListener('click', () => {
-          const smart = detectSmartFocalPoint(img)
-          item.focalPoint = smart
-          if (item.kind === 'new') {
-            item.autoDetectedFocal = true
-          }
-          img.style.objectPosition = smart
-          const [sx, sy] = parseFocalCoords(smart)
-          focalDot.style.left = `${sx}%`
-          focalDot.style.top = `${sy}%`
-          syncFormState()
-        })
-        actions.appendChild(autoBtn)
-
-        const zoomBtn = document.createElement('button')
-        zoomBtn.type = 'button'
-        zoomBtn.className = 'image-gallery-icon-btn'
-        zoomBtn.dataset.galleryView = 'true'
-        zoomBtn.title = 'Preview full photo'
-        zoomBtn.setAttribute('aria-label', `Preview ${item.title || item.filename}`)
-        zoomBtn.textContent = 'View'
-        zoomBtn.addEventListener('click', () => {
-          if (lightbox && lightboxImg) {
-            lightboxImg.src = item.url
-            lightboxImg.alt = item.title || item.filename
-            if (lightboxCaption) {
-              lightboxCaption.textContent = item.title || item.filename
+        if (isImg && imgEl && focalDotEl) {
+          const boundImg = imgEl
+          const boundDot = focalDotEl
+          const autoBtn = document.createElement('button')
+          autoBtn.type = 'button'
+          autoBtn.className = 'image-gallery-icon-btn'
+          autoBtn.dataset.galleryAutoFocal = 'true'
+          autoBtn.title = 'Auto-detect focal point'
+          autoBtn.setAttribute('aria-label', `Auto-detect focal point for ${item.title || item.filename}`)
+          autoBtn.textContent = 'Auto'
+          autoBtn.disabled = isDeleted
+          autoBtn.addEventListener('click', () => {
+            const smart = detectSmartFocalPoint(boundImg)
+            item.focalPoint = smart
+            if (item.kind === 'new') {
+              item.autoDetectedFocal = true
             }
-            lightbox.showModal()
-          }
-        })
-        actions.appendChild(zoomBtn)
+            boundImg.style.objectPosition = smart
+            const [sx, sy] = parseFocalCoords(smart)
+            boundDot.style.left = `${sx}%`
+            boundDot.style.top = `${sy}%`
+            syncFormState()
+          })
+          actions.appendChild(autoBtn)
+
+          const zoomBtn = document.createElement('button')
+          zoomBtn.type = 'button'
+          zoomBtn.className = 'image-gallery-icon-btn'
+          zoomBtn.dataset.galleryView = 'true'
+          zoomBtn.title = 'Preview full photo'
+          zoomBtn.setAttribute('aria-label', `Preview ${item.title || item.filename}`)
+          zoomBtn.textContent = 'View'
+          zoomBtn.addEventListener('click', () => {
+            if (lightbox && lightboxImg) {
+              lightboxImg.src = item.url
+              lightboxImg.alt = item.title || item.filename
+              if (lightboxCaption) {
+                lightboxCaption.textContent = item.title || item.filename
+              }
+              lightbox.showModal()
+            }
+          })
+          actions.appendChild(zoomBtn)
+        } else if (!isImg && item.kind === 'existing' && item.url) {
+          const openLink = document.createElement('a')
+          openLink.href = item.url
+          openLink.target = '_blank'
+          openLink.rel = 'noopener noreferrer'
+          openLink.className = 'image-gallery-icon-btn'
+          openLink.textContent = 'Open'
+          actions.appendChild(openLink)
+        }
 
         const delBtn = document.createElement('button')
         delBtn.type = 'button'
@@ -554,9 +636,10 @@ function mountImageGalleryEditor(root: HTMLElement): void {
   const addFiles = (files: FileList | File[]) => {
     let added = false
     for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) {
+      if (!fileMatchesAccept(file, acceptTypesRaw)) {
         continue
       }
+      const isImg = isImageItem(file.name, file.type)
       items.push({
         uid: nextUid(),
         kind: 'new',
@@ -564,9 +647,9 @@ function mountImageGalleryEditor(root: HTMLElement): void {
         filename: file.name,
         title: humanizeFilename(file.name),
         focalPoint: '50% 50%',
-        autoDetectedFocal: false,
+        autoDetectedFocal: !isImg,
         sizeBytes: file.size,
-        url: URL.createObjectURL(file),
+        url: isImg ? URL.createObjectURL(file) : '',
       })
       added = true
     }

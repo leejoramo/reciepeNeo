@@ -1,6 +1,7 @@
 extends /templates/layout
 include /templates/components/breadcrumbs
 include /templates/components/editorialBar
+include /templates/components/confirmationRequestPanel
 
 block content
   +breadcrumbs(breadcrumbs)
@@ -18,7 +19,12 @@ block content
       if formError
         p.field-error(role="alert")= formError
 
-      form.cms-editor-form(action=url(formAction), method="POST", data-schema-form="true")
+      form.cms-editor-form(
+        action=url(formAction),
+        method="POST",
+        enctype="multipart/form-data",
+        data-schema-form="true"
+      )
         input(type="hidden", name="contentType", value=typeModule.id)
         if baseRevision
           input(type="hidden", name="baseRevision", value=baseRevision)
@@ -35,6 +41,10 @@ block content
         each fieldHtml in renderedFieldsList
           .cms-editor-field!= fieldHtml
 
+        - const publishAction = Array.isArray(workflowActions) ? workflowActions.find((wa) => String(wa.nextState || '').toLowerCase() === 'published') : null
+        - const isAlreadyPublished = Boolean(!isNew && item && String(item.status || '').toLowerCase() === 'published')
+        - const hasConfirmTargets = Boolean(confirmationTargets && ((confirmationTargets.users && confirmationTargets.users.length > 0) || (confirmationTargets.groups && confirmationTargets.groups.length > 0)))
+
         footer.cms-editor-actions
           a.outline(href=url(cancelHref), role="button") Cancel
           if Array.isArray(workflowActions) && workflowActions.length > 0
@@ -46,5 +56,17 @@ block content
                 data-target-state=wa.nextState,
                 class=(wa.variant === 'outline' ? 'outline' : (wa.variant === 'secondary' ? 'secondary' : ''))
               )= wa.action
+              if publishAction && hasConfirmTargets && wa.action === publishAction.action
+                +confirmationTriggerButton(isAlreadyPublished)
           else
             button(type="submit") Save
+
+        if publishAction && hasConfirmTargets
+          +confirmationDrawer({
+            targets: confirmationTargets,
+            isNew: isNew,
+            isAlreadyPublished: isAlreadyPublished,
+            actionFieldName: 'workflowAction',
+            actionValue: publishAction.action,
+            excludeAuthor: user && user.username ? user.username : ''
+          })

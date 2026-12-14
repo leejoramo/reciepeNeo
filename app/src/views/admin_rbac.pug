@@ -2,8 +2,11 @@ extends /templates/layout
 include /templates/components/userAvatar
 
 block content
-  h1 Users, Groups, Scoped Roles & API Tokens
-  p Plone-Lite RBAC: grant Roles (`Reader`, `Writer`, `Editor`, `Publisher`, `Super User`) to Users or Groups at any logical scope path (e.g. `/`, `/recipes`, `/blog`). Leave Password blank to pre-provision an OIDC-only employee account.
+  if canManageTokens
+    h1 Users, Groups, Scoped Roles & API Tokens
+  else
+    h1 Users, Groups & Scoped Roles
+  p Plone-Lite RBAC: grant Roles (`Reader`, `Writer`, `Editor`, `Publisher`, `CMS Manager`, `Super User`) to Users or Groups at any logical scope path (e.g. `/`, `/recipes`, `/blog`). Leave Password blank to pre-provision an OIDC-only employee account.
 
   .grid
     article
@@ -32,7 +35,7 @@ block content
         input#new-group-desc(type="text", name="description")
         button(type="submit") Create Group
 
-      if users.length > 0 && groups.length > 0
+      if users.length > 0 && manageableGroups && manageableGroups.length > 0
         hr
         h3 Add User to Group
         form(action=url('/admin/groups/members'), method="POST")
@@ -42,7 +45,7 @@ block content
               option(value=u.id)= `${u.username} (${u.email})`
           label(for="member-group") Group
           select#member-group(name="groupId", required)
-            each g in groups
+            each g in manageableGroups
               option(value=g.id)= g.name
           button.outline(type="submit") Add Member
 
@@ -73,11 +76,14 @@ block content
               td= u.allow_local_password ? 'OIDC + Local' : 'OIDC Only'
               td= u.is_active ? 'Active' : 'Deactivated'
               td
-                .admin-user-actions
-                  a.outline(href=url(`/admin/users/${u.id}/edit`), role="button") Edit
-                  form(action=url(`/admin/users/${u.id}/toggle-active`), method="POST")
-                    input(type="hidden", name="active", value=u.is_active ? '0' : '1')
-                    button.outline(type="submit")= u.is_active ? 'Deactivate' : 'Reactivate'
+                if u.canManage
+                  .admin-user-actions
+                    a.outline(href=url(`/admin/users/${u.id}/edit`), role="button") Edit
+                    form(action=url(`/admin/users/${u.id}/toggle-active`), method="POST")
+                      input(type="hidden", name="active", value=u.is_active ? '0' : '1')
+                      button.outline(type="submit")= u.is_active ? 'Deactivate' : 'Reactivate'
+                else
+                  small Protected account
 
   if memberships && memberships.length > 0
     section
@@ -94,8 +100,11 @@ block content
               td= m.group_name
               td= m.username
               td
-                form(action=url(`/admin/groups/${m.group_id}/members/${m.user_id}/remove`), method="POST")
-                  button.outline(type="submit") Remove
+                if m.canManage
+                  form(action=url(`/admin/groups/${m.group_id}/members/${m.user_id}/remove`), method="POST")
+                    button.outline(type="submit") Remove
+                else
+                  small Protected group
 
   article
     header
@@ -114,7 +123,7 @@ block content
               each u in users
                 option(value=u.id)= `User: ${u.username}`
             optgroup(label="Groups")
-              each g in groups
+              each g in (manageableGroups || groups)
                 option(value=g.id)= `Group: ${g.name}`
         div
           label(for="grant-role") Role
@@ -148,41 +157,45 @@ block content
               td= g.principal_name
               td= g.role_name
               td
-                form(action=url(`/admin/grants/${g.id}/revoke`), method="POST")
-                  button.outline(type="submit") Revoke
+                if g.canRevoke
+                  form(action=url(`/admin/grants/${g.id}/revoke`), method="POST")
+                    button.outline(type="submit") Revoke
+                else
+                  small Protected grant
 
-  article
-    header
-      h2 User-Bound API Tokens
-    if users.length > 0
-      form(action=url('/admin/tokens'), method="POST")
-        .grid
-          div
-            label(for="token-user") Owning User
-            select#token-user(name="userId", required)
-              each u in users
-                option(value=u.id)= `${u.username} (${u.email})`
-          div
-            label(for="token-name") Token Label
-            input#token-name(type="text", name="name", placeholder="e.g. Kitchen Sync Script", required)
-        button(type="submit") Create API Token
-    if tokens && tokens.length > 0
-      table
-        thead
-          tr
-            th Label
-            th Owner
-            th Last Used
-            th Action
-        tbody
-          each t in tokens
+  if canManageTokens
+    article
+      header
+        h2 User-Bound API Tokens
+      if users.length > 0
+        form(action=url('/admin/tokens'), method="POST")
+          .grid
+            div
+              label(for="token-user") Owning User
+              select#token-user(name="userId", required)
+                each u in users
+                  option(value=u.id)= `${u.username} (${u.email})`
+            div
+              label(for="token-name") Token Label
+              input#token-name(type="text", name="name", placeholder="e.g. Kitchen Sync Script", required)
+          button(type="submit") Create API Token
+      if tokens && tokens.length > 0
+        table
+          thead
             tr
-              td= t.name
-              td= t.username
-              td= t.last_used_at ? formatMountainDateTime(t.last_used_at) : 'Never'
-              td
-                form(action=url(`/admin/tokens/${t.id}/revoke`), method="POST")
-                  button.outline(type="submit") Revoke
+              th Label
+              th Owner
+              th Last Used
+              th Action
+          tbody
+            each t in tokens
+              tr
+                td= t.name
+                td= t.username
+                td= t.last_used_at ? formatMountainDateTime(t.last_used_at) : 'Never'
+                td
+                  form(action=url(`/admin/tokens/${t.id}/revoke`), method="POST")
+                    button.outline(type="submit") Revoke
 
   if auditLogs && auditLogs.length > 0
     section

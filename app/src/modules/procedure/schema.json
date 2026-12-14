@@ -94,6 +94,20 @@
       "frontmatterKey": "tags",
       "placeholder": "Type a tag and press Enter or comma...",
       "readonlyIf": { "Archived": ["*"] }
+    },
+    "attachments": {
+      "label": "Photos & Attachments",
+      "type": "file",
+      "widget": "image-gallery",
+      "storage": "attachment",
+      "helpText": "Attach photos (PNG, JPG, WebP) or manuals/documents (PDF, CSV, XLSX, DOCX, TXT). Changes save when you Save or Publish.",
+      "widgetConfig": {
+        "accept": "image/png,image/jpeg,image/webp,.pdf,.txt,.csv,.xlsx,.docx",
+        "enableReorder": true,
+        "enableCaptions": false,
+        "coverBadge": true
+      },
+      "readonlyIf": { "Archived": ["*"] }
     }
   }
 }

@@ -65,6 +65,8 @@ const readerUser: AuthUser = {
 }
 
 describe('Plone-Lite Content Engine (ViewRegistry, TypeRegistry, SectionRegistry, BundleStorage)', () => {
+  let prevPageType: ReturnType<typeof getContentType> | undefined
+
   beforeAll(async () => {
     tmpContentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipeneo-content-engine-'))
     prevContentDir = process.env.CONTENT_DIR
@@ -72,6 +74,8 @@ describe('Plone-Lite Content Engine (ViewRegistry, TypeRegistry, SectionRegistry
     process.env.CONTENT_DIR = tmpContentDir
     process.env.GIT_ENABLED = 'false'
     resetConfigCache()
+
+    prevPageType = getContentType('page')
 
     // Register a lightweight test 'page' content type using the existing schema engine
     registerContentType({
@@ -161,6 +165,9 @@ describe('Plone-Lite Content Engine (ViewRegistry, TypeRegistry, SectionRegistry
       delete process.env.GIT_ENABLED
     } else {
       process.env.GIT_ENABLED = prevGitEnabled
+    }
+    if (prevPageType) {
+      registerContentType(prevPageType)
     }
     resetConfigCache()
     fs.rmSync(tmpContentDir, { recursive: true, force: true })

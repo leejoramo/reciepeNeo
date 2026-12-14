@@ -51,5 +51,5 @@ export const webAdminHealthRoutes = new Elysia().get(
       uptimeDisplay: formatUptime(health.uptimeSeconds),
     })
   },
-  { beforeHandle: requirePermission('admin:users') },
+  { beforeHandle: requirePermission('system:health') },
 )

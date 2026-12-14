@@ -3,7 +3,7 @@
  */
 
 import { Elysia } from 'elysia'
-import { type AuthUser, requirePermission } from '@/guards/auth'
+import { type AuthUser, requireAuth } from '@/guards/auth'
 import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
@@ -43,5 +43,5 @@ export const webConfirmationRoutes = new Elysia().get(
       },
     })
   },
-  { beforeHandle: requirePermission('content:read') },
+  { beforeHandle: requireAuth() },
 )

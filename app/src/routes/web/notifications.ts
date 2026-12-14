@@ -6,7 +6,7 @@
 import { Elysia } from 'elysia'
 import { getUserGrants } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
-import { type AuthUser, type Permission, requirePermission } from '@/guards/auth'
+import { type AuthUser, type Permission, requireAuth } from '@/guards/auth'
 import { createRateLimitGuard } from '@/guards/dosGuards'
 import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
 import {
@@ -59,7 +59,7 @@ export const webNotificationRoutes = new Elysia()
         hasFeedToken,
       })
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .post(
     '/notifications/mark-read',
@@ -74,7 +74,7 @@ export const webNotificationRoutes = new Elysia()
         'info',
       )
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .post(
     '/notifications/:id/ack',
@@ -97,7 +97,7 @@ export const webNotificationRoutes = new Elysia()
         'success',
       )
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .post(
     '/notifications/feed-token/rotate',
@@ -119,7 +119,7 @@ export const webNotificationRoutes = new Elysia()
         'success',
       )
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .post(
     '/notifications/feed-token/revoke',
@@ -134,7 +134,7 @@ export const webNotificationRoutes = new Elysia()
         'info',
       )
     },
-    { beforeHandle: requirePermission('content:read') },
+    { beforeHandle: requireAuth() },
   )
   .get(
     '/feeds/notifications/:tokenFile',

@@ -1,0 +1,68 @@
+//- Reusable "Publish with Confirmation" / "Save with Confirmation" trigger button & inline drawer
+//- for Content & Recipe editors. Reuses the shared `recipientPicker` component.
+//-
+//- Usage:
+//-   include /templates/components/confirmationRequestPanel
+//-   +confirmationTriggerButton(isAlreadyPublished)
+//-   +confirmationDrawer({
+//-     targets: confirmationTargets,
+//-     isNew: isNew,
+//-     isAlreadyPublished: isAlreadyPublished,
+//-     actionFieldName: 'workflowAction',
+//-     actionValue: publishAction.action,
+//-     excludeAuthor: user ? user.username : ''
+//-   })
+
+include /templates/components/recipientPicker
+
+mixin confirmationTriggerButton(isAlreadyPublished)
+  button.outline(
+    type="button",
+    data-action="toggle-confirm-drawer",
+    aria-expanded="false",
+    aria-controls="editor-confirm-drawer"
+  )= isAlreadyPublished ? 'Save with Confirmation' : 'Publish with Confirmation'
+
+mixin confirmationDrawer(opts)
+  - const o = opts || {}
+  - const targets = o.targets || { users: [], groups: [] }
+  - const hasTargets = (targets.users && targets.users.length > 0) || (targets.groups && targets.groups.length > 0)
+  if hasTargets && o.actionValue
+    #editor-confirm-drawer.editor-confirm-drawer(data-confirm-drawer="true", hidden)
+      input(type="hidden", name="confirmOnSave", value="0", data-confirm-enabled-input="true")
+      header.editor-confirm-drawer-header
+        strong= o.isAlreadyPublished ? 'Save & Request Read Confirmation' : 'Publish & Request Read Confirmation'
+        button.outline.editor-confirm-close-btn(
+          type="button",
+          data-action="close-confirm-drawer",
+          aria-label="Close confirmation options"
+        ) ×
+
+      +recipientPicker({
+        title: 'Request confirmation from:',
+        targets: targets,
+        inputName: 'confirmUsers',
+        excludeAuthorFromGroups: o.excludeAuthor || ''
+      })
+
+      label.editor-confirm-msg-label
+        | Confirmation Note (optional)
+        input(
+          type="text",
+          name="confirmMessage",
+          maxlength="500",
+          placeholder=(o.isNew ? 'Defaults to: Please review and confirm you have read this document.' : 'Defaults to: Please review the recent updates and confirm.')
+        )
+
+      footer.editor-confirm-drawer-footer
+        small.editor-confirm-hint(data-confirm-drawer-hint="true") Select at least one user, group, or "All Active Users" to continue.
+        .editor-confirm-drawer-actions
+          button.outline(type="button", data-action="close-confirm-drawer") Cancel
+          button(
+            type="submit",
+            name=(o.actionFieldName || 'workflowAction'),
+            value=o.actionValue,
+            data-target-state="Published",
+            data-confirm-submit-btn="true",
+            disabled
+          )= o.isAlreadyPublished ? 'Save & Request Confirmation' : 'Publish & Request Confirmation'

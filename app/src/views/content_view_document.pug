@@ -44,25 +44,16 @@ block content
         if Array.isArray(galleryImages) && galleryImages.length > 0
           +imageGallery(galleryImages, { heading: 'Photos', ariaLabel: 'Document photos' })
 
-        if (Array.isArray(attachments) && attachments.length > 0) || canEditAttachments
+        if Array.isArray(attachments) && attachments.length > 0
           section.cms-attachments-section
             h2 Attachments
-            if Array.isArray(attachments) && attachments.length > 0
-              ul.cms-attachments-list
-                each att in attachments
-                  li
-                    a(href=att.url, target="_blank", rel="noopener noreferrer")= att.filename
-                    small= ` (${att.formattedSize})`
-                    if canEditAttachments
-                      form.cms-inline-form(action=url(`${item.pathUrl}/attachments`), method="POST")
-                        input(type="hidden", name="removeFilename", value=att.filename)
-                        button.outline.cms-order-btn(type="submit") Remove
-            if canEditAttachments
-              form.cms-attach-form(action=url(`${item.pathUrl}/attachments`), method="POST", enctype="multipart/form-data")
-                label
-                  small Attach PDF, TXT, CSV, XLSX, or DOCX
-                  input(type="file", name="attachment", accept=".pdf,.txt,.csv,.xlsx,.docx", required)
-                button.outline.cms-order-btn(type="submit") Upload File
+            ul.cms-attachments-list
+              each att in attachments
+                li
+                  span.chip= (att.ext || '').replace(/^\./, '').toUpperCase() || 'FILE'
+                  |  
+                  a(href=att.url, target="_blank", rel="noopener noreferrer")= att.filename
+                  small= ` (${att.formattedSize})`
 
       if commentsOpts
         +commentsSection(commentsOpts)

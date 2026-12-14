@@ -79,7 +79,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       const q = typeof query.q === 'string' ? query.q : undefined
       return { items: listInventoryItems({ itemType, stockFilter, q }) }
     },
-    { beforeHandle: requirePermission('inventory:read') },
+    { beforeHandle: requirePermission('inventory:read', '/inventory') },
   )
   .post(
     '/items',
@@ -134,7 +134,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(ctx.set, err, 'Failed to create inventory item')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .get(
     '/items/:slug',
@@ -151,7 +151,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       }
       return detail
     },
-    { beforeHandle: requirePermission('inventory:read') },
+    { beforeHandle: requirePermission('inventory:read', '/inventory') },
   )
   .put(
     '/items/:slug',
@@ -207,7 +207,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to update inventory item')
       }
     },
-    { beforeHandle: requirePermission('inventory:manage') },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .delete(
     '/items/:slug',
@@ -224,7 +224,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to delete inventory item')
       }
     },
-    { beforeHandle: requirePermission('inventory:manage') },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .post(
     '/items/:slug/adjust',
@@ -254,7 +254,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(ctx.set, err, 'Failed to adjust stock')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .post(
     '/items/:slug/aliases',
@@ -276,7 +276,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to add alias')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .delete(
     '/aliases/:id',
@@ -289,7 +289,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       removeInventoryAlias(id)
       return { deleted: true, id }
     },
-    { beforeHandle: requirePermission('inventory:manage') },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .post(
     '/items/:slug/conversions',
@@ -321,7 +321,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to save unit conversion')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .put(
     '/items/:slug/conversions',
@@ -347,7 +347,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to save pack conversions')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .delete(
     '/conversions/:id',
@@ -360,12 +360,12 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       removeUnitConversion(id)
       return { deleted: true, id }
     },
-    { beforeHandle: requirePermission('inventory:manage') },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .get(
     '/locations',
     () => ({ locations: listLocations() }),
-    { beforeHandle: requirePermission('inventory:read') },
+    { beforeHandle: requirePermission('inventory:read', '/inventory') },
   )
   .post(
     '/locations',
@@ -390,12 +390,12 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to create location')
       }
     },
-    { beforeHandle: requirePermission('inventory:manage') },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .get(
     '/unmatched',
     () => ({ entries: getUnmatchedInbox(), ignoredLines: listIgnoredLines() }),
-    { beforeHandle: requirePermission('inventory:read') },
+    { beforeHandle: requirePermission('inventory:read', '/inventory') },
   )
   .post(
     '/unmatched/ignore',
@@ -411,7 +411,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to ignore line')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .post(
     '/unmatched/unignore',
@@ -424,7 +424,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(set, err, 'Failed to restore ignored line')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .post(
     '/unmatched/fix-recipe',
@@ -447,7 +447,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
   .post(
     '/rescan',
     () => syncAllPublishedRecipes(),
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .post(
     '/bulk-adjust',
@@ -473,7 +473,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(ctx.set, err, 'Failed to apply bulk stock adjustments')
       }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .post(
     '/merge',
@@ -492,7 +492,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         return sendInventoryError(ctx.set, err, 'Failed to merge inventory items')
       }
     },
-    { beforeHandle: requirePermission('inventory:manage') },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .post(
     '/undo',
@@ -507,7 +507,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       const undone = undoInventoryTransactions(txIds, user?.id ?? null)
       return { undone }
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )
   .get(
     '/recipes/:category/:slug/preview',
@@ -521,7 +521,7 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       const scale = query.scale ? Number(query.scale) : 1
       return previewRecipeProduction(`${category}/${slug}`, scale)
     },
-    { beforeHandle: requirePermission('inventory:read') },
+    { beforeHandle: requirePermission('inventory:read', '/inventory') },
   )
   .post(
     '/recipes/:category/:slug/produce',
@@ -548,5 +548,5 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
         : []
       return logRecipeProduction(`${category}/${slug}`, scale, selections, user?.id ?? null, note)
     },
-    { beforeHandle: requirePermission('inventory:write') },
+    { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )

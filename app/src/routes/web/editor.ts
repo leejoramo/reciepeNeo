@@ -19,6 +19,10 @@ import { applyImageGalleryFormUpdate, reconcileContentImages } from '@/content/i
 import { listContentImages } from '@/content/imageService'
 import { computeDocumentRevision } from '@/content/markdownStore'
 import { type AuthUser, requirePermission } from '@/guards/auth'
+import {
+  applyEditorConfirmation,
+  listEditorConfirmationTargets,
+} from '@/modules/comments/editorConfirmation'
 import { syncRecipeIngredients } from '@/modules/inventory/inventoryService'
 import {
   deleteRecipe,
@@ -123,6 +127,7 @@ function renderRecipeEditorView(
     mode: options.mode,
     stored: options.stored,
     canDelete: Boolean(options.canDelete),
+    confirmationTargets: listEditorConfirmationTargets('/recipes'),
     baseRevision: options.stored ? computeDocumentRevision(options.stored.rawContent) : '',
     existingTags,
     fields,
@@ -296,11 +301,26 @@ export const webEditorRoutes = new Elysia()
       }
       syncRecipeIngredients(saved.id)
 
-      return redirectWithFlash(
-        buildAppUrl(`/recipes/${saved.id}`),
-        `Created "${saved.recipe.title}" (${transition.nextState}).`,
-        'success',
-      )
+      const confirmRes = await applyEditorConfirmation({
+        user,
+        parent: {
+          contentType: 'recipes',
+          contentId: saved.id,
+          title: saved.recipe.title,
+          scopePath: scopeFor('recipes', saved.category, saved.slug),
+          status: transition.nextState,
+          author: saved.recipe.author || user?.username || '',
+          viewUrl: `/recipes/${saved.id}`,
+          isArchived: transition.nextState.toLowerCase() === 'archived',
+        },
+        body,
+        isNew: true,
+      })
+      const createFlash = confirmRes.notice
+        ? `Created "${saved.recipe.title}" (${transition.nextState}). ${confirmRes.notice}`
+        : `Created "${saved.recipe.title}" (${transition.nextState}).`
+
+      return redirectWithFlash(buildAppUrl(`/recipes/${saved.id}`), createFlash, 'success')
     },
     { beforeHandle: requirePermission('content:create') },
   )
@@ -506,11 +526,27 @@ export const webEditorRoutes = new Elysia()
           syncRecipeIngredients(stored.id)
         }
         syncRecipeIngredients(updated.id)
-        return redirectWithFlash(
-          buildAppUrl(`/recipes/${updated.id}`),
-          `Saved "${updated.recipe.title}" (${transition.nextState}).`,
-          'success',
-        )
+
+        const confirmRes = await applyEditorConfirmation({
+          user,
+          parent: {
+            contentType: 'recipes',
+            contentId: updated.id,
+            title: updated.recipe.title,
+            scopePath: scopeFor('recipes', updated.category, updated.slug),
+            status: transition.nextState,
+            author: updated.recipe.author || user?.username || '',
+            viewUrl: `/recipes/${updated.id}`,
+            isArchived: transition.nextState.toLowerCase() === 'archived',
+          },
+          body,
+          isNew: false,
+        })
+        const saveFlash = confirmRes.notice
+          ? `Saved "${updated.recipe.title}" (${transition.nextState}). ${confirmRes.notice}`
+          : `Saved "${updated.recipe.title}" (${transition.nextState}).`
+
+        return redirectWithFlash(buildAppUrl(`/recipes/${updated.id}`), saveFlash, 'success')
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to save recipe'
         ctx.set.status = 409
