@@ -19,6 +19,7 @@ export type NotificationEventType =
   | 'task'
   | 'calendar'
   | 'content_updated'
+  | 'system_alert'
 
 /** Raw SQLite notification_events row. */
 export interface NotificationEventRow {

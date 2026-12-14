@@ -7,6 +7,7 @@ import { Elysia } from 'elysia'
 import { getUserGrants } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
 import { type AuthUser, type Permission, requirePermission } from '@/guards/auth'
+import { createRateLimitGuard } from '@/guards/dosGuards'
 import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
 import {
   acknowledgeNotification,
@@ -135,7 +136,9 @@ export const webNotificationRoutes = new Elysia()
     },
     { beforeHandle: requirePermission('content:read') },
   )
-  .get('/feeds/notifications/:tokenFile', (ctx) => {
+  .get(
+    '/feeds/notifications/:tokenFile',
+    (ctx) => {
     const rawFile = decodeURIComponent(ctx.params.tokenFile || '')
     const token = rawFile.endsWith('.atom') ? rawFile.slice(0, -5) : rawFile
     const userRow = getUserByFeedToken(token)
@@ -187,4 +190,6 @@ export const webNotificationRoutes = new Elysia()
         'Cache-Control': 'private, no-store',
       },
     })
-  })
+    },
+    { beforeHandle: createRateLimitGuard('feeds', 60, 60_000) },
+  )

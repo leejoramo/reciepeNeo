@@ -23,6 +23,7 @@ import { recipesApi } from '@/routes/api/recipesApi'
 import { searchApi } from '@/routes/api/searchApi'
 import { apiDocsRoute } from '@/routes/apiDocsRoute'
 import { webAdminRoutes } from '@/routes/web/admin'
+import { webAdminHealthRoutes } from '@/routes/web/adminHealth'
 import { webAdminLogRoutes } from '@/routes/web/adminLogs'
 import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
 import { webAdminSectionRoutes } from '@/routes/web/adminSections'
@@ -36,6 +37,11 @@ import { webContentRoutes } from '@/routes/web/contentRoutes'
 import { webNotificationRoutes } from '@/routes/web/notifications'
 import { webProfileRoutes } from '@/routes/web/profile'
 import { webRecipeRoutes } from '@/routes/web/recipes'
+import {
+  collectSystemHealth,
+  evaluateHealthAlerts,
+  recordRequestTelemetry,
+} from '@/services/healthMonitor'
 import { persistAppLog, pruneDatabaseLogs } from '@/services/logStore'
 import { resolveSafeContentPath } from '@/utils/pathSafety'
 
@@ -87,7 +93,16 @@ export function createApp() {
     .use(authPlugin)
     .use(csrfGuard)
     .use(pugPlugin)
-    .onAfterHandle(applySecurityHeaders)
+    .onAfterHandle((ctx) => {
+      const status = typeof ctx.set.status === 'number' ? ctx.set.status : 200
+      const bytesIn = Number(ctx.request.headers.get('content-length') || 0)
+      let bytesOut = Number(ctx.set.headers['content-length'] || ctx.set.headers['Content-Length'] || 0)
+      if (!bytesOut && typeof ctx.response === 'string') {
+        bytesOut = Buffer.byteLength(ctx.response, 'utf-8')
+      }
+      recordRequestTelemetry(status, bytesIn, bytesOut)
+      return applySecurityHeaders(ctx)
+    })
     .onError(handleServerErrors)
     .get('/heartbeat', () => ({ status: 'ok', service: 'recipeNeo', prefix: config.prefix || '/' }))
     .get('/manifest.webmanifest', ({ set }) => {
@@ -133,6 +148,7 @@ export function createApp() {
     .use(searchApi)
     .use(apiDocsRoute)
     .use(webAuthRoutes)
+    .use(webAdminHealthRoutes)
     .use(webAdminLogRoutes)
     .use(webAdminRbacRoutes)
     .use(webAdminSectionRoutes)
@@ -162,11 +178,16 @@ if (import.meta.main) {
   const mainApp = createApp()
   await cleanupGitState()
 
-  // Periodically prune persisted logs and reclaim freed SQLite pages every 6 hours
+  // Periodically prune persisted logs and evaluate health alerts
   const pruneTimer = setInterval(() => {
     pruneDatabaseLogs()
   }, 6 * 60 * 60 * 1000)
   pruneTimer.unref?.()
+
+  const healthTimer = setInterval(() => {
+    evaluateHealthAlerts(collectSystemHealth())
+  }, 15 * 60 * 1000)
+  healthTimer.unref?.()
 
   mainApp.listen({ port: config.port, hostname: '0.0.0.0' }, (server) => {
     log.INFO(`recipeNeo started at http://${server.hostname}:${server.port}${config.prefix || '/'}`)

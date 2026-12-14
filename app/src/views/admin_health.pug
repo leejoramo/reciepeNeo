@@ -1,0 +1,109 @@
+extends /templates/layout
+include /templates/components/breadcrumbs
+include /templates/components/statGrid
+include /templates/components/alert
+
+block content
+  +breadcrumbs([{ label: 'Home', href: '/' }, { label: 'Server Health' }])
+
+  header.notifications-header
+    div
+      h1 Server Health &amp; Telemetry
+      p= `${health.hostname} · ${health.platform} · Uptime ${uptimeDisplay}`
+    a.outline(href=url('/admin/logs'), role="button") View App Logs
+
+  if health.activeWarnings.length > 0
+    +alertBanner({ type: 'error', title: 'Active Health Warnings:', messages: health.activeWarnings })
+
+  +statGrid([
+    { value: `${health.loadAvg[0]} / ${health.loadAvg[1]}`, label: 'CPU Load (1m / 5m)' },
+    { value: `${health.memory.hostUsedPercent}%`, label: `Host RAM (${formatBytes(health.memory.hostTotalBytes)})` },
+    { value: formatBytes(health.memory.processRssBytes), label: 'Bun Process RSS' },
+    { value: formatBytes(health.database.fileSizeBytes + health.database.walSizeBytes), label: 'SQLite + WAL Size' },
+  ], 'System health summary')
+
+  section
+    h2 Disk Space &amp; Inodes
+    .table-scroll
+      table
+        thead
+          tr
+            th Mount
+            th Path
+            th Free
+            th Total
+            th Free %
+            th Inodes Free
+        tbody
+          each d in health.disks
+            tr
+              td
+                strong= d.label
+              td
+                code= d.path
+              td= formatBytes(d.freeBytes)
+              td= formatBytes(d.totalBytes)
+              td= `${d.freePercent}%`
+              td= d.inodesFreePercent !== null ? `${d.inodesFreePercent}%` : '—'
+
+  section
+    h2 HTTP Traffic &amp; Bandwidth (In-Memory Rolling Windows)
+    .table-scroll
+      table
+        thead
+          tr
+            th Window
+            th Requests
+            th 2xx
+            th 4xx
+            th 5xx
+            th Ingress
+            th Egress
+        tbody
+          tr
+            td Last 15 min
+            td= health.traffic15m.requests
+            td= health.traffic15m.status2xx
+            td= health.traffic15m.status4xx
+            td= health.traffic15m.status5xx
+            td= formatBytes(health.traffic15m.bytesIn)
+            td= formatBytes(health.traffic15m.bytesOut)
+          tr
+            td Last 60 min
+            td= health.traffic60m.requests
+            td= health.traffic60m.status2xx
+            td= health.traffic60m.status4xx
+            td= health.traffic60m.status5xx
+            td= formatBytes(health.traffic60m.bytesIn)
+            td= formatBytes(health.traffic60m.bytesOut)
+
+  if health.psi.cpu || health.psi.memory || health.psi.io
+    section
+      h2 Linux Kernel Pressure Stall Information (PSI)
+      .table-scroll
+        table
+          thead
+            tr
+              th Resource
+              th avg10
+              th avg60
+              th avg300
+          tbody
+            if health.psi.cpu
+              tr
+                td CPU
+                td= `${health.psi.cpu.someAvg10}%`
+                td= `${health.psi.cpu.someAvg60}%`
+                td= `${health.psi.cpu.someAvg300}%`
+            if health.psi.memory
+              tr
+                td Memory
+                td= `${health.psi.memory.someAvg10}%`
+                td= `${health.psi.memory.someAvg60}%`
+                td= `${health.psi.memory.someAvg300}%`
+            if health.psi.io
+              tr
+                td I/O
+                td= `${health.psi.io.someAvg10}%`
+                td= `${health.psi.io.someAvg60}%`
+                td= `${health.psi.io.someAvg300}%`

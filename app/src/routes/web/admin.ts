@@ -14,6 +14,7 @@ const { ZipArchive } = require('archiver') as {
 import { Elysia } from 'elysia'
 import { getConfig } from '@/config'
 import { requirePermission } from '@/guards/auth'
+import { createRateLimitGuard, withConcurrencyCap } from '@/guards/dosGuards'
 import { computeCollectionStats, validateAllRecipes } from '@/modules/recipes/analytics'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
@@ -86,7 +87,15 @@ export const webAdminRoutes = new Elysia()
     '/export-all',
     async ({ set }) => {
       const config = getConfig()
-      const zipBytes = await createRecipesZipBuffer(config.recipesDir)
+      const capped = await withConcurrencyCap('export-all', 2, () =>
+        createRecipesZipBuffer(config.recipesDir),
+      )
+      if (!capped.acquired) {
+        set.status = 503
+        set.headers['Retry-After'] = '10'
+        return 'An export is already in progress. Please try again in a few seconds.'
+      }
+      const zipBytes = capped.value
       const dateSlug = new Date().toISOString().slice(0, 10)
       const filename = `recipeneo-export-${dateSlug}.zip`
 
@@ -99,5 +108,5 @@ export const webAdminRoutes = new Elysia()
         },
       })
     },
-    { beforeHandle: requirePermission('admin:export') },
+    { beforeHandle: [createRateLimitGuard('export-all', 6, 60_000), requirePermission('admin:export')] },
   )
