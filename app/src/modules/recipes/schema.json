@@ -1,12 +1,18 @@
 {
-  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "$schema": "../../../schemas/content-definition.schema.json",
   "id": "recipes",
   "name": "Recipes",
   "description": "RecipeMD culinary documents with measurement scaling and co-located photos.",
   "metadata": {
     "backend": "markdown",
     "workflowFile": "workflow.md",
-    "defaultStatus": "Draft"
+    "defaultStatus": "Draft",
+    "contentTypeId": "recipe",
+    "label": "Recipe",
+    "pluralLabel": "Recipes",
+    "defaultView": "recipe",
+    "allowedViews": ["recipe", "slideshow"],
+    "editorTemplate": "editor_recipe.pug"
   },
   "fields": {
     "title": {
@@ -93,14 +99,22 @@
     "description": {
       "label": "Description",
       "type": "string",
-      "widget": "tiptap",
-      "storage": "section",
-      "sectionHeading": "Description",
+      "widget": "textarea",
+      "storage": "frontmatter",
+      "frontmatterKey": "description",
       "rows": 3,
-      "placeholder": "Short summary of the dish...",
-      "widgetConfig": {
-        "preset": "standard"
-      },
+      "placeholder": "Short 1-2 sentence description of the dish...",
+      "readonlyIf": {
+        "Archived": ["*"]
+      }
+    },
+    "source": {
+      "label": "Source",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "source",
+      "placeholder": "Optional cookbook, chef, or reference URL...",
       "readonlyIf": {
         "Archived": ["*"]
       }

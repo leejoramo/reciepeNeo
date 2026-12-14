@@ -40,8 +40,8 @@ block content
                     a(href=url(item.pathUrl))= item.title
                   if item.status && item.status.toLowerCase() !== 'published'
                     span.chip= item.status
-                if item.summary
-                  p.recipe-card-summary= item.summary
+                if item.description
+                  p.recipe-card-summary= item.description
                 if Array.isArray(item.tags) && item.tags.length > 0
                   .tag-chips-container
                     each tag in item.tags

@@ -3,8 +3,9 @@ include /templates/components/breadcrumbs
 include /templates/components/editorialBar
 
 block content
-  - if (typeof useScript === 'function') { useScript('/static/js/tiptap-editor.js'); useScript('/static/js/tag-chips.js'); }
   +breadcrumbs(breadcrumbs)
+  if clientSchemaPayload
+    script#form-schema-data(type="application/json")!= JSON.stringify(clientSchemaPayload)
   .cms-shell
     .cms-main
       if editorial
@@ -17,7 +18,7 @@ block content
       if formError
         p.field-error(role="alert")= formError
 
-      form.cms-editor-form(action=url(formAction), method="POST")
+      form.cms-editor-form(action=url(formAction), method="POST", data-schema-form="true")
         input(type="hidden", name="contentType", value=typeModule.id)
         if baseRevision
           input(type="hidden", name="baseRevision", value=baseRevision)
@@ -42,6 +43,7 @@ block content
                 type="submit",
                 name="workflowAction",
                 value=wa.action,
+                data-target-state=wa.nextState,
                 class=(wa.variant === 'outline' ? 'outline' : (wa.variant === 'secondary' ? 'secondary' : ''))
               )= wa.action
           else

@@ -34,6 +34,33 @@
         },
         "defaultStatus": {
           "type": "string"
+        },
+        "contentTypeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pluralLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "defaultView": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowedViews": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "editorTemplate": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [

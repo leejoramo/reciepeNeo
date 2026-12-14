@@ -1,12 +1,18 @@
 {
-  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "$schema": "../../../schemas/content-definition.schema.json",
   "id": "page",
   "name": "Page",
   "description": "Rich document for policies, standards, and general handbook pages.",
   "metadata": {
     "backend": "markdown",
     "workflowFile": "workflow.md",
-    "defaultStatus": "Draft"
+    "defaultStatus": "Draft",
+    "contentTypeId": "page",
+    "label": "Page",
+    "pluralLabel": "Pages",
+    "defaultView": "document",
+    "allowedViews": ["document", "slideshow"],
+    "editorTemplate": "content_editor.pug"
   },
   "fields": {
     "title": {
@@ -19,14 +25,23 @@
       "requiredIf": { "Draft": ["*"], "Published": ["*"] },
       "readonlyIf": { "Archived": ["*"] }
     },
-    "summary": {
-      "label": "Summary",
+    "description": {
+      "label": "Description",
       "type": "string",
       "widget": "textarea",
       "storage": "frontmatter",
-      "frontmatterKey": "summary",
+      "frontmatterKey": "description",
       "rows": 2,
       "placeholder": "Short overview shown in directory listings and search...",
+      "readonlyIf": { "Archived": ["*"] }
+    },
+    "source": {
+      "label": "Source / Reference",
+      "type": "string",
+      "widget": "text",
+      "storage": "frontmatter",
+      "frontmatterKey": "source",
+      "placeholder": "Optional regulatory standard, handbook, or reference URL...",
       "readonlyIf": { "Archived": ["*"] }
     },
     "effectiveDate": {

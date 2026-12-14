@@ -384,8 +384,20 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
     }
   }
 
+  const fmDescription =
+    typeof data.description === 'string' && data.description.trim()
+      ? data.description.trim()
+      : typeof data.summary === 'string' && data.summary.trim()
+        ? data.summary.trim()
+        : ''
   const descriptionLines = sections.get('description') ?? sections.get('_preamble') ?? []
-  const description = descriptionLines.join('\n').trim()
+  const description = fmDescription || descriptionLines.join('\n').trim()
+
+  const guid = typeof data.guid === 'string' && data.guid.trim() ? data.guid.trim() : undefined
+  const created =
+    typeof data.created === 'string' && data.created.trim() ? data.created.trim() : undefined
+  const source =
+    typeof data.source === 'string' && data.source.trim() ? data.source.trim() : undefined
 
   const rawIngredientsMarkdown = (sections.get('ingredients') ?? []).join('\n').trim()
   const ingredients = parseIngredientsSection(rawIngredientsMarkdown)
@@ -405,10 +417,13 @@ export function parseRecipeMarkdown(rawContent: string): Recipe {
   const prepTime = normalizePrepTime(rawPrepTime) ?? (typeof rawPrepTime === 'string' ? rawPrepTime.trim() : '')
 
   return {
+    ...(guid ? { guid } : {}),
     title: title || 'Untitled Recipe',
     status,
     author,
+    ...(created ? { created } : {}),
     description,
+    ...(source ? { source } : {}),
     tags,
     yields,
     prepTime,

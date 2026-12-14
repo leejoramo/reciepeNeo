@@ -18,8 +18,8 @@ block content
             h1= item.title
             if item.status && item.status.toLowerCase() !== 'published'
               span.chip= item.status
-          if item.summary
-            p.cms-doc-summary= item.summary
+          if item.description
+            p.cms-doc-summary= item.description
           .cms-doc-meta
             if item.publishedAt
               span= `Published: ${item.publishedAt}`

@@ -103,13 +103,22 @@ export interface ContentItemSummary {
   /** Parent folder path inside the section (e.g. `'breakfast'`, `'2026/12'`, or `''`). */
   folderPath: string
   slug: string
+  /** Immutable UUIDv7 identifier persisted in YAML frontmatter (`dc:identifier`). */
+  guid?: string
   contentType: string
   title: string
+  /** Canonical plain-text description persisted in YAML frontmatter (`dc:description`). */
+  description: string
+  /** Legacy alias for `description`. */
   summary: string
   status: string
   author: string
   tags: string[]
+  /** Creation date `YYYY-MM-DD` in Mountain Time (`dc:created`). */
+  created?: string
   publishedAt?: string
+  /** Optional attribution or reference source (`dc:source`). */
+  source?: string
   updatedAt: string
   view?: ItemViewId
   coverImage?: string

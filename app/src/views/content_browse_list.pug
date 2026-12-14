@@ -41,9 +41,9 @@ block content
                   tr
                     td
                       a(href=url(item.pathUrl))= item.title
-                      if item.summary
+                      if item.description
                         br
-                        small= item.summary
+                        small= item.description
                     td= item.contentType
                     td
                       span.chip= item.status

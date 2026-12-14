@@ -26,10 +26,13 @@ export interface IngredientGroup {
 
 /** Complete parsed RecipeMD document model. */
 export interface Recipe {
+  guid?: string
   title: string
   status: string
   author: string
+  created?: string
   description: string
+  source?: string
   tags: string[]
   yields: Amount[]
   prepTime: string

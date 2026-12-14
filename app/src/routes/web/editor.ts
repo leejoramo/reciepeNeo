@@ -154,6 +154,7 @@ function recipeToFormValues(stored: StoredRecipe): Record<string, unknown> {
     defaultScales: stored.recipe.defaultScales.join(', '),
     tags: stored.recipe.tags.join(', '),
     description: stored.recipe.description,
+    source: stored.recipe.source || '',
     ingredients: stored.recipe.rawIngredientsMarkdown,
     instructions: stored.recipe.instructions,
   }
@@ -269,6 +270,7 @@ export const webEditorRoutes = new Elysia()
         status: transition.nextState,
         author: user?.username || '',
         description: String(values.description),
+        source: String(values.source || ''),
         tags: formatTagsForWriter(values.tags),
         servings: String(values.servings),
         prepTime: String(values.prepTime ?? ''),

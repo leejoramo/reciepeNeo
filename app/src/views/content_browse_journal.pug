@@ -57,8 +57,8 @@ block content
                   )
               if isFullJournal && entry.bodyHtml
                 .cms-doc-body!= entry.bodyHtml
-              else if entry.summary
-                p.cms-journal-summary= entry.summary
+              else if entry.description
+                p.cms-journal-summary= entry.description
               footer.cms-journal-footer
                 if Array.isArray(entry.tags) && entry.tags.length > 0
                   .tag-chips-container

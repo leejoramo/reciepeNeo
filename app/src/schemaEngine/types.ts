@@ -82,6 +82,12 @@ export interface ContentTypeMetadata {
   workflowFile?: string
   tableName?: string
   defaultStatus?: string
+  contentTypeId?: string
+  label?: string
+  pluralLabel?: string
+  defaultView?: string
+  allowedViews?: string[]
+  editorTemplate?: string
 }
 
 /**

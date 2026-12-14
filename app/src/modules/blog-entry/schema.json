@@ -1,12 +1,18 @@
 {
-  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "$schema": "../../../schemas/content-definition.schema.json",
   "id": "blog-entry",
   "name": "Blog Entry",
   "description": "Date-based journal entry filed under YYYY/MM/<slug> with rich text and photos.",
   "metadata": {
     "backend": "markdown",
     "workflowFile": "workflow.md",
-    "defaultStatus": "Draft"
+    "defaultStatus": "Draft",
+    "contentTypeId": "blog-entry",
+    "label": "Blog Entry",
+    "pluralLabel": "Blog Entries",
+    "defaultView": "document",
+    "allowedViews": ["document", "slideshow"],
+    "editorTemplate": "content_editor.pug"
   },
   "fields": {
     "title": {
@@ -30,14 +36,14 @@
       "requiredIf": { "Published": ["*"] },
       "readonlyIf": { "Archived": ["*"] }
     },
-    "summary": {
-      "label": "Summary",
+    "description": {
+      "label": "Description",
       "type": "string",
       "widget": "textarea",
       "storage": "frontmatter",
-      "frontmatterKey": "summary",
+      "frontmatterKey": "description",
       "rows": 3,
-      "placeholder": "Brief 1-2 sentence summary shown in the journal feed...",
+      "placeholder": "Brief 1-2 sentence description shown in the journal feed...",
       "readonlyIf": { "Archived": ["*"] }
     },
     "tags": {

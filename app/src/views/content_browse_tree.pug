@@ -30,8 +30,8 @@ block content
         article.cms-document-view
           header.cms-doc-header
             h1= defaultItem.title
-            if defaultItem.summary
-              p.cms-doc-summary= defaultItem.summary
+            if defaultItem.description
+              p.cms-doc-summary= defaultItem.description
           .cms-doc-body!= defaultItemHtml
         if defaultItemComments
           +commentsSection(defaultItemComments)

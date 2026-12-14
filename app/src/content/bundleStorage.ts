@@ -85,20 +85,20 @@ function splitContentSegments(contentId: string): string[] {
     .filter(Boolean)
 }
 
-function extractSummaryFromParsed(
+function extractDescriptionFromParsed(
   frontmatter: Record<string, unknown>,
   sections: Array<{ key: string; body: string }>,
   preamble: string,
 ): string {
-  if (typeof frontmatter.summary === 'string' && frontmatter.summary.trim()) {
-    return frontmatter.summary.trim()
-  }
   if (typeof frontmatter.description === 'string' && frontmatter.description.trim()) {
     return frontmatter.description.trim()
   }
-  const summarySec = sections.find((s) => s.key === 'summary' || s.key === 'description')
-  if (summarySec && summarySec.body.trim()) {
-    return summarySec.body.trim()
+  if (typeof frontmatter.summary === 'string' && frontmatter.summary.trim()) {
+    return frontmatter.summary.trim()
+  }
+  const descSec = sections.find((s) => s.key === 'description' || s.key === 'summary')
+  if (descSec && descSec.body.trim()) {
+    return descSec.body.trim()
   }
   return preamble.trim()
 }
@@ -131,9 +131,11 @@ function loadBundleAtPath(
     const folderPath = segments.slice(0, -1).join('/')
 
     const rawType =
-      typeof parsed.frontmatter.content_type === 'string' && parsed.frontmatter.content_type.trim()
-        ? parsed.frontmatter.content_type.trim().toLowerCase()
-        : section.defaultType
+      typeof parsed.frontmatter.type === 'string' && parsed.frontmatter.type.trim()
+        ? parsed.frontmatter.type.trim().toLowerCase()
+        : typeof parsed.frontmatter.content_type === 'string' && parsed.frontmatter.content_type.trim()
+          ? parsed.frontmatter.content_type.trim().toLowerCase()
+          : section.defaultType
     const typeMod = getContentType(rawType)
     const schema = typeMod?.getSchema()
 
@@ -145,6 +147,27 @@ function loadBundleAtPath(
           extraSections: parsed.sections,
           revision: parsed.revision,
         }
+
+    const guid =
+      typeof parsed.frontmatter.guid === 'string' && parsed.frontmatter.guid.trim()
+        ? parsed.frontmatter.guid.trim()
+        : undefined
+    const created =
+      typeof parsed.frontmatter.created === 'string' && parsed.frontmatter.created.trim()
+        ? parsed.frontmatter.created.trim()
+        : undefined
+    const source =
+      typeof parsed.frontmatter.source === 'string' && parsed.frontmatter.source.trim()
+        ? parsed.frontmatter.source.trim()
+        : undefined
+    const description = extractDescriptionFromParsed(
+      parsed.frontmatter,
+      parsed.sections,
+      parsed.preamble,
+    )
+    if (!doc.values.description && description) {
+      doc.values.description = description
+    }
 
     const status =
       typeof parsed.frontmatter.status === 'string' && parsed.frontmatter.status.trim()
@@ -182,13 +205,17 @@ function loadBundleAtPath(
       contentId,
       folderPath,
       slug,
+      ...(guid ? { guid } : {}),
       contentType: rawType,
       title: parsed.title || slug,
-      summary: extractSummaryFromParsed(parsed.frontmatter, parsed.sections, parsed.preamble),
+      description,
+      summary: description,
       status,
       author,
       tags: normalizeTags(parsed.frontmatter.tags),
+      ...(created ? { created } : {}),
       ...(publishedAt ? { publishedAt } : {}),
+      ...(source ? { source } : {}),
       updatedAt: stats.mtime.toISOString(),
       ...(view ? { view } : {}),
       ...(images[0] ? { coverImage: images[0] } : {}),
@@ -455,15 +482,43 @@ export async function saveBundleItem(
   const newBundleDir = resolveSafeContentPath(section.dirPath, ...newSegments)
   const newMdPath = resolveSafeContentPath(newBundleDir, `${newSlug}.md`)
 
-  const originalRaw =
-    fs.existsSync(newMdPath) ? fs.readFileSync(newMdPath, 'utf-8') : undefined
+  // Look up existing markdown from either the target path or the old path (when moving/renaming)
+  let originalRaw: string | undefined
+  if (fs.existsSync(newMdPath)) {
+    originalRaw = fs.readFileSync(newMdPath, 'utf-8')
+  } else if (input.oldContentId && input.oldContentId !== input.contentId) {
+    const oldSegs = splitContentSegments(input.oldContentId)
+    if (oldSegs.length > 0) {
+      const oldSlug = oldSegs[oldSegs.length - 1]
+      const oldMdPath = resolveSafeContentPath(section.dirPath, ...oldSegs, `${oldSlug}.md`)
+      if (fs.existsSync(oldMdPath)) {
+        originalRaw = fs.readFileSync(oldMdPath, 'utf-8')
+      }
+    }
+  }
+  const existingParsed = originalRaw ? parseMarkdownDocument(originalRaw) : null
+  const existingGuid =
+    typeof existingParsed?.frontmatter.guid === 'string' && existingParsed.frontmatter.guid.trim()
+      ? existingParsed.frontmatter.guid.trim()
+      : Bun.randomUUIDv7()
+  const existingCreated =
+    typeof existingParsed?.frontmatter.created === 'string' && existingParsed.frontmatter.created.trim()
+      ? existingParsed.frontmatter.created.trim()
+      : new Date().toLocaleDateString('en-CA', { timeZone: 'America/Denver' })
+
+  const cleanedExtra: Record<string, unknown> = { ...(input.extraFrontmatter ?? {}) }
+  delete cleanedExtra.summary
+  delete cleanedExtra.content_type
+
   const markdown = writeMarkdownDocument(typeMod.getSchema(), input.values, {
     originalRaw,
     status: typeof input.values.status === 'string' ? input.values.status : undefined,
     author: typeof input.values.author === 'string' ? input.values.author : undefined,
     extraFrontmatter: {
-      ...(input.extraFrontmatter ?? {}),
-      content_type: typeMod.id,
+      ...cleanedExtra,
+      guid: existingGuid,
+      type: typeMod.id,
+      created: existingCreated,
     },
   })
 

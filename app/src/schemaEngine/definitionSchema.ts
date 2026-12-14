@@ -68,6 +68,12 @@ export const contentTypeDefinitionSchema = z.object({
     workflowFile: z.string().optional(),
     tableName: z.string().optional(),
     defaultStatus: z.string().optional(),
+    contentTypeId: z.string().min(1).optional(),
+    label: z.string().min(1).optional(),
+    pluralLabel: z.string().min(1).optional(),
+    defaultView: z.string().min(1).optional(),
+    allowedViews: z.array(z.string().min(1)).optional(),
+    editorTemplate: z.string().min(1).optional(),
   }),
   fields: z.record(z.string(), fieldDefinitionSchema),
 })

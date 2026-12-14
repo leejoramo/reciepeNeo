@@ -5,6 +5,8 @@
   > - It does **not** hold environment-specific IDs or Smartsheet mappings, and the server does not read it at runtime.
   > - **Recommendation:** Keep it (it's tiny and genuinely useful for authoring content-type schemas), and optionally rename `runtime_schemas/` → `schemas/` later if the `runtime_` name feels misleading compared to `formMakerNeo`.
 
+  > **ACTION ITEM:** rename to `schemas/`
+
 * do we have any vendor provided client JS files under the [[public/]] directory stucture or else where? Should they be in a [[public/vendor/js]] directory?
 
   > **Answer:** **No** — there are currently **zero** vendor JS files under `app/public/`. The only vendor asset copied into `app/public/vendor/` is `public/vendor/css/blades.min.css` (synced automatically from `node_modules/@anyblades/blades` by `build-client.ts`).
@@ -17,6 +19,8 @@
   > - The **one exception** is `app/public/sw.js` (our 13-line Service Worker), which is plain hand-written JavaScript because it has no imports and runs in the Service Worker scope at `/static/sw.js`.
   > - Everything else (`core.ts`, `apiClient.ts`, `client-validation.ts`, `comments.ts`, `global-search.ts`, `inventory.ts`, `recipe-editor.ts`, `recipe-inventory.ts`, `recipe-view.ts`, `stock-adjuster.ts`, `tiptap-editor.ts`, etc.) is strict TypeScript.
 
+  > **ACTION ITEM:** what are we using the service worker for?
+
 * Are we effectively using Zod authenticion with full server side and client side coverage without duplicating code?
 
   > **Answer:** *(Assuming "Zod validation" — let me know if you meant auth schemas too!)* **Partially — unified on Recipes, gap on the new CMS forms:**
@@ -24,6 +28,7 @@
   > - **Current gap found in codebase:** The newly added generic CMS editor (`app/src/views/content_editor.pug`, used by `blog-entry`, `page`, and `procedure`) currently validates with Zod on the **server**, but does **not** yet embed `data-schema-form="true"`, `<script id="form-schema-data">`, or load `client-validation.js` (and line 6 references `/static/js/tag-chips.js` instead of `/static/js/tag-chips-editor.js`).
   > - **Recommendation:** Wire `content_editor.pug` into the exact same `getSchemaWidgetScripts()` + `form-schema-data` + `data-schema-form="true"` pattern used by `editor_recipe.pug` so **all** content types get identical client + server Zod coverage with zero duplicated rules.
 
+> **ACTION ITEM:** wire `content_editor.pug` into the same schema widget pattern as `editor_recipe.pug`. We NEED to make this a project requirement for all content types and other forms.
 
 # New Authentication Ideas
 
@@ -41,6 +46,8 @@
   >   - **Admin accounts:** Consider keeping break-glass username/password (or requiring stronger auth) for `Super User` accounts, or logging every OTP login loudly in `security_audit_log`.
   > - **Verdict:** **Good idea** if implemented as: OIDC primary → fallback page offering **Email OTP** (for any active user, strictly rate-limited & hashed) + **Username/Password** (for break-glass / local accounts).
 
+  > **ACTION ITEM:** We are reconsidering using OIDC for authentication. Setting this aside for now.
+
 * Unauthenticated RSS feeds secured by a token should be protected by the user having logged in during the last X days. (this will be configurable.) If they have not logged in, they should recieve a message in the feed to that they need to login. This should not harm the feeds GUIDs or other permananet ids.
 
   > **Answer:** **Strong, practical security control** — it automatically revokes stale RSS tokens for ex-staff or forgotten feed readers without requiring manual admin cleanup, while giving active users a gentle nudge to sign back in.
@@ -53,6 +60,8 @@
   >      - `<id>`: **Deterministic per-expiry-window URN** (e.g. `urn:recipeneo:feed-notice:reauth:${user.id}:${lastLoginIsoDate}`) so the reader shows the notice **once** instead of spamming a new unread item on every poll, and **never** collides with or mutates real notification/content GUIDs.
   >   4. Once the user logs back in, the next poll automatically resumes returning the real entries with their original permanent `<id>`s untouched.
 
+  > **ACTION ITEM:** we will implement this. 
+
 * we should also review RSS feeds for how we maintain GUIDs or other ID's so that we never reset them and resend messages as new.
 
   > **Answer:** Good timing — reviewing `renderAtomFeedXml()` in `app/src/modules/notifications/notificationService.ts` right now reveals **two real issues** to fix:
@@ -60,6 +69,8 @@
   > 2. **Entry-level `<id>` uses SQLite integer `notification_events.id` (line 775):** `urn:recipeneo:notification:${item.id}` is stable during normal operation, *provided* the table is never truncated/rebuilt. If we add a `guid TEXT` (UUIDv4 or UUIDv7) column to `notification_events` (backfilled once on migration), entry `<id>` becomes `urn:uuid:<guid>` and is globally unique and safe across migrations/exports.
   > 3. **Keep `<updated>` immutable per event:** Currently `<updated>` uses `item.created_at` (good — never changes on subsequent polls). Keep it that way so readers don't re-surface old items as updated.
   > 4. **For future content feeds (e.g. Blog/Policies Atom feeds):** Using a permanent frontmatter `guid` (see Content section below) guarantees moving or renaming a file never changes its Atom `<id>`.
+
+  > **ACTION ITEM:** we will implement this. We do not need to worry about backward compatibility at this time. We are in the early stages of development.
 
 ## Logging
 
@@ -77,6 +88,8 @@
   > 2. **Time + row-count retention cap:** Run a lightweight periodic pruning job (e.g., daily or on startup + every 6 hours) that deletes rows older than `N` days (e.g., **30 days** for app errors, **90–180 days** for security audit logs) **and** enforces a hard row ceiling (e.g., keep at most the newest 10,000 rows).
   > 3. **SQLite `PRAGMA auto_vacuum = INCREMENTAL` + periodic `PRAGMA incremental_vacuum`:** In WAL mode, deleting rows frees pages internally without shrinking the file until vacuumed; `incremental_vacuum` reclaims disk space cleanly without locking the database (unlike full `VACUUM`).
 
+  > **Action Item:** add the logging and database size management
+
 ## Server maintance and protections
 
 * how can we have the application monitor itself for disk space, CPU, bandwidth usage?
@@ -89,6 +102,8 @@
   > - **Bandwidth / Request Telemetry:** A tiny in-memory rolling ring buffer inside Elysia's `onAfterHandle` hook tracking request counts, status codes (`2xx`/`4xx`/`5xx`), and approximate `Content-Length` bytes in/out per minute (1h / 24h windows) with zero DB writes.
   > - **Surfacing & Alerts:** Expose a read-only `/admin/health` dashboard (and `/heartbeat` JSON summary) for `Super User`, and emit a single throttled Notification/alert if disk free drops below e.g. 15% or memory pressure spikes.
 
+  > **Action Item:** add the health monitoring and alerting
+
 * what guards should we add to prevent denial of service attacks?
 
   > **Answer:** Layer protections at **both Caddy (edge)** and **Elysia (app)**:
@@ -98,9 +113,14 @@
   >    - Optional edge rate-limiting module (`caddy-ratelimit`) or firewalld/nftables connection limits per IP.
   > 2. **Application-level guards (Elysia):**
   >    - **Per-IP sliding-window rate limiting** on expensive/unauthenticated endpoints: `/login` (already rate-limited!), `/auth/oidc/*`, future email OTP endpoints, `/feeds/notifications/*`, `/api/search/index`, `/export-all` (ZIP generation is CPU/memory-heavy!), and file/image uploads.
+
+  > **Action Item:** just confirming that these are authenticated endpoints `/api/search/index`, `/export-all` (ZIP generation is CPU/memory-heavy!), and file/image uploads. They were listed due to CPU/memory usage concerns.
+
   >    - **Concurrency cap on heavy routes:** Guard `/export-all` and `/api/inventory/rescan` with an in-flight lock or semaphore so 20 simultaneous requests can't exhaust RAM.
   >    - **Strict input & upload bounds:** Enforce max payload size on JSON/Markdown bodies, max image dimensions before `Bun.Image` decoding (prevent decompression bombs), and max query length on search.
   >    - **Trusted proxy awareness:** Only trust `X-Forwarded-For` when coming from `127.0.0.1` (Caddy) so attackers cannot spoof IPs to bypass rate limits.
+
+  > **Action Item:** implement these guards
 
 ## content
 
@@ -111,6 +131,8 @@
   > 2. **Permanent RSS / Atom `<id>`:** `urn:uuid:<guid>` never changes even if the title, category, section, or URL changes — guaranteeing RSS readers never resend moved items as new.
   > 3. **Short/permalink redirects (optional future bonus):** Enables `/c/<short-guid>` permalinks that always resolve to the item's current location.
   > 4. **Zero friction:** Auto-generated on creation (and backfilled once for existing `.md` files via a quick `rs_tools` migration script), preserved automatically on edits/moves, and hidden from normal authors in the editor UI.
+
+  > **Action Item:** implement the content GUIDs
 
   * in [[app/src/content/typeRegistry.ts]] we register content types like below. Is there a good reason why attributes like `id`, `label`,  `pluralLabel`,  `defaultView`,  `allowedViews`,  `editorTemplate` and maybe others are not defined in the schema file [[app/src/modules/procedure/schema.json]]
 
@@ -131,6 +153,8 @@
   > - In fact, `schema.json` *already* has `id` and `name` (singular label), so `typeRegistry.ts` is duplicating them today.
   > - Moving `pluralLabel`, `defaultView`, `allowedViews`, and `editorTemplate` into `schema.json` (under `metadata`, validated by `content-definition.schema.json`) makes each module's `schema.json` the **single source of truth** and allows `typeRegistry.ts` to auto-discover every module under `app/src/modules/*/schema.json` with zero boilerplate registration code!
   > - The only things that ever belong in TypeScript (`typeRegistry.ts` or optional `hooks.ts`) are executable **code hooks** (like `recipe`'s scaling renderer or inventory sync). All declarative metadata belongs in `schema.json`.
+
+  > **Action Item:** make the `schema.json` the single source of truth
 
 * Do our content types comply with the Dublin Core Standards? Where do we fall short? What metadata should we add or refactor? We do NOT need full compliance, but we should try to comply with field nameing conventions, and coverage as much as possible.
 
@@ -155,3 +179,5 @@
   > 2. Add `created` (`dc:created`) alongside `published_at` (`dc:issued`), and derive `modified` (`dc:modified`) + `contributors` (`dc:contributor`) from Git.
   > 3. Optionally add a `source` (`dc:source`) field to Recipes & Policies for attribution.
   > 4. Keep human-friendly UI labels (`Author`, `Tags`, `Summary`/`Description`) and expose a clean Dublin Core mapping helper (e.g. `<meta name="DC.title">` / JSON-LD / Atom) if external tools ever consume it.
+
+  > **Action Item:** do the above Dublin Core changes, with these exceptions we don't need "contributors", and standarize on description we don't need to use diffing field names for this in our content types.

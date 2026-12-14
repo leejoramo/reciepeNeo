@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview Generates `runtime_schemas/content-definition.schema.json` from Zod v4
+ * @fileoverview Generates `schemas/content-definition.schema.json` from Zod v4
  * so editors provide full IntelliSense and validation when authoring module `schema.json` files.
  *
  * @category schema
@@ -14,7 +14,7 @@ import { z } from 'zod'
 import { contentTypeDefinitionSchema } from '@/schemaEngine/definitionSchema'
 
 const APP_ROOT = path.resolve(import.meta.dir, '../../..')
-const OUT_PATH = path.join(APP_ROOT, 'runtime_schemas', 'content-definition.schema.json')
+const OUT_PATH = path.join(APP_ROOT, 'schemas', 'content-definition.schema.json')
 
 /**
  * Emits the JSON Schema document for `src/modules/<type>/schema.json` files.

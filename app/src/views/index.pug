@@ -53,8 +53,8 @@ block content
                 time= post.publishedAt || formatMountainDate(post.updatedAt)
                 if post.author
                   span= ` · @${post.author}`
-            if post.summary
-              p.cms-journal-summary= post.summary
+            if post.description
+              p.cms-journal-summary= post.description
 
   if Array.isArray(sectionCards) && sectionCards.length > 0
     section

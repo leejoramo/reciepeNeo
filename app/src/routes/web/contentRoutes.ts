@@ -51,7 +51,7 @@ import { type AuthUser, requirePermission } from '@/guards/auth'
 import { listRenderedComments } from '@/modules/comments/commentsService'
 import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
 import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
-import { renderSchemaFields } from '@/schemaEngine/htmlBuilder'
+import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import {
   getAllowedActions,
   normalizeWorkflowState,
@@ -639,6 +639,15 @@ export const webContentRoutes = new Elysia()
         folderOptions: section.pathStrategy === 'nested' ? collectFolderOptions(section, user) : [],
         renderedFieldsList: Object.values(renderedFieldsMap),
         workflowActions: getAllowedActions(workflow, workflow.initialState, roles),
+        pageScripts: getSchemaWidgetScripts(schema, {
+          currentState: workflow.initialState,
+          userRoles: roles,
+        }),
+        clientSchemaPayload: {
+          definition: schema,
+          currentState: workflow.initialState,
+          userRoles: roles,
+        },
       })
     },
     { beforeHandle: requirePermission('content:read') },
@@ -710,6 +719,15 @@ export const webContentRoutes = new Elysia()
           folderOptions: section.pathStrategy === 'nested' ? collectFolderOptions(section, user) : [],
           renderedFieldsList: Object.values(renderedFieldsMap),
           workflowActions: getAllowedActions(workflow, workflow.initialState, roles),
+          pageScripts: getSchemaWidgetScripts(schema, {
+            currentState: workflow.initialState,
+            userRoles: roles,
+          }),
+          clientSchemaPayload: {
+            definition: schema,
+            currentState: workflow.initialState,
+            userRoles: roles,
+          },
           formError: 'Please fix the highlighted validation errors.',
         })
       }
@@ -1031,6 +1049,15 @@ export const webContentRoutes = new Elysia()
           folderOptions: section.pathStrategy === 'nested' ? collectFolderOptions(section, user) : [],
           renderedFieldsList: Object.values(renderedFieldsMap),
           workflowActions: getAllowedActions(workflow, currentState, roles),
+          pageScripts: getSchemaWidgetScripts(schema, {
+            currentState,
+            userRoles: roles,
+          }),
+          clientSchemaPayload: {
+            definition: schema,
+            currentState,
+            userRoles: roles,
+          },
         })
       }
 
@@ -1256,6 +1283,15 @@ export const webContentRoutes = new Elysia()
             folderOptions: section.pathStrategy === 'nested' ? collectFolderOptions(section, user) : [],
             renderedFieldsList: Object.values(renderedFieldsMap),
             workflowActions: getAllowedActions(workflow, currentState, roles),
+            pageScripts: getSchemaWidgetScripts(schema, {
+              currentState,
+              userRoles: roles,
+            }),
+            clientSchemaPayload: {
+              definition: schema,
+              currentState,
+              userRoles: roles,
+            },
             formError: 'Please fix the highlighted validation errors.',
           })
         }

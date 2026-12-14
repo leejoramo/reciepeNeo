@@ -1,12 +1,18 @@
 {
-  "$schema": "../../../runtime_schemas/content-definition.schema.json",
+  "$schema": "../../../schemas/content-definition.schema.json",
   "id": "procedure",
   "name": "Procedure",
   "description": "Operating instructions (SOPs) and equipment maintenance procedures.",
   "metadata": {
     "backend": "markdown",
     "workflowFile": "workflow.md",
-    "defaultStatus": "Draft"
+    "defaultStatus": "Draft",
+    "contentTypeId": "procedure",
+    "label": "Procedure",
+    "pluralLabel": "Procedures",
+    "defaultView": "procedure",
+    "allowedViews": ["procedure", "document", "slideshow"],
+    "editorTemplate": "content_editor.pug"
   },
   "fields": {
     "title": {
@@ -19,12 +25,12 @@
       "requiredIf": { "Draft": ["*"], "Published": ["*"] },
       "readonlyIf": { "Archived": ["*"] }
     },
-    "summary": {
-      "label": "Summary",
+    "description": {
+      "label": "Description",
       "type": "string",
       "widget": "textarea",
       "storage": "frontmatter",
-      "frontmatterKey": "summary",
+      "frontmatterKey": "description",
       "rows": 2,
       "placeholder": "Brief purpose and scope of this procedure...",
       "readonlyIf": { "Archived": ["*"] }

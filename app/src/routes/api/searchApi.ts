@@ -84,7 +84,7 @@ export const searchApi = new Elysia({ prefix: '/api/search' }).get(
           id: `${section.sectionId}:${doc.contentId}`,
           title: doc.title,
           subtitle: `${section.title}${doc.tags.length > 0 ? ` · ${doc.tags.join(', ')}` : ''}`,
-          keywords: [doc.title, section.title, doc.contentType, ...doc.tags, doc.summary]
+          keywords: [doc.title, section.title, doc.contentType, ...doc.tags, doc.description]
             .join(' ')
             .toLowerCase(),
           url: buildAppUrl(doc.pathUrl),

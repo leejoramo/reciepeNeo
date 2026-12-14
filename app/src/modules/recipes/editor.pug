@@ -40,6 +40,7 @@ block content
       div!= fields['ingredients']
       div!= fields['instructions']
       div!= fields['description']
+      div!= fields['source']
       div!= fields['images']
 
       +workflowActions(workflow.allowedActions, mode === 'edit' ? url(`/recipes/${stored.id}`) : url('/recipes'))

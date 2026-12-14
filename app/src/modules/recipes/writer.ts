@@ -10,8 +10,14 @@ import type { RecipeFormInput } from './schemas'
 import type { Amount, Recipe } from './types'
 
 const RECIPE_KNOWN_FM_KEYS = new Set([
+  'guid',
+  'type',
   'status',
   'author',
+  'created',
+  'description',
+  'summary',
+  'source',
   'tags',
   'scale',
   'scales',
@@ -64,6 +70,9 @@ export function serializeRecipeFromForm(
     defaultScales?: string
     status?: string
     author?: string
+    guid?: string
+    created?: string
+    source?: string
     images?: ImageEntry[]
     originalRaw?: string
   },
@@ -83,12 +92,30 @@ export function serializeRecipeFromForm(
     .map((t) => t.trim())
     .filter(Boolean)
 
+  const resolvedGuid =
+    (input.guid && input.guid.trim()) ||
+    (typeof existingDoc?.frontmatter.guid === 'string' && existingDoc.frontmatter.guid.trim()) ||
+    Bun.randomUUIDv7()
+  const resolvedCreated =
+    (input.created && input.created.trim()) ||
+    (typeof existingDoc?.frontmatter.created === 'string' && existingDoc.frontmatter.created.trim()) ||
+    new Date().toLocaleDateString('en-CA', { timeZone: 'America/Denver' })
+
   const frontmatterData: Record<string, unknown> = {
-    ...extraFrontmatter,
+    guid: resolvedGuid,
+    type: 'recipe',
     status: (input.status || 'Draft').trim().toLowerCase(),
+    created: resolvedCreated,
+    ...extraFrontmatter,
   }
   if (input.author && input.author.trim()) {
     frontmatterData.author = input.author.trim()
+  }
+  if (input.description && input.description.trim()) {
+    frontmatterData.description = input.description.trim()
+  }
+  if (input.source && input.source.trim()) {
+    frontmatterData.source = input.source.trim()
   }
   if (tagsList.length > 0) {
     frontmatterData.tags = tagsList
@@ -111,10 +138,6 @@ export function serializeRecipeFromForm(
   }
 
   const sections: string[] = [`# ${input.title.trim()}`]
-
-  if (input.description && input.description.trim()) {
-    sections.push(`## Description\n\n${input.description.trim()}`)
-  }
 
   sections.push(`## Ingredients\n\n${input.ingredients.trim()}`)
   sections.push(`## Instructions\n\n${input.instructions.trim()}`)
@@ -168,10 +191,13 @@ export function serializeRecipe(recipe: Recipe): string {
       .join('\n\n')
 
   return serializeRecipeFromForm({
+    guid: recipe.guid,
+    created: recipe.created,
     title: recipe.title,
     status: recipe.status,
     author: recipe.author,
     description: recipe.description,
+    source: recipe.source,
     tags: recipe.tags.join(', '),
     servings: formatYieldsText(recipe.yields),
     prepTime: recipe.prepTime,

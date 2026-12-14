@@ -201,6 +201,7 @@ initialState: Draft
     const handEdited = `---
 status: published
 author: lee
+description: Velvety roasted tomato soup.
 source: Grandma's Notebook
 cook_time: 20m
 tags:
@@ -209,10 +210,6 @@ servings: 4 portions
 ---
 
 # Tomato Soup
-
-## Description
-
-Velvety roasted tomato soup.
 
 ## Ingredients
 
@@ -227,7 +224,7 @@ Velvety roasted tomato soup.
 Serve with grilled cheese!
 `
     const read = readMarkdownDocument(definition, handEdited)
-    expect(read.extraFrontmatter.source).toBe("Grandma's Notebook")
+    expect(read.values.source).toBe("Grandma's Notebook")
     expect(read.extraFrontmatter.cook_time).toBe('20m')
     expect(read.extraSections.map((s) => s.heading)).toEqual(['Notes'])
 
@@ -246,6 +243,7 @@ Serve with grilled cheese!
       status: 'Published',
       author: 'lee',
       description: 'Updated description.',
+      source: "Grandma's Notebook",
       tags: 'comfort',
       servings: '4 portions',
       ingredients: '- *4* tomatoes',

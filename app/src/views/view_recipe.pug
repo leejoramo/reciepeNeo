@@ -77,10 +77,14 @@ block content
               +icon('clock', 18)
         #recipe-instructions!= instructionsHtml
 
-    if descriptionHtml
+    if descriptionHtml || recipe.source
       section(aria-labelledby="description-heading")
         h2#description-heading Description
-        div!= descriptionHtml
+        if descriptionHtml
+          div!= descriptionHtml
+        if recipe.source
+          p
+            small= `Source: ${recipe.source}`
 
     +imageGallery(images, { heading: 'Photos', ariaLabel: 'Recipe photos' })
 
