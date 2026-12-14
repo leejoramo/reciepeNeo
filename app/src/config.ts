@@ -39,6 +39,8 @@ export interface AppConfig {
   maxUploadBytes: number
   recipesPerPage: number
   searchMinLength: number
+  /** Maximum days since last interactive login before RSS/Atom feeds return a re-auth notice (0 = disabled). */
+  feedMaxInactiveDays: number
   allowedImageExtensions: ReadonlySet<string>
   computerName: string
 }
@@ -68,6 +70,7 @@ const envSchema = z.object({
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(16 * 1024 * 1024),
   RECIPES_PER_PAGE: z.coerce.number().int().positive().default(12),
   SEARCH_MIN_LENGTH: z.coerce.number().int().positive().default(2),
+  FEED_MAX_INACTIVE_DAYS: z.coerce.number().int().min(0).default(30),
 })
 
 /**
@@ -223,6 +226,7 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     maxUploadBytes: parsed.MAX_UPLOAD_BYTES,
     recipesPerPage: parsed.RECIPES_PER_PAGE,
     searchMinLength: parsed.SEARCH_MIN_LENGTH,
+    feedMaxInactiveDays: parsed.FEED_MAX_INACTIVE_DAYS,
     allowedImageExtensions: new Set(['png', 'jpg', 'jpeg', 'webp']),
     computerName: env.HOST_HOSTNAME || os.hostname(),
   }

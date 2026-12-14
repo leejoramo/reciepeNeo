@@ -19,6 +19,7 @@ export interface UserRecord {
   is_active: number
   allow_local_password?: number
   avatar_version?: number
+  last_login_at?: string | null
   created_at: string
 }
 
@@ -476,6 +477,7 @@ export function createSession(userId: number, db: Database = getDatabase()): str
     userId,
     expiresAt,
   )
+  db.query("UPDATE users SET last_login_at = datetime('now') WHERE id = ?").run(userId)
   return rawToken
 }
 

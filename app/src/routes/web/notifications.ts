@@ -5,7 +5,7 @@
 
 import { Elysia } from 'elysia'
 import { getUserGrants } from '@/auth/rbacService'
-import { buildAppUrl } from '@/config'
+import { buildAppUrl, getConfig } from '@/config'
 import { type AuthUser, type Permission, requirePermission } from '@/guards/auth'
 import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
 import {
@@ -14,9 +14,11 @@ import {
   getUserByFeedToken,
   hasUserFeedToken,
   isConfirmationNotificationEvent,
+  isFeedLoginFresh,
   listUserNotifications,
   markCategoryRead,
   renderAtomFeedXml,
+  renderAtomReauthNoticeXml,
   revokeUserFeedToken,
   rotateUserFeedToken,
 } from '@/modules/notifications/notificationService'
@@ -156,10 +158,27 @@ export const webNotificationRoutes = new Elysia()
       grants,
     }
 
+    const urlObj = new URL(ctx.request.url)
+    const maxInactiveDays = getConfig().feedMaxInactiveDays
+    if (!isFeedLoginFresh(userRow.last_login_at, maxInactiveDays)) {
+      const loginUrl = `${urlObj.origin}${buildAppUrl('/login')}`
+      const noticeXml = renderAtomReauthNoticeXml(
+        { id: userRow.id, username: userRow.username, lastLoginAt: userRow.last_login_at },
+        loginUrl,
+        urlObj.toString(),
+        maxInactiveDays,
+      )
+      return new Response(noticeXml, {
+        headers: {
+          'Content-Type': 'application/atom+xml; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+        },
+      })
+    }
+
     const filterType =
       typeof ctx.query.type === 'string' ? ctx.query.type.trim().toLowerCase() : 'all'
     const items = listUserNotifications(feedUser, { tab: 'all', filterType, limit: 50 })
-    const urlObj = new URL(ctx.request.url)
     const xml = renderAtomFeedXml(feedUser, items, urlObj.origin, urlObj.toString())
 
     return new Response(xml, {

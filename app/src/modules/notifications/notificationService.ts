@@ -23,6 +23,7 @@ export type NotificationEventType =
 /** Raw SQLite notification_events row. */
 export interface NotificationEventRow {
   id: number
+  guid: string | null
   event_type: NotificationEventType
   content_type: string
   content_id: string
@@ -83,18 +84,20 @@ export function emitNotificationEvent(
   input: EmitNotificationInput,
   db: Database = getDatabase(),
 ): number {
+  const eventGuid = Bun.randomUUIDv7()
   const row = db
     .query<
       { id: number },
-      [string, string, string, string, string, string, string, string, number | null, string, string, string]
+      [string, string, string, string, string, string, string, string, string, number | null, string, string, string]
     >(
       `INSERT INTO notification_events
-       (event_type, content_type, content_id, content_title, scope_path, item_status, item_author,
+       (guid, event_type, content_type, content_id, content_title, scope_path, item_status, item_author,
         ref_id, actor_user_id, actor_username, excerpt, target_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        RETURNING id`,
     )
     .get(
+      eventGuid,
       input.eventType,
       input.contentType,
       input.contentId,
@@ -299,7 +302,7 @@ export function listUserNotifications(
 
   const rawEvents = db
     .query<NotificationEventRow, []>(
-      `SELECT id, event_type, content_type, content_id, content_title, scope_path,
+      `SELECT id, guid, event_type, content_type, content_id, content_title, scope_path,
               item_status, item_author, ref_id, actor_user_id, actor_username,
               excerpt, target_url, created_at
        FROM notification_events
@@ -307,6 +310,15 @@ export function listUserNotifications(
        LIMIT 500`,
     )
     .all()
+
+  // Lazily backfill permanent UUIDv7 guids for any pre-migration rows
+  for (const ev of rawEvents) {
+    if (!ev.guid) {
+      const nextGuid = Bun.randomUUIDv7()
+      db.query('UPDATE notification_events SET guid = ? WHERE id = ?').run(nextGuid, ev.id)
+      ev.guid = nextGuid
+    }
+  }
 
   const items: UserNotificationItem[] = []
   for (const ev of rawEvents) {
@@ -723,7 +735,7 @@ export function getUserByFeedToken(
   const tokenHash = hashSessionToken(rawToken.trim())
   const row = db
     .query<UserRecord, [string]>(
-      `SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.allow_local_password, u.created_at
+      `SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.allow_local_password, u.last_login_at, u.created_at
        FROM user_feed_tokens ft
        JOIN users u ON u.id = ft.user_id
        WHERE ft.token_hash = ? AND u.is_active = 1`,
@@ -742,16 +754,95 @@ function escapeXml(text: string): string {
 }
 
 /**
- * Renders a user's scoped notifications as a valid Atom 1.0 XML feed (`application/atom+xml`).
+ * Checks whether a user's `last_login_at` timestamp is within `maxInactiveDays`.
+ * When `maxInactiveDays <= 0`, freshness enforcement is disabled and returns `true`.
  *
- * @param user - Target user
+ * @param lastLoginAt - SQLite UTC timestamp (`YYYY-MM-DD HH:MM:SS` or ISO string) or null
+ * @param maxInactiveDays - Maximum allowed days since last interactive login
+ * @param now - Optional reference date (defaults to current time)
+ * @returns True if feed access is fresh, false if the user must sign in again
+ */
+export function isFeedLoginFresh(
+  lastLoginAt: string | null | undefined,
+  maxInactiveDays: number,
+  now: Date = new Date(),
+): boolean {
+  if (maxInactiveDays <= 0) {
+    return true
+  }
+  if (!lastLoginAt || !lastLoginAt.trim()) {
+    return false
+  }
+  const normalized = lastLoginAt.includes('T')
+    ? lastLoginAt
+    : `${lastLoginAt.replace(' ', 'T')}Z`
+  const parsed = Date.parse(normalized)
+  if (!Number.isFinite(parsed)) {
+    return false
+  }
+  const ageMs = now.getTime() - parsed
+  return ageMs <= maxInactiveDays * 86_400_000
+}
+
+/**
+ * Renders a `200 OK` Atom 1.0 feed containing a single deterministic re-authentication
+ * notice entry when a user has not logged in within `FEED_MAX_INACTIVE_DAYS`.
+ * Preserves the permanent token-free feed `<id>` and never mutates real notification GUIDs.
+ *
+ * @param user - Feed owner `{ id, username, lastLoginAt }`
+ * @param loginUrl - Absolute login URL
+ * @param feedSelfUrl - Full self URL of this Atom feed
+ * @param maxInactiveDays - Configured inactivity window in days
+ * @returns Valid Atom 1.0 XML string
+ */
+export function renderAtomReauthNoticeXml(
+  user: { id: number; username: string; lastLoginAt?: string | null },
+  loginUrl: string,
+  feedSelfUrl: string,
+  maxInactiveDays: number,
+): string {
+  const windowKey = (user.lastLoginAt || 'never').replace(/[^a-zA-Z0-9_-]/g, '_')
+  const noticeId = `urn:recipeneo:feed-notice:reauth:${user.id}:${windowKey}`
+  const updated =
+    user.lastLoginAt && user.lastLoginAt.trim()
+      ? new Date(
+          user.lastLoginAt.includes('T')
+            ? user.lastLoginAt
+            : `${user.lastLoginAt.replace(' ', 'T')}Z`,
+        ).toISOString()
+      : new Date().toISOString()
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>recipeNeo Notifications (${escapeXml(user.username)})</title>
+  <id>urn:recipeneo:feed:notifications:${user.id}</id>
+  <link href="${escapeXml(feedSelfUrl)}" rel="self" type="application/atom+xml" />
+  <updated>${escapeXml(updated)}</updated>
+  <entry>
+    <id>${escapeXml(noticeId)}</id>
+    <title>Action Required: Sign in to recipeNeo to resume your feed</title>
+    <link href="${escapeXml(loginUrl)}" />
+    <updated>${escapeXml(updated)}</updated>
+    <author><name>recipeNeo</name></author>
+    <summary type="text">Your private notification feed is paused because you have not signed in to recipeNeo in the last ${maxInactiveDays} day(s). Sign in to resume receiving notifications—your feed URL and item history remain unchanged.</summary>
+  </entry>
+</feed>
+`
+}
+
+/**
+ * Renders a user's scoped notifications as a valid Atom 1.0 XML feed (`application/atom+xml`).
+ * Uses a permanent token-free feed `<id>` and immutable `urn:uuid:<guid>` entry IDs so
+ * token rotation never resets the feed or resends items as new.
+ *
+ * @param user - Target user `{ id, username }`
  * @param items - Scoped UserNotificationItem list
  * @param origin - Site origin (e.g. `https://recipes.example.com`)
  * @param feedSelfUrl - Full self URL of this Atom feed
  * @returns Valid Atom 1.0 XML string
  */
 export function renderAtomFeedXml(
-  user: { username: string },
+  user: { id?: number; username: string },
   items: UserNotificationItem[],
   origin: string,
   feedSelfUrl: string,
@@ -759,6 +850,10 @@ export function renderAtomFeedXml(
   const updated = items[0]?.created_at
     ? new Date(`${items[0].created_at.replace(' ', 'T')}Z`).toISOString()
     : new Date().toISOString()
+  const feedId =
+    user.id && user.id > 0
+      ? `urn:recipeneo:feed:notifications:${user.id}`
+      : `urn:recipeneo:feed:notifications:${user.username}`
 
   const entriesXml = items
     .map((item) => {
@@ -771,8 +866,9 @@ export function renderAtomFeedXml(
             ? '[@Mention] '
             : ''
       const title = `${prefix}${item.actor_username} on ${item.content_title || item.content_id}`
+      const entryId = item.guid ? `urn:uuid:${item.guid}` : `urn:recipeneo:notification:${item.id}`
       return `  <entry>
-    <id>urn:recipeneo:notification:${item.id}</id>
+    <id>${escapeXml(entryId)}</id>
     <title>${escapeXml(title)}</title>
     <link href="${escapeXml(link)}" />
     <updated>${escapeXml(isoDate)}</updated>
@@ -785,7 +881,7 @@ export function renderAtomFeedXml(
   return `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>recipeNeo Notifications (${escapeXml(user.username)})</title>
-  <id>${escapeXml(feedSelfUrl)}</id>
+  <id>${escapeXml(feedId)}</id>
   <link href="${escapeXml(feedSelfUrl)}" rel="self" type="application/atom+xml" />
   <updated>${escapeXml(updated)}</updated>
 ${entriesXml}

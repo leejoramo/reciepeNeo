@@ -33,9 +33,11 @@ import {
   emitNotificationEvent,
   getUnreadCounts,
   getUserByFeedToken,
+  isFeedLoginFresh,
   listUserNotifications,
   markCategoryRead,
   renderAtomFeedXml,
+  renderAtomReauthNoticeXml,
   revokeUserFeedToken,
   rotateUserFeedToken,
   toggleMuteTarget,
@@ -546,5 +548,65 @@ describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom f
     expect(confType?.canUserRespond?.(parsed[0], 'bob')).toBe(true)
     expect(confType?.canUserRespond?.(parsed[0], 'sarah')).toBe(false)
     expect(confType?.canUserRespond?.(parsed[0], 'lee')).toBe(false)
+  })
+
+  it('enforces RSS/Atom login freshness, token-free feed IDs, and permanent UUID entry IDs', () => {
+    const now = new Date('2026-12-14T12:00:00Z')
+    expect(isFeedLoginFresh('2026-12-01 10:00:00', 30, now)).toBe(true)
+    expect(isFeedLoginFresh('2026-11-01 10:00:00', 30, now)).toBe(false)
+    expect(isFeedLoginFresh(null, 30, now)).toBe(false)
+    expect(isFeedLoginFresh(null, 0, now)).toBe(true)
+
+    const xmlA = renderAtomFeedXml(
+      { id: 42, username: 'lee' },
+      [
+        {
+          id: 7,
+          guid: '019b1234-5678-7abc-8def-1234567890ab',
+          event_type: 'comment',
+          content_type: 'recipes',
+          content_id: 'dessert/cake',
+          content_title: 'Cake',
+          scope_path: '/recipes/dessert/cake',
+          item_status: 'Published',
+          item_author: 'lee',
+          ref_id: 'c_1',
+          actor_user_id: 2,
+          actor_username: 'sarah',
+          excerpt: 'Looks great!',
+          target_url: '/recipes/dessert/cake#comment-c_1',
+          created_at: '2026-12-14 10:00:00',
+          requiresAck: false,
+          isAcked: false,
+          isUnread: true,
+          isMuted: false,
+        },
+      ],
+      'https://recipes.example.com',
+      'https://recipes.example.com/feeds/notifications/rs_feed_tokenA.atom',
+    )
+    const xmlB = renderAtomFeedXml(
+      { id: 42, username: 'lee' },
+      [],
+      'https://recipes.example.com',
+      'https://recipes.example.com/feeds/notifications/rs_feed_tokenB.atom',
+    )
+    // Feed ID is permanent and token-free across rotations
+    expect(xmlA).toContain('<id>urn:recipeneo:feed:notifications:42</id>')
+    expect(xmlB).toContain('<id>urn:recipeneo:feed:notifications:42</id>')
+    expect(xmlA).not.toContain('<id>https://recipes.example.com/feeds/')
+    // Entry ID uses permanent UUID
+    expect(xmlA).toContain('<id>urn:uuid:019b1234-5678-7abc-8def-1234567890ab</id>')
+
+    // Stale login notice preserves feed ID and uses deterministic notice ID
+    const noticeXml = renderAtomReauthNoticeXml(
+      { id: 42, username: 'lee', lastLoginAt: '2026-10-01 08:00:00' },
+      'https://recipes.example.com/login',
+      'https://recipes.example.com/feeds/notifications/rs_feed_tokenB.atom',
+      30,
+    )
+    expect(noticeXml).toContain('<id>urn:recipeneo:feed:notifications:42</id>')
+    expect(noticeXml).toContain('<id>urn:recipeneo:feed-notice:reauth:42:2026-10-01_08_00_00</id>')
+    expect(noticeXml).toContain('Action Required: Sign in to recipeNeo to resume your feed')
   })
 })
