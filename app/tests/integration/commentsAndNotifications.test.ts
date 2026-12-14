@@ -783,7 +783,7 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     expect(notifPage.status).toBe(200)
     const notifHtml = await notifPage.text()
     expect(notifHtml).toContain('Confirmation · Action Needed')
-    expect(notifHtml).toContain('Review & Confirm')
+    expect(notifHtml).toContain('Review Confirmation')
 
     // 4. Sarah posts a Level 2 sub-reply — must NOT change her sign-off status
     const sarahCsrf = generateCsrfToken(readerSession)
@@ -1078,6 +1078,6 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     const overviewHtml = await overviewRes.text()
     expect(overviewHtml).toContain('Confirmations')
     expect(overviewHtml).toContain('Needs My Confirmation')
-    expect(overviewHtml).toContain('Review & Confirm')
+    expect(overviewHtml).toContain('Review Confirmation')
   })
 })

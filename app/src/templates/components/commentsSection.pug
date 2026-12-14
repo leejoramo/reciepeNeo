@@ -62,7 +62,8 @@ mixin commentsSection(opts)
     data-comments-section="true",
     data-content-type=o.contentType,
     data-content-id=o.contentId,
-    data-is-archived=(o.isArchived ? 'true' : 'false')
+    data-is-archived=(o.isArchived ? 'true' : 'false'),
+    data-viewer-username=(user && user.username ? String(user.username).toLowerCase() : '')
   )
     .comments-header
       h2#comments-heading

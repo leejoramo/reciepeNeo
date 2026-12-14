@@ -182,14 +182,14 @@ export function initRecipientPicker(
       for (const u of targets.users) {
         const btn = document.createElement('button')
         btn.type = 'button'
-        btn.className = 'comment-picker-user-pill'
+        btn.className = 'user-pill comment-picker-user-pill'
         btn.dataset.pickerAction = 'toggle-user'
         btn.dataset.username = u.username
         btn.setAttribute('aria-pressed', 'false')
 
         if (u.avatarUrl) {
           const img = document.createElement('img')
-          img.className = 'comment-confirm-avatar-img'
+          img.className = 'user-pill-avatar-img'
           img.src = u.avatarUrl
           img.alt = ''
           img.width = 22
@@ -197,13 +197,14 @@ export function initRecipientPicker(
           btn.appendChild(img)
         } else {
           const av = document.createElement('span')
-          av.className = 'comment-confirm-avatar'
+          av.className = 'user-pill-avatar'
           av.setAttribute('aria-hidden', 'true')
           av.textContent = u.initials
           btn.appendChild(av)
         }
 
         const nameSpan = document.createElement('span')
+        nameSpan.className = 'user-pill-name'
         nameSpan.textContent = u.displayName
         btn.appendChild(nameSpan)
         usersEl.appendChild(btn)

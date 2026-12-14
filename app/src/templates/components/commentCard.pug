@@ -1,5 +1,6 @@
 //- Reusable GitHub Discussions-style 3-zone comment card component (`+commentCard`).
 include /templates/components/userAvatar
+include /templates/components/userPill
 
 mixin commentCard(c, opts)
   - const o = opts || {}
@@ -76,15 +77,14 @@ mixin commentCard(c, opts)
               - const isConfirmed = r.status === 'confirmed'
               - const isInactive = r.isActive === false
               - const pillTip = isConfirmed && r.timestamp ? `Confirmed ${r.timestamp}` : (isInactive ? 'Inactive user' : 'Pending confirmation')
-              span.comment-confirm-pill(
-                class=[isConfirmed ? 'is-confirmed' : 'is-pending', isInactive ? 'is-inactive' : ''].filter(Boolean).join(' '),
-                title=pillTip
-              )
-                if r.avatarUrl
-                  img.comment-confirm-avatar-img(src=r.avatarUrl, alt="", width="22", height="22")
-                else
-                  span.comment-confirm-avatar(aria-hidden="true")= r.initials
-                span.comment-confirm-name= isInactive ? `${r.displayName} (inactive)` : r.displayName
+              - const pillCls = ['comment-confirm-pill', isConfirmed ? 'is-confirmed' : 'is-pending', isInactive ? 'is-inactive' : ''].filter(Boolean).join(' ')
+              +userPill({
+                displayName: isInactive ? `${r.displayName} (inactive)` : r.displayName,
+                avatarUrl: r.avatarUrl,
+                initials: r.initials,
+                className: pillCls,
+                title: pillTip
+              })
                 span.comment-confirm-status(aria-hidden="true")= isConfirmed ? '✓' : '○'
                 span.sr-only= isConfirmed ? ' (confirmed)' : ' (pending)'
           if c.canRespond

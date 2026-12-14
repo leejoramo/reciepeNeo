@@ -535,7 +535,11 @@ function escapeHtmlAttr(input: string): string {
 export function renderCommentHtml(
   markdown: string,
   mentionUsers?: ReadonlyMap<string, MentionUserProfile> | ReadonlySet<string>,
-  options?: { disableMentions?: boolean },
+  options?: {
+    disableMentions?: boolean
+    ackedUsernames?: ReadonlySet<string>
+    authorUsername?: string
+  },
 ): string {
   const cleaned = stripBlockMarkdown(markdown)
   if (!cleaned) {
@@ -589,22 +593,52 @@ export function renderCommentHtml(
   if (options?.disableMentions) {
     return sanitized
   }
-  return highlightMentionsInHtml(sanitized, mentionUsers)
+  return highlightMentionsInHtml(
+    sanitized,
+    mentionUsers,
+    options?.ackedUsernames,
+    options?.authorUsername,
+  )
 }
 
-function buildMentionPillHtml(lower: string, profile?: MentionUserProfile): string {
+function buildMentionPillHtml(
+  lower: string,
+  profile?: MentionUserProfile,
+  ackState?: 'acked' | 'pending',
+): string {
   const safeUrl =
     profile?.avatarUrl && profile.avatarUrl.startsWith('/') ? profile.avatarUrl : null
-  if (safeUrl) {
-    return `<span class="mention" data-mention="${lower}" title="@${lower}"><img class="mention-avatar-img" src="${escapeHtmlAttr(safeUrl)}" alt="" width="26" height="26">${lower}</span>`
-  }
-  return `<span class="mention" data-mention="${lower}" title="@${lower}"><span class="mention-avatar" aria-hidden="true">@</span>${lower}</span>`
+  const cls =
+    ackState === 'acked'
+      ? 'mention is-acked'
+      : ackState === 'pending'
+        ? 'mention is-pending'
+        : 'mention'
+  const title =
+    ackState === 'acked'
+      ? `@${lower} · Acknowledged`
+      : ackState === 'pending'
+        ? `@${lower} · Pending acknowledgment`
+        : `@${lower}`
+  const statusHtml =
+    ackState === 'acked'
+      ? `<span class="mention-ack-status" aria-hidden="true">✓</span><span class="sr-only"> (acknowledged)</span>`
+      : ackState === 'pending'
+        ? `<span class="mention-ack-status" aria-hidden="true">○</span><span class="sr-only"> (pending)</span>`
+        : ''
+  const avatarHtml = safeUrl
+    ? `<img class="mention-avatar-img" src="${escapeHtmlAttr(safeUrl)}" alt="" width="26" height="26">`
+    : `<span class="mention-avatar" aria-hidden="true">@</span>`
+  return `<span class="${cls}" data-mention="${lower}" title="${escapeHtmlAttr(title)}">${avatarHtml}${lower}${statusHtml}</span>`
 }
 
 function highlightMentionsInHtml(
   html: string,
   mentionUsers?: ReadonlyMap<string, MentionUserProfile> | ReadonlySet<string>,
+  ackedUsernames?: ReadonlySet<string>,
+  authorUsername?: string,
 ): string {
+  const authorLower = authorUsername ? authorUsername.trim().toLowerCase() : ''
   let inCode = false
   let inAnchor = false
   // Split into HTML tags vs text runs
@@ -631,17 +665,23 @@ function highlightMentionsInHtml(
         /(^|[^\w@])@([a-zA-Z0-9][a-zA-Z0-9._-]{0,31})\b/g,
         (full, prefix: string, uname: string) => {
           const lower = uname.toLowerCase()
+          const ackState: 'acked' | 'pending' | undefined =
+            ackedUsernames && lower !== authorLower
+              ? ackedUsernames.has(lower)
+                ? 'acked'
+                : 'pending'
+              : undefined
           if (mentionUsers instanceof Map) {
             const profile = mentionUsers.get(lower)
             if (!profile) {
               return full
             }
-            return `${prefix}${buildMentionPillHtml(lower, profile)}`
+            return `${prefix}${buildMentionPillHtml(lower, profile, ackState)}`
           }
           if (mentionUsers && !mentionUsers.has(lower)) {
             return full
           }
-          return `${prefix}${buildMentionPillHtml(lower)}`
+          return `${prefix}${buildMentionPillHtml(lower, undefined, ackState)}`
         },
       )
     })

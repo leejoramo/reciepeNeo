@@ -32,12 +32,12 @@ block content
                 |
                 strong= ` @${item.actor_username}`
                 |  on
-                a(href=item.target_url)= ` ${item.content_title || item.content_id}`
+                a(href=url(item.target_url))= ` ${item.content_title || item.content_id}`
               small= formatMountainDateTime(item.created_at)
             if item.excerpt
               p.notification-excerpt= item.excerpt
             footer.notification-card-actions
-              a(href=item.target_url, role="button")= item.event_type === 'confirmation' ? 'Review & Confirm' : 'Open'
+              a(href=url(item.target_url), role="button")= item.event_type === 'confirmation' ? 'Review Confirmation' : 'Review Mention'
 
   if Array.isArray(recentBlogPosts) && recentBlogPosts.length > 0
     section

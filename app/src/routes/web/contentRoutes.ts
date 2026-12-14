@@ -11,7 +11,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { Elysia } from 'elysia'
+import { buildUserAvatarUrl } from '@/auth/avatarService'
 import { buildAppUrl, getConfig } from '@/config'
+import { getDatabase } from '@/database/sqlite'
 import {
   applyBundleMediaFormUpdate,
   buildBundleMediaEditorItems,
@@ -90,6 +92,79 @@ function parseWildcardSegments(rawWildcard: string | undefined): string[] {
       }
     })
     .filter(Boolean)
+}
+
+interface AuthorPillProfile {
+  displayName: string
+  avatarUrl: string | null
+  initials: string
+}
+
+function loadAuthorProfileMap(): Map<string, AuthorPillProfile> {
+  const map = new Map<string, AuthorPillProfile>()
+  try {
+    const rows = getDatabase()
+      .query<{ id: number; username: string; display_name: string; avatar_version: number }, []>(
+        'SELECT id, lower(username) AS username, display_name, avatar_version FROM users',
+      )
+      .all()
+    for (const row of rows) {
+      const displayName = (row.display_name || row.username).trim()
+      map.set(row.username, {
+        displayName,
+        avatarUrl: buildUserAvatarUrl(row.id, row.avatar_version),
+        initials: getAuthorInitials(displayName, row.username),
+      })
+    }
+  } catch {
+    // Fallback to raw username if DB is unavailable
+  }
+  return map
+}
+
+function resolveAuthorProfile(
+  rawAuthor: string | undefined | null,
+  authorMap: Map<string, AuthorPillProfile>,
+): AuthorPillProfile | null {
+  const trimmed = (rawAuthor || '').trim()
+  if (!trimmed) {
+    return null
+  }
+  const found = authorMap.get(trimmed.toLowerCase())
+  if (found) {
+    return found
+  }
+  return {
+    displayName: trimmed,
+    avatarUrl: null,
+    initials: getAuthorInitials(trimmed, trimmed),
+  }
+}
+
+function formatEntryDateMmDdYyyy(publishedAt?: string | null, updatedAt?: string | null): string {
+  const raw = (publishedAt || '').trim()
+  const isoDateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoDateOnly) {
+    return `${isoDateOnly[2]}-${isoDateOnly[3]}-${isoDateOnly[1]}`
+  }
+  const candidate = raw || (updatedAt || '').trim()
+  if (!candidate) {
+    return ''
+  }
+  const d = new Date(candidate)
+  if (Number.isNaN(d.getTime())) {
+    return raw
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Denver',
+    month: '2-digit',
+    day: '2-digit',
+    year: 'numeric',
+  }).formatToParts(d)
+  const mm = parts.find((p) => p.type === 'month')?.value || ''
+  const dd = parts.find((p) => p.type === 'day')?.value || ''
+  const yyyy = parts.find((p) => p.type === 'year')?.value || ''
+  return mm && dd && yyyy ? `${mm}-${dd}-${yyyy}` : raw
 }
 
 function buildBreadcrumbs(
@@ -317,15 +392,42 @@ function renderFolderPage(
       : allItems
 
     const isFullJournal = effectiveView.id === 'journal_full'
+    const authorMap = loadAuthorProfileMap()
     const entries = filtered.map((it) => {
+      const authorProfile = resolveAuthorProfile(it.author, authorMap)
+      const baseEntry = {
+        ...it,
+        authorProfile,
+        authorDisplayName: authorProfile?.displayName || '',
+        publishedDateDisplay: formatEntryDateMmDdYyyy(it.publishedAt, it.updatedAt),
+      }
       if (!isFullJournal) {
-        return it
+        return baseEntry
       }
       const full = getBundleItem(section.sectionId, it.contentId)
       const rawBody = typeof full?.values.body === 'string' ? full.values.body : ''
+      const galleryImages = full
+        ? full.images.map((filename) => ({
+            filename,
+            title: filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+            url: buildAppUrl(
+              `/images/${full.sectionId}/${full.contentId}/${encodeURIComponent(filename)}`,
+            ),
+          }))
+        : []
+      const attachments = full
+        ? listBundleAttachments(full.bundleDir).map((att) => ({
+            ...att,
+            url: buildAppUrl(
+              `/files/${full.sectionId}/${full.contentId}/${encodeURIComponent(att.filename)}`,
+            ),
+          }))
+        : []
       return {
-        ...it,
+        ...baseEntry,
         bodyHtml: renderMarkdownHtml(rawBody),
+        galleryImages,
+        attachments,
       }
     })
 
@@ -483,11 +585,19 @@ function renderItemDetailPage(
     url: buildAppUrl(`/files/${item.sectionId}/${item.contentId}/${encodeURIComponent(att.filename)}`),
   }))
 
+  const authorMap = loadAuthorProfileMap()
+  const authorProfile = resolveAuthorProfile(item.author, authorMap)
+  const authorDisplayName = authorProfile?.displayName || ''
+  const publishedDateDisplay = formatEntryDateMmDdYyyy(item.publishedAt, item.updatedAt)
+
   return renderPug(effectiveView.template, {
     title: item.title,
     section,
     folder,
     item,
+    authorProfile,
+    authorDisplayName,
+    publishedDateDisplay,
     breadcrumbs,
     editorial,
     showSidebar,

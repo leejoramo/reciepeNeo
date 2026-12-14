@@ -2,6 +2,8 @@ extends /templates/layout
 include /templates/components/breadcrumbs
 include /templates/components/editorialBar
 include /templates/components/emptyState
+include /templates/components/entryHeader
+include /templates/components/imageGallery
 
 block content
   +breadcrumbs(breadcrumbs)
@@ -35,33 +37,37 @@ block content
         .cms-journal-stream
           each entry in entries
             article.cms-journal-entry
-              header.cms-journal-header
-                h2
-                  a(href=url(entry.pathUrl))= entry.title
-                .cms-journal-meta
-                  if entry.publishedAt
-                    time= entry.publishedAt
-                  else
-                    time= formatMountainDate(entry.updatedAt)
-                  if entry.author
-                    span= ` · @${entry.author}`
-                  if entry.status && entry.status.toLowerCase() !== 'published'
-                    |
-                    span.chip= entry.status
-              if entry.coverImage
+              +entryHeader({
+                title: entry.title,
+                href: url(entry.pathUrl),
+                headingTag: 'h2',
+                status: entry.status,
+                publishedDateDisplay: entry.publishedDateDisplay,
+                authorProfile: entry.authorProfile,
+                authorDisplayName: entry.authorDisplayName,
+                tags: entry.tags,
+                description: entry.description
+              })
+
+              if isFullJournal
+                if entry.bodyHtml
+                  .cms-doc-body!= entry.bodyHtml
+                if Array.isArray(entry.galleryImages) && entry.galleryImages.length > 0
+                  +imageGallery(entry.galleryImages, { heading: 'Photos', ariaLabel: `${entry.title} photos` })
+                if Array.isArray(entry.attachments) && entry.attachments.length > 0
+                  section.cms-attachments-section
+                    h3 Attachments
+                    ul.cms-attachments-list
+                      each att in entry.attachments
+                        li
+                          span.chip= (att.ext || '').replace(/^\./, '').toUpperCase() || 'FILE'
+                          |  
+                          a(href=att.url, target="_blank", rel="noopener noreferrer")= att.filename
+                          small= ` (${att.formattedSize})`
+              else if entry.coverImage
                 a.cms-journal-cover(href=url(entry.pathUrl))
                   img(
                     src=url(`/images/${entry.sectionId}/${entry.contentId}/${encodeURIComponent(entry.coverImage)}`),
                     alt=entry.title,
                     loading="lazy"
                   )
-              if isFullJournal && entry.bodyHtml
-                .cms-doc-body!= entry.bodyHtml
-              else if entry.description
-                p.cms-journal-summary= entry.description
-              footer.cms-journal-footer
-                if Array.isArray(entry.tags) && entry.tags.length > 0
-                  .tag-chips-container
-                    each tag in entry.tags
-                      span.chip= `#${tag}`
-                a.outline(href=url(entry.pathUrl), role="button") Read entry →

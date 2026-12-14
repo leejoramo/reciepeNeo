@@ -957,6 +957,25 @@ function initCommentsSection(section: HTMLElement): void {
       if (res.ok) {
         btn.remove()
         card.classList.remove('is-needs-ack')
+        const viewerUsername = (section.dataset.viewerUsername || '').trim().toLowerCase()
+        if (viewerUsername) {
+          const mentionPills = card.querySelectorAll<HTMLElement>(
+            `[data-mention="${CSS.escape(viewerUsername)}"]`,
+          )
+          for (const pill of mentionPills) {
+            pill.classList.remove('is-pending')
+            pill.classList.add('is-acked')
+            pill.title = `@${viewerUsername} · Acknowledged`
+            const statusEl = pill.querySelector<HTMLElement>('.mention-ack-status')
+            if (statusEl) {
+              statusEl.textContent = '✓'
+            }
+            const srEl = pill.querySelector<HTMLElement>('.sr-only')
+            if (srEl) {
+              srEl.textContent = ' (acknowledged)'
+            }
+          }
+        }
         if (res.data?.counts) {
           updateNotificationBadge(res.data.counts)
         }

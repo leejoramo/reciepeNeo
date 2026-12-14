@@ -2,6 +2,7 @@ extends /templates/layout
 include /templates/components/breadcrumbs
 include /templates/components/editorialBar
 include /templates/components/directoryTree
+include /templates/components/entryHeader
 include /templates/components/imageGallery
 include /templates/components/commentsSection
 
@@ -13,30 +14,19 @@ block content
     .cms-main
       +editorialBar(editorial)
       article.cms-document-view
-        header.cms-doc-header
-          .cms-doc-title-row
-            h1= item.title
-            if item.status && item.status.toLowerCase() !== 'published'
-              span.chip= item.status
-          if item.description
-            p.cms-doc-summary= item.description
-          if item.source
-            p
-              small= `Source: ${item.source}`
-          .cms-doc-meta
-            if item.publishedAt
-              span= `Published: ${item.publishedAt}`
-            if item.values && item.values.effectiveDate
-              span= `Effective: ${item.values.effectiveDate}`
-            if item.values && item.values.reviewDate
-              span= `Next Review: ${item.values.reviewDate}`
-            if item.author
-              span= `By @${item.author}`
-            span= `Updated ${formatMountainDate(item.updatedAt)}`
-          if Array.isArray(item.tags) && item.tags.length > 0
-            .tag-chips-container
-              each tag in item.tags
-                span.chip= `#${tag}`
+        +entryHeader({
+          title: item.title,
+          headingTag: 'h1',
+          status: item.status,
+          publishedDateDisplay: publishedDateDisplay,
+          authorProfile: authorProfile,
+          authorDisplayName: authorDisplayName,
+          tags: item.tags,
+          description: item.description,
+          effectiveDate: item.values && item.values.effectiveDate ? item.values.effectiveDate : '',
+          reviewDate: item.values && item.values.reviewDate ? item.values.reviewDate : '',
+          source: item.source || ''
+        })
 
         if bodyHtml
           .cms-doc-body!= bodyHtml

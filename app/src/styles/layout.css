@@ -10,6 +10,10 @@ dialog[open] {
   opacity: 1;
 }
 
+article > header {
+  background-color: color-mix(in srgb, var(--pico-card-sectioning-background-color) 25%, transparent);
+}
+
 .theme-toggle-btn {
   padding: 0.35rem 0.65rem;
   font-size: 0.85rem;

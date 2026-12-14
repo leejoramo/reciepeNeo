@@ -539,6 +539,21 @@ describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom f
     expect(plainHtml).not.toContain('data-mention=')
     expect(plainHtml).toContain('@sarah')
 
+    const ackedHtml = renderCommentHtml(
+      'Hey @sarah and @bob and @lee',
+      new Set(['sarah', 'bob', 'lee']),
+      {
+        ackedUsernames: new Set(['sarah']),
+        authorUsername: 'lee',
+      },
+    )
+    expect(ackedHtml).toContain('class="mention is-acked" data-mention="sarah"')
+    expect(ackedHtml).toContain('<span class="mention-ack-status" aria-hidden="true">✓</span>')
+    expect(ackedHtml).toContain('class="mention is-pending" data-mention="bob"')
+    expect(ackedHtml).toContain('<span class="mention-ack-status" aria-hidden="true">○</span>')
+    // Self-mention by comment author does not show a pending circle
+    expect(ackedHtml).toContain('class="mention" data-mention="lee"')
+
     const confType = getCommentType('confirmation')
     expect(confType).not.toBeNull()
     expect(confType?.topLevelOnly).toBe(true)

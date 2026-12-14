@@ -84,18 +84,15 @@ block content
                 |
                 strong= ` @${item.actor_username}`
                 |  on
-                a(href=item.target_url)= ` ${item.content_title || item.content_id}`
+                a(href=url(item.target_url))= ` ${item.content_title || item.content_id}`
               small= formatMountainDateTime(item.created_at)
             if item.excerpt
               p.notification-excerpt= item.excerpt
             footer.notification-card-actions
-              if item.event_type === 'confirmation' && item.requiresAck && !item.isAcked
-                a(href=item.target_url, role="button") Review & Confirm
+              if item.requiresAck && !item.isAcked
+                a(href=url(item.target_url), role="button")= item.event_type === 'confirmation' ? 'Review Confirmation' : 'Review Mention'
               else
-                a.outline(href=item.target_url, role="button") Open
-                if item.requiresAck && !item.isAcked
-                  form(action=url(`/notifications/${item.id}/ack`), method="POST")
-                    button(type="submit") Acknowledge
+                a.outline(href=url(item.target_url), role="button") Open
 
     hr
     article

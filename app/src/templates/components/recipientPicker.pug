@@ -12,6 +12,8 @@
 //-     excludeAuthorFromGroups: user ? user.username : ''
 //-   })
 
+include /templates/components/userPill
+
 mixin recipientPicker(opts)
   - const o = opts || {}
   - const pickerTitle = o.title || 'Request confirmation from:'
@@ -53,17 +55,18 @@ mixin recipientPicker(opts)
 
     .comment-picker-users(data-picker-users="true")
       each u in usersList
-        button.comment-picker-user-pill(
+        +userPill({
+          displayName: u.displayName,
+          avatarUrl: u.avatarUrl,
+          initials: u.initials,
+          tag: 'button',
+          className: 'comment-picker-user-pill'
+        })(
           type="button",
           data-picker-action="toggle-user",
           data-username=u.username,
           aria-pressed="false"
         )
-          if u.avatarUrl
-            img.comment-confirm-avatar-img(src=u.avatarUrl, alt="", width="22", height="22")
-          else
-            span.comment-confirm-avatar(aria-hidden="true")= u.initials
-          span= u.displayName
 
     if inputName
       .recipient-picker-inputs(data-picker-inputs="true", hidden)

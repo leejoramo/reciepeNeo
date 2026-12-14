@@ -10,11 +10,9 @@ import { type AuthUser, type Permission, requireAuth } from '@/guards/auth'
 import { createRateLimitGuard } from '@/guards/dosGuards'
 import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
 import {
-  acknowledgeNotification,
   getUnreadCounts,
   getUserByFeedToken,
   hasUserFeedToken,
-  isConfirmationNotificationEvent,
   isFeedLoginFresh,
   listUserNotifications,
   markCategoryRead,
@@ -72,29 +70,6 @@ export const webNotificationRoutes = new Elysia()
         buildAppUrl('/notifications?tab=unread'),
         'Marked general comments as read (direct @mentions still require acknowledgment).',
         'info',
-      )
-    },
-    { beforeHandle: requireAuth() },
-  )
-  .post(
-    '/notifications/:id/ack',
-    (ctx) => {
-      const user = (ctx as unknown as { user?: AuthUser | null }).user
-      const eventId = Number(ctx.params.id)
-      if (user && user.id > 0 && Number.isInteger(eventId)) {
-        if (isConfirmationNotificationEvent(eventId)) {
-          return redirectWithFlash(
-            buildAppUrl('/notifications?tab=needs_ack'),
-            'Please open the page to review and confirm this item.',
-            'warning',
-          )
-        }
-        acknowledgeNotification(user.id, eventId)
-      }
-      return redirectWithFlash(
-        buildAppUrl('/notifications?tab=needs_ack'),
-        'Acknowledged @mention.',
-        'success',
       )
     },
     { beforeHandle: requireAuth() },

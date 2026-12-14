@@ -1,4 +1,5 @@
 extends /templates/layout
+include /templates/components/userPill
 include /templates/components/emptyState
 
 block content
@@ -64,7 +65,7 @@ block content
                 |
                 strong= ` ${c.authorDisplayName || `@${c.author}`}`
                 |  on
-                a(href=item.targetUrl)= ` ${item.parent.title}`
+                a(href=url(item.targetUrl))= ` ${item.parent.title}`
               small(title=c.timestamp)= c.relativeTime || c.timestamp
             .confirmation-overview-body!= c.bodyHtml
             if Array.isArray(c.responses) && c.responses.length > 0
@@ -73,19 +74,18 @@ block content
                   - const isConfirmed = r.status === 'confirmed'
                   - const isInactive = r.isActive === false
                   - const pillTip = isConfirmed && r.timestamp ? `Confirmed ${r.timestamp}` : (isInactive ? 'Inactive user' : 'Pending confirmation')
-                  span.comment-confirm-pill(
-                    class=[isConfirmed ? 'is-confirmed' : 'is-pending', isInactive ? 'is-inactive' : ''].filter(Boolean).join(' '),
-                    title=pillTip
-                  )
-                    if r.avatarUrl
-                      img.comment-confirm-avatar-img(src=r.avatarUrl, alt="", width="22", height="22")
-                    else
-                      span.comment-confirm-avatar(aria-hidden="true")= r.initials
-                    span.comment-confirm-name= isInactive ? `${r.displayName} (inactive)` : r.displayName
+                  - const pillCls = ['comment-confirm-pill', isConfirmed ? 'is-confirmed' : 'is-pending', isInactive ? 'is-inactive' : ''].filter(Boolean).join(' ')
+                  +userPill({
+                    displayName: isInactive ? `${r.displayName} (inactive)` : r.displayName,
+                    avatarUrl: r.avatarUrl,
+                    initials: r.initials,
+                    className: pillCls,
+                    title: pillTip
+                  })
                     span.comment-confirm-status(aria-hidden="true")= isConfirmed ? '✓' : '○'
                     span.sr-only= isConfirmed ? ' (confirmed)' : ' (pending)'
             footer.notification-card-actions
               if c.canRespond
-                a(href=item.targetUrl, role="button") Review & Confirm
+                a(href=url(item.targetUrl), role="button") Review Confirmation
               else
-                a.outline(href=item.targetUrl, role="button") Open
+                a.outline(href=url(item.targetUrl), role="button") Open

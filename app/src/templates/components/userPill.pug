@@ -1,0 +1,32 @@
+//- Standard reusable User Pill component (`+userPill`) showing Avatar + Display Name.
+//- Supports static `<span>` pills (authors, confirmation signers) and interactive `<button>` pills
+//- (recipient pickers), plus an optional trailing `block` for status indicators (e.g. ✓ / ○).
+//-
+//- Usage:
+//-   include /templates/components/userPill
+//-   +userPill({ displayName: 'Lee Joramo', avatarUrl: '/avatars/1?v=2', initials: 'LJ' })
+//-   +userPill({ displayName: 'Lee Joramo', initials: 'LJ', tag: 'button', className: 'comment-picker-user-pill' })(type="button", data-username="lee")
+
+mixin userPill(opts)
+  - const o = opts || {}
+  - const name = o.displayName || o.username || ''
+  - const classes = ['user-pill', o.className || ''].filter(Boolean).join(' ')
+  if name
+    if o.tag === 'button'
+      button(class=classes, title=(o.title || undefined))&attributes(attributes)
+        if o.avatarUrl
+          img.user-pill-avatar-img(src=o.avatarUrl, alt="", width="22", height="22")
+        else
+          span.user-pill-avatar(aria-hidden="true")= o.initials || name.slice(0, 2).toUpperCase()
+        span.user-pill-name= name
+        if block
+          block
+    else
+      span(class=classes, title=(o.title || name))&attributes(attributes)
+        if o.avatarUrl
+          img.user-pill-avatar-img(src=o.avatarUrl, alt="", width="22", height="22")
+        else
+          span.user-pill-avatar(aria-hidden="true")= o.initials || name.slice(0, 2).toUpperCase()
+        span.user-pill-name= name
+        if block
+          block

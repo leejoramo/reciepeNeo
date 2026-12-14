@@ -588,6 +588,8 @@ function toRenderedComment(
     allowReactions: typeDef.allowReactions,
     bodyHtml: renderCommentHtml(entry.bodyMarkdown, opts.mentionProfiles, {
       disableMentions: !typeDef.allowMentions,
+      ackedUsernames: new Set((opts.ackInfo?.acknowledgedBy ?? []).map((u) => u.toLowerCase())),
+      authorUsername: entry.author,
     }),
     canEdit: !opts.parent.isArchived && isAuthor,
     canDelete: !opts.parent.isArchived && (isAuthor || opts.canModerate),

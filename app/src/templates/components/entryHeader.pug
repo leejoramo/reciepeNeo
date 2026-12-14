@@ -1,0 +1,56 @@
+//- Shared 2-row Entry Header component used consistently across:
+//-   1. Journal Summary (`content_browse_journal.pug`, isFullJournal = false)
+//-   2. Journal Full Entries (`content_browse_journal.pug`, isFullJournal = true)
+//-   3. Direct Document View (`content_view_document.pug`)
+//-
+//- Layout:
+//-   Row 1: {Title}                    {DRAFT / ARCHIVED or Date Published MM-DD-YYYY}
+//-   Row 2: {Author Full Name}                                                 {tags}
+//-   Below: {Description} (and optional Policy metadata: Effective / Review Date / Source)
+
+include /templates/components/userPill
+
+mixin entryHeader(opts)
+  - const o = opts || {}
+  - const statusRaw = String(o.status || 'Published').trim()
+  - const isPublished = statusRaw.toLowerCase() === 'published'
+  - const headingTag = o.headingTag || 'h2'
+  - const authorObj = o.authorProfile || (o.authorDisplayName ? { displayName: o.authorDisplayName } : null)
+  header.cms-entry-header
+    .cms-entry-header-row
+      if headingTag === 'h1'
+        h1.cms-entry-title= o.title
+      else
+        h2.cms-entry-title
+          if o.href
+            a(href=o.href)= o.title
+          else
+            = o.title
+      .cms-entry-status-date
+        if !isPublished
+          span.chip.cms-entry-status-chip= statusRaw.toUpperCase()
+        else if o.publishedDateDisplay
+          time.cms-entry-date= o.publishedDateDisplay
+
+    if authorObj || (Array.isArray(o.tags) && o.tags.length > 0)
+      .cms-entry-header-subrow
+        if authorObj
+          +userPill(authorObj)
+        else
+          span
+        if Array.isArray(o.tags) && o.tags.length > 0
+          .tag-chips-container.cms-entry-tags
+            each tag in o.tags
+              span.chip= `#${tag}`
+
+    if o.description
+      p.cms-entry-description= o.description
+
+    if o.effectiveDate || o.reviewDate || o.source
+      .cms-doc-meta
+        if o.effectiveDate
+          span= `Effective: ${o.effectiveDate}`
+        if o.reviewDate
+          span= `Next Review: ${o.reviewDate}`
+        if o.source
+          span= `Source: ${o.source}`
