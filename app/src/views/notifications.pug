@@ -13,8 +13,8 @@ block content
     nav.hub-primary-tabs(aria-label="Notification center sections")
       a.hub-primary-tab.is-active(href=url('/notifications'), aria-current="page")
         span Notifications
-        if counts && counts.totalBadgeCount > 0
-          span.hub-tab-badge= counts.totalBadgeCount
+        if counts && counts.needsAckCount > 0
+          span.hub-tab-badge.is-urgent= counts.needsAckCount
       a.hub-primary-tab(href=url('/confirmations'))
         span Confirmations
         if pendingConfirmationsCount > 0

@@ -9,7 +9,7 @@ block content
         h1 Notifications
         p Track team comments, direct @mentions, and required read-and-confirm sign-offs.
 
-    - const notifBadgeTotal = notificationCounts ? notificationCounts.totalBadgeCount : 0
+    - const notifBadgeTotal = notificationCounts ? notificationCounts.needsAckCount : 0
     nav.hub-primary-tabs(aria-label="Notification center sections")
       a.hub-primary-tab(href=url('/notifications'))
         span Notifications

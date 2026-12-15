@@ -1,62 +1,67 @@
 extends /templates/layout
 include /templates/components/emptyState
-include /templates/components/entryHeader
 include /templates/components/icon
 
-block content
-  if Array.isArray(siteActivityRows) && siteActivityRows.length > 0
-    section
-      header.hub-section-header
-        h1 Updates
-        a(href=url('/notifications')) Notifications →
-      .overflow-auto
-        table.striped.hub-activity-table
-          thead
-            tr
-              th Title
-              th Section
-              th Updated
-              th.hub-activity-action-col Action
-          tbody
-            each row in siteActivityRows
-              tr(class=(row.isUrgent ? 'is-urgent-row' : ''))
-                td
-                  a(href=url(row.href))= row.title
-                td= row.sectionTitle
-                td
-                  small.hub-activity-date= row.updatedMmDd
-                td.hub-activity-action-col
-                  a(
-                    href=url(row.href),
-                    role="button",
-                    class=(row.isUrgent ? 'hub-activity-btn' : 'outline hub-activity-btn')
-                  )= row.actionLabel
+mixin updatesTable(rows, urgent)
+  .overflow-auto
+    table.striped.hub-activity-table
+      thead
+        tr
+          th Title
+          th Section
+          th Updated
+          th.hub-activity-action-col Action
+      tbody
+        each row in rows
+          tr(class=(urgent ? 'is-urgent-row' : ''))
+            td
+              a(href=url(row.href))= row.title
+              if row.subtitle
+                div
+                  small.notif-table-sub= row.subtitle
+            td= row.sectionTitle
+            td
+              small.hub-activity-date= row.updatedMmDd
+            td.hub-activity-action-col
+              a(
+                href=url(row.href),
+                role="button",
+                class=(urgent ? 'hub-activity-btn' : 'outline hub-activity-btn')
+              )= row.actionLabel
 
-  if Array.isArray(recentBlogPosts) && recentBlogPosts.length > 0
-    section
-      header.hub-section-header
-        h2 Recent Posts
-        a(href=url('/blog')) All blog entries →
-      .cms-journal-stream
-        each post in recentBlogPosts
-          article.cms-journal-entry
-            +entryHeader({
-              title: post.title,
-              href: url(post.pathUrl),
-              headingTag: 'h3',
-              status: post.status,
-              publishedDateDisplay: post.publishedDateDisplay,
-              authorProfile: post.authorProfile,
-              tags: post.tags,
-              description: post.description
-            })
-            if post.coverImage
-              a.cms-journal-cover(href=url(post.pathUrl))
-                img(
-                  src=url(`/images/${post.sectionId}/${post.contentId}/${encodeURIComponent(post.coverImage)}`),
-                  alt=post.title,
-                  loading="lazy"
-                )
+block content
+  - const hasActions = Array.isArray(actionRows) && actionRows.length > 0
+  - const hasComments = Array.isArray(newCommentRows) && newCommentRows.length > 0
+  - const hasContent = Array.isArray(newContentRows) && newContentRows.length > 0
+  - const hasOtherRecent = Array.isArray(otherRecentRows) && otherRecentRows.length > 0
+
+  section.hub-updates-section
+    header.hub-section-header
+      h1 Updates
+      a(href=url('/notifications')) Notifications →
+
+    if !hasActions && !hasComments && !hasContent && !hasOtherRecent
+      +emptyState(`You're all caught up! No pending actions or recent content found.`)
+    else
+      if hasActions
+        .hub-updates-group
+          h2.hub-updates-subheading Actions
+          +updatesTable(actionRows, true)
+
+      if hasComments
+        .hub-updates-group
+          h2.hub-updates-subheading New Comments
+          +updatesTable(newCommentRows, false)
+
+      if hasContent
+        .hub-updates-group
+          h2.hub-updates-subheading New/Updated Content
+          +updatesTable(newContentRows, false)
+
+      if hasOtherRecent
+        .hub-updates-group
+          h2.hub-updates-subheading Other Recent
+          +updatesTable(otherRecentRows, false)
 
   if Array.isArray(sectionCards) && sectionCards.length > 0
     section

@@ -292,3 +292,24 @@ block content
                           each r in ladderRoles
                             option(value=r.name)= r.name
                         button(type="submit") Grant
+
+    h2#updates-lookback-settings.nav-admin-group-heading Homepage Updates Settings
+    p.nav-admin-group-desc Controls how many days back never-viewed comments and content updates appear for new or returning users before being visited.
+
+    article.section-card
+      form.section-compact-form(
+        action=url('/admin/navigation/settings/updates-lookback'),
+        method="POST"
+      )
+        .section-form-footer
+          label(for="updates-lookback-days")
+            | Lookback Window (days)
+            input#updates-lookback-days(
+              type="number",
+              name="updatesLookbackDays",
+              min="1",
+              max="365",
+              value=(updatesLookbackDays || 14),
+              required
+            )
+          button(type="submit") Save Lookback

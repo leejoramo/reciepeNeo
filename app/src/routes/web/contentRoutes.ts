@@ -58,6 +58,7 @@ import {
   listEditorConfirmationTargets,
 } from '@/modules/comments/editorConfirmation'
 import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
+import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import { createEmptySchemaValues, extractSchemaFormValues } from '@/schemaEngine/formValues'
 import { getSchemaWidgetScripts, renderSchemaFields } from '@/schemaEngine/htmlBuilder'
 import {
@@ -589,6 +590,7 @@ function renderItemDetailPage(
   const authorProfile = resolveAuthorProfile(item.author, authorMap)
   const authorDisplayName = authorProfile?.displayName || ''
   const publishedDateDisplay = formatEntryDateMmDdYyyy(item.publishedAt, item.updatedAt)
+  recordUserContentView(user?.id, item.sectionId, item.contentId)
 
   return renderPug(effectiveView.template, {
     title: item.title,
@@ -869,6 +871,7 @@ export const webContentRoutes = new Elysia()
       })
 
       await applyBundleMediaFormUpdate(saved.bundleDir, body, 'attachments', resolveGitAuthor(user))
+      recordUserContentView(user.id, section.sectionId, saved.contentId)
 
       const confirmRes = await applyEditorConfirmation({
         user,
@@ -1496,6 +1499,7 @@ export const webContentRoutes = new Elysia()
         })
 
         await applyBundleMediaFormUpdate(saved.bundleDir, body, 'attachments', resolveGitAuthor(user))
+      recordUserContentView(user.id, section.sectionId, saved.contentId)
 
         const confirmRes = await applyEditorConfirmation({
           user,

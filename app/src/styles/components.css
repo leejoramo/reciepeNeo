@@ -2896,7 +2896,48 @@ button.comment-composer-trigger:focus-visible {
   font-size: 0.85rem;
 }
 
-/* ── Homepage Unified "Recent Updates Across the Site" Table ──────────────── */
+/* ── Homepage Unified "Updates" Sub-Sections & Table ──────────────────────── */
+.hub-updates-group {
+  margin-bottom: 1.15rem;
+}
+
+.hub-updates-group:last-child {
+  margin-bottom: 0;
+}
+
+.hub-updates-subheading {
+  font-size: 1rem;
+  margin: 0 0 0.4rem;
+  color: var(--rs-muted);
+}
+
+.hub-activity-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.hub-activity-table th:nth-child(1),
+.hub-activity-table td:nth-child(1) {
+  width: auto;
+  overflow-wrap: anywhere;
+}
+
+.hub-activity-table th:nth-child(2),
+.hub-activity-table td:nth-child(2) {
+  width: 9rem;
+}
+
+.hub-activity-table th:nth-child(3),
+.hub-activity-table td:nth-child(3) {
+  width: 5.5rem;
+  white-space: nowrap;
+}
+
+.hub-activity-table th:nth-child(4),
+.hub-activity-table td:nth-child(4) {
+  width: 7.5rem;
+}
+
 .hub-activity-table tr.is-urgent-row td {
   background: color-mix(in srgb, var(--rs-chip-accent-bg) 45%, transparent);
 }
@@ -2939,6 +2980,16 @@ a.hub-activity-btn[role='button'] {
   .hub-activity-table th:nth-child(2),
   .hub-activity-table td:nth-child(2) {
     display: none;
+  }
+
+  .hub-activity-table th:nth-child(3),
+  .hub-activity-table td:nth-child(3) {
+    width: 4.2rem;
+  }
+
+  .hub-activity-table th:nth-child(4),
+  .hub-activity-table td:nth-child(4) {
+    width: 6.2rem;
   }
 }
 

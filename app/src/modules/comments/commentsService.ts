@@ -20,6 +20,7 @@ import {
   scopeFor,
   userHasPermissionForScope,
 } from '@/guards/auth'
+import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import {
   acknowledgeNotificationByRef,
   clearPendingReceiptsByRef,
@@ -765,6 +766,7 @@ export async function addComment(
         ? newEntry.mentions
         : []
   const requireAckUserIds = resolveMentionedUserIds(ackTargetUsernames, db)
+  recordUserContentView(user.id, parent.contentType, parent.contentId, db)
   const eventId = emitNotificationEvent(
     {
       eventType: typeDef.notificationEventType,

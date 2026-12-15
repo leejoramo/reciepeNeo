@@ -3,74 +3,20 @@
  */
 
 import { Elysia } from 'elysia'
-import { buildUserAvatarUrl } from '@/auth/avatarService'
 import { listSectionItems } from '@/content/bundleStorage'
 import { canReadContentItem, scopeFor, userHasPermissionForScope } from '@/content/contentService'
 import { listSections } from '@/content/sectionRegistry'
-import { getDatabase } from '@/database/sqlite'
 import { type AuthUser, requirePermission } from '@/guards/auth'
-import { getAuthorInitials } from '@/modules/comments/parser'
+import {
+  getUpdatesLookbackDays,
+  getUserContentViewMap,
+  listLatestDocumentComments,
+  parseUtcTimestampMs,
+} from '@/modules/notifications/contentViewsService'
 import { listUserNotifications } from '@/modules/notifications/notificationService'
 import { listRecipeSummaries } from '@/modules/recipes/storage'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
-
-interface HomeAuthorProfile {
-  displayName: string
-  avatarUrl: string | null
-  initials: string
-}
-
-function loadHomeAuthorMap(): Map<string, HomeAuthorProfile> {
-  const map = new Map<string, HomeAuthorProfile>()
-  try {
-    const rows = getDatabase()
-      .query<{ id: number; username: string; display_name: string; avatar_version: number }, []>(
-        'SELECT id, lower(username) AS username, display_name, avatar_version FROM users',
-      )
-      .all()
-    for (const row of rows) {
-      const displayName = (row.display_name || row.username).trim()
-      map.set(row.username, {
-        displayName,
-        avatarUrl: buildUserAvatarUrl(row.id, row.avatar_version),
-        initials: getAuthorInitials(displayName, row.username),
-      })
-    }
-  } catch {
-    // Fallback to raw username if DB is unavailable
-  }
-  return map
-}
-
-function formatMountainDateMmDdYyyy(publishedAt?: string | null, updatedAt?: string | null): string {
-  const raw = (publishedAt || '').trim()
-  const isoDateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (isoDateOnly) {
-    return `${isoDateOnly[2]}-${isoDateOnly[3]}-${isoDateOnly[1]}`
-  }
-  const candidate = raw || (updatedAt || '').trim()
-  if (!candidate) {
-    return ''
-  }
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(candidate)
-    ? `${candidate.replace(' ', 'T')}Z`
-    : candidate
-  const d = new Date(normalized)
-  if (Number.isNaN(d.getTime())) {
-    return raw
-  }
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Denver',
-    month: '2-digit',
-    day: '2-digit',
-    year: 'numeric',
-  }).formatToParts(d)
-  const mm = parts.find((p) => p.type === 'month')?.value || ''
-  const dd = parts.find((p) => p.type === 'day')?.value || ''
-  const yyyy = parts.find((p) => p.type === 'year')?.value || ''
-  return mm && dd && yyyy ? `${mm}-${dd}-${yyyy}` : raw
-}
 
 function formatMountainMonthDay(isoOrDate?: string | null): string {
   const raw = (isoOrDate || '').trim()
@@ -99,6 +45,27 @@ function formatMountainMonthDay(isoOrDate?: string | null): string {
   return mm && dd ? `${mm}/${dd}` : raw
 }
 
+function formatActorExcerptSubtitle(
+  actorUsername?: string | null,
+  excerpt?: string | null,
+  extraCount = 0,
+): string {
+  const actor = (actorUsername || '').trim()
+  const rawExcerpt = (excerpt || '').trim()
+  const parts: string[] = []
+  if (actor) {
+    parts.push(`@${actor}`)
+  }
+  if (rawExcerpt) {
+    parts.push(rawExcerpt)
+  }
+  const base = parts.join(' · ')
+  if (extraCount > 0) {
+    return base ? `${base} (+${extraCount} more)` : `+${extraCount} more`
+  }
+  return base
+}
+
 /**
  * Elysia router for `/` (Workspace Hub) and `/search`.
  */
@@ -111,159 +78,263 @@ export const webMainRoutes = new Elysia()
         canReadContentItem(user, scopeFor('recipes', r.category, r.slug), r.status, r.author),
       )
 
-      // 1. Readable content sections
-      const readableSections = listSections().filter((s) =>
-        userHasPermissionForScope(user, 'content:read', s.scopePath),
+      const allSections = listSections()
+      const allSectionTitleMap = new Map<string, string>(
+        allSections.map((s) => [s.sectionId.toLowerCase(), s.title]),
       )
-      const sectionCards = readableSections.map((sec) => {
-        const count =
-          sec.sectionId === 'recipes'
-            ? recipes.length
-            : listSectionItems(sec.sectionId).filter((i) =>
-                canReadContentItem(user, i.scopePath, i.status, i.author),
-              ).length
-        return {
+
+      // 1. Index ALL currently readable documents across every section (enforcing live
+      //    Plone-Lite scope + Draft/Archived visibility on every single item, including subfolders)
+      const readableDocsByKey = new Map<
+        string,
+        {
+          dedupKey: string
+          title: string
+          description: string
+          href: string
+          sectionId: string
+          sectionTitle: string
+          updatedAt: string
+          updatedMs: number
+        }
+      >()
+      const readableCountBySection = new Map<string, number>()
+
+      for (const r of recipes) {
+        const dedupKey = `recipes:${r.id}`
+        readableDocsByKey.set(dedupKey, {
+          dedupKey,
+          title: r.title,
+          description: r.description || '',
+          href: `/recipes/${r.id}`,
+          sectionId: 'recipes',
+          sectionTitle: allSectionTitleMap.get('recipes') || 'Recipes',
+          updatedAt: r.updatedAt,
+          updatedMs: parseUtcTimestampMs(r.updatedAt),
+        })
+      }
+      readableCountBySection.set('recipes', recipes.length)
+
+      for (const s of allSections) {
+        if (s.sectionId === 'recipes') {
+          continue
+        }
+        let secCount = 0
+        for (const item of listSectionItems(s.sectionId)) {
+          if (!canReadContentItem(user, item.scopePath, item.status, item.author)) {
+            continue
+          }
+          secCount += 1
+          const dedupKey = `${s.sectionId.toLowerCase()}:${item.contentId}`
+          readableDocsByKey.set(dedupKey, {
+            dedupKey,
+            title: item.title,
+            description: item.description || '',
+            href: item.pathUrl,
+            sectionId: s.sectionId,
+            sectionTitle: s.title,
+            updatedAt: item.updatedAt,
+            updatedMs: parseUtcTimestampMs(item.updatedAt),
+          })
+        }
+        readableCountBySection.set(s.sectionId, secCount)
+      }
+
+      // Show a Content Section card only when the user has read access to that section
+      // (or at least one readable item inside a subfolder of that section)
+      const sectionCards = allSections
+        .filter(
+          (s) =>
+            userHasPermissionForScope(user, 'content:read', s.scopePath) ||
+            (readableCountBySection.get(s.sectionId) ?? 0) > 0,
+        )
+        .map((sec) => ({
           id: sec.sectionId,
           title: sec.title,
           description: sec.description,
           icon: sec.icon,
           href: `/${sec.sectionId}`,
-          count,
-        }
-      })
+          count: readableCountBySection.get(sec.sectionId) ?? 0,
+        }))
 
-      const sectionTitleMap = new Map<string, string>(
-        readableSections.map((s) => [s.sectionId.toLowerCase(), s.title]),
-      )
+      // Build the 3 mutually exclusive priority lists for the homepage Updates section:
+      // 1. Actions (Sign-Off / @mention / Multiple) — never cleared until fulfilled
+      // 2. New Comments (Comment, up to 10) — cleared when user visits the page
+      // 3. New/Updated Content (View, up to 10) — cleared when user visits the page
+      const lookbackDays = getUpdatesLookbackDays()
+      const lookbackCutoffMs = Date.now() - lookbackDays * 86400 * 1000
+      const viewMap = getUserContentViewMap(user?.id)
+      const currentUsernameLower = (user?.username || '').trim().toLowerCase()
 
-      const authorMap = loadHomeAuthorMap()
-      const recentBlogPosts = listSectionItems('blog')
-        .filter((i) => canReadContentItem(user, i.scopePath, i.status, i.author))
-        .slice(0, 4)
-        .map((post) => {
-          const authorKey = (post.author || '').trim().toLowerCase()
-          const authorProfile = authorKey
-            ? authorMap.get(authorKey) || {
-                displayName: post.author || '',
-                avatarUrl: null,
-                initials: getAuthorInitials(post.author || '', post.author || ''),
-              }
-            : null
-          return {
-            ...post,
-            authorProfile,
-            publishedDateDisplay: formatMountainDateMmDdYyyy(post.publishedAt, post.updatedAt),
-          }
-        })
+      const effectiveSeenMs = (docKey: string): number => {
+        const lastViewed = viewMap.get(docKey) ?? 0
+        return Math.max(lastViewed, lookbackCutoffMs)
+      }
 
-      // Unified "Recent Updates Across the Site" feed:
-      // 1. Pin pending Confirmations ("Sign-Off"), @Mentions ("@mention"), or "Multiple" when a doc has >1 pending
-      // 2. Fill remaining slots (up to 10 rows total) with recent updates across all readable sections ("View")
-      // 3. Deduplicate by document path so urgent items never appear twice
-      const seenDocPaths = new Set<string>()
-      const siteActivityRows: Array<{
+      const claimedDocKeys = new Set<string>()
+      const actionRows: Array<{
         title: string
+        subtitle: string
         href: string
         sectionTitle: string
         updatedMmDd: string
-        actionLabel: 'Sign-Off' | '@mention' | 'Multiple' | 'View'
-        isUrgent: boolean
+        actionLabel: 'Sign-Off' | '@mention' | 'Multiple'
       }> = []
 
-      const allUrgentForTable =
+      const allUrgent =
         user && user.id > 0
-          ? listUserNotifications(user, { tab: 'needs_ack', limit: 50 })
+          ? listUserNotifications(user, { tab: 'needs_ack', limit: 100 })
           : []
 
       const urgentByDoc = new Map<
         string,
-        {
-          rowIndex: number
-          count: number
-        }
+        { rowIndex: number; count: number; actor: string; excerpt: string }
       >()
-
-      for (const n of allUrgentForTable) {
-        const basePath = (n.target_url || '').split('#')[0]
-        const dedupKey = `${n.content_type}:${n.content_id}`
+      for (const n of allUrgent) {
+        const secKey = (n.content_type || '').toLowerCase()
+        const dedupKey = `${secKey}:${n.content_id}`
+        // Live RBAC & existence verification: never display Actions for documents
+        // the user can no longer read (e.g. reverted to Draft, archived, deleted, or revoked scope)
+        const liveDoc = readableDocsByKey.get(dedupKey)
+        if (secKey !== 'system' && !liveDoc) {
+          continue
+        }
         const existing = urgentByDoc.get(dedupKey)
         if (existing) {
           existing.count += 1
-          siteActivityRows[existing.rowIndex].actionLabel = 'Multiple'
+          actionRows[existing.rowIndex].actionLabel = 'Multiple'
+          actionRows[existing.rowIndex].subtitle = formatActorExcerptSubtitle(
+            existing.actor,
+            existing.excerpt,
+            existing.count - 1,
+          )
           continue
         }
-        seenDocPaths.add(dedupKey)
-        if (basePath) {
-          seenDocPaths.add(basePath)
-        }
+        claimedDocKeys.add(dedupKey)
         const isConfirmation = n.event_type === 'confirmation'
-        const secKey = (n.content_type || '').toLowerCase()
-        const rowIndex = siteActivityRows.length
-        urgentByDoc.set(dedupKey, { rowIndex, count: 1 })
-        siteActivityRows.push({
-          title: n.content_title || n.content_id,
+        const rowIndex = actionRows.length
+        urgentByDoc.set(dedupKey, {
+          rowIndex,
+          count: 1,
+          actor: n.actor_username || '',
+          excerpt: n.excerpt || '',
+        })
+        actionRows.push({
+          title: liveDoc?.title || n.content_title || n.content_id,
+          subtitle: formatActorExcerptSubtitle(n.actor_username, n.excerpt),
           href: n.target_url,
           sectionTitle:
-            sectionTitleMap.get(secKey) || (secKey === 'recipes' ? 'Recipes' : n.content_type),
+            liveDoc?.sectionTitle ||
+            allSectionTitleMap.get(secKey) ||
+            (secKey === 'recipes' ? 'Recipes' : n.content_type),
           updatedMmDd: formatMountainMonthDay(n.created_at),
           actionLabel: isConfirmation ? 'Sign-Off' : '@mention',
-          isUrgent: true,
         })
       }
 
-      const allRecentContent: Array<{
-        dedupKey: string
+      // 2. New Comments (up to 10, mutually exclusive with Actions, cleared on page visit)
+      const newCommentRows: Array<{
         title: string
+        subtitle: string
         href: string
         sectionTitle: string
-        updatedAt: string
+        updatedMmDd: string
+        actionLabel: 'Comment'
       }> = []
 
-      for (const r of recipes) {
-        allRecentContent.push({
-          dedupKey: `recipes:${r.id}`,
-          title: r.title,
-          href: `/recipes/${r.id}`,
-          sectionTitle: sectionTitleMap.get('recipes') || 'Recipes',
-          updatedAt: r.updatedAt,
+      const latestComments = listLatestDocumentComments(lookbackDays)
+      for (const c of latestComments) {
+        if (newCommentRows.length >= 10) {
+          break
+        }
+        const dedupKey = `${c.contentType}:${c.contentId}`
+        if (claimedDocKeys.has(dedupKey)) {
+          continue
+        }
+        const doc = readableDocsByKey.get(dedupKey)
+        if (!doc) {
+          continue
+        }
+        if (c.actorUsername.toLowerCase() === currentUsernameLower) {
+          continue
+        }
+        const commentMs = parseUtcTimestampMs(c.createdAt)
+        if (commentMs <= effectiveSeenMs(dedupKey)) {
+          continue
+        }
+        claimedDocKeys.add(dedupKey)
+        newCommentRows.push({
+          title: doc.title || c.contentTitle,
+          subtitle: formatActorExcerptSubtitle(c.actorUsername, c.excerpt),
+          href: c.targetUrl || doc.href,
+          sectionTitle: doc.sectionTitle,
+          updatedMmDd: formatMountainMonthDay(c.createdAt),
+          actionLabel: 'Comment',
         })
       }
 
-      for (const s of readableSections) {
-        if (s.sectionId === 'recipes') {
-          continue
-        }
-        for (const item of listSectionItems(s.sectionId)) {
-          if (!canReadContentItem(user, item.scopePath, item.status, item.author)) {
-            continue
-          }
-          allRecentContent.push({
-            dedupKey: `${s.sectionId}:${item.contentId}`,
-            title: item.title,
-            href: item.pathUrl,
-            sectionTitle: s.title,
-            updatedAt: item.updatedAt,
-          })
-        }
-      }
+      // 3. New/Updated Content (up to 10, mutually exclusive with Actions & New Comments, cleared on page visit)
+      const newContentRows: Array<{
+        title: string
+        subtitle: string
+        href: string
+        sectionTitle: string
+        updatedMmDd: string
+        actionLabel: 'View'
+      }> = []
 
-      allRecentContent.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      const maxRows = Math.max(10, siteActivityRows.length)
-      for (const doc of allRecentContent) {
-        if (siteActivityRows.length >= maxRows) {
+      const sortedDocs = Array.from(readableDocsByKey.values()).sort(
+        (a, b) => b.updatedMs - a.updatedMs,
+      )
+      for (const doc of sortedDocs) {
+        if (newContentRows.length >= 10) {
           break
         }
-        if (seenDocPaths.has(doc.dedupKey) || seenDocPaths.has(doc.href)) {
+        if (claimedDocKeys.has(doc.dedupKey)) {
           continue
         }
-        seenDocPaths.add(doc.dedupKey)
-        siteActivityRows.push({
+        if (doc.updatedMs <= effectiveSeenMs(doc.dedupKey)) {
+          continue
+        }
+        claimedDocKeys.add(doc.dedupKey)
+        newContentRows.push({
           title: doc.title,
+          subtitle: '',
           href: doc.href,
           sectionTitle: doc.sectionTitle,
           updatedMmDd: formatMountainMonthDay(doc.updatedAt),
           actionLabel: 'View',
-          isUrgent: false,
+        })
+      }
+
+      // 4. Other Recent: all remaining readable content (ignoring 14-day lookback & visited state),
+      //    minimum 3 rows when above sections total >= 15, expanding up to 20 (20 - aboveCount) below 15
+      const aboveCount = actionRows.length + newCommentRows.length + newContentRows.length
+      const otherRecentLimit = aboveCount >= 15 ? 3 : Math.min(20, 20 - aboveCount)
+      const otherRecentRows: Array<{
+        title: string
+        subtitle: string
+        href: string
+        sectionTitle: string
+        updatedMmDd: string
+        actionLabel: 'View'
+      }> = []
+
+      for (const doc of sortedDocs) {
+        if (otherRecentRows.length >= otherRecentLimit) {
+          break
+        }
+        if (claimedDocKeys.has(doc.dedupKey)) {
+          continue
+        }
+        claimedDocKeys.add(doc.dedupKey)
+        otherRecentRows.push({
+          title: doc.title,
+          subtitle: '',
+          href: doc.href,
+          sectionTitle: doc.sectionTitle,
+          updatedMmDd: formatMountainMonthDay(doc.updatedAt),
+          actionLabel: 'View',
         })
       }
 
@@ -271,8 +342,11 @@ export const webMainRoutes = new Elysia()
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('index.pug', {
         title: 'Home',
-        siteActivityRows,
-        recentBlogPosts,
+        actionRows,
+        newCommentRows,
+        newContentRows,
+        otherRecentRows,
+        lookbackDays,
         sectionCards,
       })
     },

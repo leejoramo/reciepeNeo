@@ -16,6 +16,13 @@ import {
   summarizeConfirmationResponses,
 } from '@/modules/comments/commentTypes'
 import { parseEditorConfirmationForm } from '@/modules/comments/editorConfirmation'
+import {
+  getUpdatesLookbackDays,
+  getUserContentViewMap,
+  parseUtcTimestampMs,
+  recordUserContentView,
+  setUpdatesLookbackDays,
+} from '@/modules/notifications/contentViewsService'
 import { countBundleComments, markdownCommentStore } from '@/modules/comments/markdownStore'
 import type { CommentEntry } from '@/modules/comments/types'
 import {
@@ -575,6 +582,17 @@ describe('NotificationService hybrid watermarks, @mention acks, mute, and Atom f
     expect(parsedForm.explicitUsernames).toEqual(['sarah', 'bob'])
     expect(parsedForm.groupIds).toEqual([2])
     expect(parsedForm.customMessage).toBe('Please sign off before Friday.')
+
+    // contentViewsService: lookback window & per-user content views
+    const db = getDatabase()
+    expect(getUpdatesLookbackDays(db)).toBe(14)
+    expect(setUpdatesLookbackDays(21, db)).toBe(21)
+    expect(getUpdatesLookbackDays(db)).toBe(21)
+    expect(setUpdatesLookbackDays(999, db)).toBe(365)
+    expect(parseUtcTimestampMs('2026-12-15 10:00:00')).toBeGreaterThan(0)
+    recordUserContentView(1, 'recipes', 'breakfast/pancakes', db)
+    const views = getUserContentViewMap(1, db)
+    expect(views.has('recipes:breakfast/pancakes')).toBe(true)
   })
 
   it('enforces RSS/Atom login freshness, token-free feed IDs, and permanent UUID entry IDs', () => {

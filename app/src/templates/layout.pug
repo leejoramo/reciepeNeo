@@ -31,8 +31,8 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
     - const sectionsList = Array.isArray(navSections) && navSections.length > 0 ? navSections : [{ id: 'recipes', title: 'Recipes', href: '/recipes' }]
     - const primarySections = sectionsList.slice(0, 6)
     - const overflowSections = sectionsList.slice(6)
-    - const notifTotal = user && user.id > 0 && notificationCounts ? notificationCounts.totalBadgeCount : 0
     - const notifUrgent = user && user.id > 0 && notificationCounts ? notificationCounts.needsAckCount : 0
+    - const notifTotal = notifUrgent
     - const areasList = Array.isArray(navAreas) ? navAreas : []
     - const utilityAreas = areasList.filter((a) => a.location === 'utility')
     - const toolAreas = areasList.filter((a) => a.location === 'tools')

@@ -226,8 +226,9 @@ export function applyTheme(theme: ThemePreference): void {
 export function updateNotificationBadge(counts: { totalBadgeCount: number; needsAckCount: number }): void {
   const link = document.querySelector<HTMLAnchorElement>('[data-notif-link="true"]')
   const badges = document.querySelectorAll<HTMLElement>('[data-notif-badge="true"]')
-  const total = Math.max(0, Number(counts.totalBadgeCount || 0))
+  // Bell badge tracks high-signal Actions (pending Confirmations + @mentions)
   const urgent = Math.max(0, Number(counts.needsAckCount || 0))
+  const total = urgent
   if (link) {
     link.setAttribute(
       'aria-label',

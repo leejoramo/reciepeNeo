@@ -49,6 +49,10 @@ import {
   requirePermission,
   userHasPermissionForScope,
 } from '@/guards/auth'
+import {
+  getUpdatesLookbackDays,
+  setUpdatesLookbackDays,
+} from '@/modules/notifications/contentViewsService'
 import { redirectWithFlash } from '@/utils/flash'
 import { resolveSafeContentPath, slugify } from '@/utils/pathSafety'
 
@@ -139,6 +143,7 @@ export const webAdminNavigationRoutes = new Elysia({ prefix: '/admin/navigation'
         groups,
         ladderRoles,
         grantsByScope,
+        updatesLookbackDays: getUpdatesLookbackDays(),
       })
     },
     { beforeHandle: requirePermission('content:manage', '/') },
@@ -319,6 +324,35 @@ export const webAdminNavigationRoutes = new Elysia({ prefix: '/admin/navigation'
       return redirectToCard(
         `area-${area.id}`,
         `${area.title} ${showInNav ? 'will appear in navigation' : 'hidden from navigation'}.`,
+        'success',
+      )
+    },
+    { beforeHandle: requirePermission('content:manage', '/') },
+  )
+  .post(
+    '/settings/updates-lookback',
+    (ctx) => {
+      const actor = (ctx as unknown as { user?: AuthUser | null }).user ?? null
+      const body = (ctx.body ?? {}) as Record<string, unknown>
+      const rawDays = Number.parseInt(String(body.updatesLookbackDays ?? ''), 10)
+      if (!Number.isFinite(rawDays) || rawDays < 1 || rawDays > 365) {
+        return redirectWithFlash(
+          buildAppUrl('/admin/navigation#updates-lookback-settings'),
+          'Lookback window must be between 1 and 365 days.',
+          'error',
+        )
+      }
+      const saved = setUpdatesLookbackDays(rawDays)
+      recordAuditEvent({
+        actorUserId: actor && actor.id > 0 ? actor.id : null,
+        actorUsername: actor?.username || 'system',
+        eventType: 'updates_lookback_updated',
+        target: 'updates_lookback_days',
+        details: { days: saved },
+      })
+      return redirectWithFlash(
+        buildAppUrl('/admin/navigation#updates-lookback-settings'),
+        `Updated homepage lookback window to ${saved} days.`,
         'success',
       )
     },

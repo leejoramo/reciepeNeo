@@ -285,6 +285,22 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     )
     expect(procRes.status).toBe(302)
 
+    // Before staffreader visits Combi Oven Descaling, Workspace Hub (/) lists it under New/Updated Content
+    const hubRes = await app.handle(
+      new Request('http://localhost/', {
+        headers: { Cookie: `rs_session=${readerSession}` },
+      }),
+    )
+    expect(hubRes.status).toBe(200)
+    const hubHtml = await hubRes.text()
+    expect(hubHtml).toContain('Updates')
+    expect(hubHtml).toContain('Actions')
+    expect(hubHtml).toContain('Sign-Off')
+    expect(hubHtml).toContain('New/Updated Content')
+    expect(hubHtml).toContain('Content Sections')
+    expect(hubHtml).toContain('Combi Oven Descaling')
+
+    // Visiting Combi Oven Descaling renders the procedure AND clears it from New/Updated Content
     const procView = await app.handle(
       new Request('http://localhost/operating/combi-oven-descaling', {
         headers: { Cookie: `rs_session=${readerSession}` },
@@ -296,20 +312,17 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(procHtml).toContain('cms-safety-callout')
     expect(procHtml).toContain('<strong>nitrile gloves</strong>')
 
-    // Workspace Hub (/) shows Updates (with Sign-Off), Recent Posts, and Content Sections
-    const hubRes = await app.handle(
+    const hubAfterVisit = await app.handle(
       new Request('http://localhost/', {
         headers: { Cookie: `rs_session=${readerSession}` },
       }),
     )
-    expect(hubRes.status).toBe(200)
-    const hubHtml = await hubRes.text()
-    expect(hubHtml).toContain('Updates')
-    expect(hubHtml).toContain('Sign-Off')
-    expect(hubHtml).toContain('Recent Posts')
-    expect(hubHtml).toContain('Holiday Prep Schedule')
-    expect(hubHtml).toContain('Content Sections')
-    expect(hubHtml).toContain('Combi Oven Descaling')
+    const hubAfterHtml = await hubAfterVisit.text()
+    // Actions (Sign-Off) remains until fulfilled; visited doc moves out of New/Updated Content into Other Recent
+    expect(hubAfterHtml).toContain('Sign-Off')
+    expect(hubAfterHtml).not.toContain('New/Updated Content')
+    expect(hubAfterHtml).toContain('Other Recent')
+    expect(hubAfterHtml).toContain('Combi Oven Descaling')
   })
 
   it('supports /admin/navigation manager (RBAC + create section + system areas), co-located PDF attachments (/files/:section/*), and unified Ctrl+K search across all sections', async () => {
@@ -837,5 +850,29 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(draftView.status).toBe(200)
     const draftHtml = await draftView.text()
     expect(draftHtml).not.toContain('Please review and confirm you have read this document.')
+
+    // Homepage RBAC isolation: user granted Reader ONLY on /policies sees Policies items,
+    // never /blog or /operating items or sections
+    const policyOnlyUser = await createUser({
+      username: 'policyreader',
+      email: 'policyreader@test.local',
+      displayName: 'Policy Reader',
+      password: 'Password123!',
+    })
+    grantRole('user', policyOnlyUser.id, 'Reader', '/policies')
+    const policySession = await loginAs('policyreader', 'Password123!')
+
+    const scopedHome = await app.handle(
+      new Request('http://localhost/', {
+        headers: { Cookie: `rs_session=${policySession}` },
+      }),
+    )
+    expect(scopedHome.status).toBe(200)
+    const scopedHtml = await scopedHome.text()
+    expect(scopedHtml).toContain('Knife Safety Rules')
+    expect(scopedHtml).not.toContain('Draft Freezer SOP')
+    expect(scopedHtml).not.toContain('Combi Oven Descaling')
+    expect(scopedHtml).not.toContain('Holiday Prep Schedule')
+    expect(scopedHtml).not.toContain('href="/operating"')
   })
 })

@@ -12,6 +12,7 @@ import { listRenderedComments, resolveParentContent } from '@/modules/comments/c
 import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
 import { decorateIngredientsHtml } from '@/modules/inventory/highlight'
 import { getRecipeHighlights } from '@/modules/inventory/inventoryService'
+import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import { isTargetMuted } from '@/modules/notifications/notificationService'
 import { formatPrepTimeClock, validateRecipeMarkdown } from '@/modules/recipes/parser'
 import { renderScaledMarkdown } from '@/modules/recipes/scalingRenderer'
@@ -229,6 +230,7 @@ export const webRecipeRoutes = new Elysia()
       const portionsUnit = stored.recipe.yields[0]?.unit || 'portions'
 
       const parentInfo = resolveParentContent('recipes', stored.id)
+      recordUserContentView(user?.id, 'recipes', stored.id)
       const comments = parentInfo ? listRenderedComments(user, parentInfo) : []
       const { visibleThreads, olderResolvedThreads } = groupCommentThreads(comments)
       const viewerInitials = getAuthorInitials(user?.displayName || '', user?.username || 'Me')

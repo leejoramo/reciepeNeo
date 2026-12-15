@@ -24,6 +24,7 @@ import {
   listEditorConfirmationTargets,
 } from '@/modules/comments/editorConfirmation'
 import { syncRecipeIngredients } from '@/modules/inventory/inventoryService'
+import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import {
   deleteRecipe,
   getStoredRecipe,
@@ -300,6 +301,7 @@ export const webEditorRoutes = new Elysia()
         )
       }
       syncRecipeIngredients(saved.id)
+      recordUserContentView(user?.id, 'recipes', saved.id)
 
       const confirmRes = await applyEditorConfirmation({
         user,
@@ -526,6 +528,7 @@ export const webEditorRoutes = new Elysia()
           syncRecipeIngredients(stored.id)
         }
         syncRecipeIngredients(updated.id)
+        recordUserContentView(user?.id, 'recipes', updated.id)
 
         const confirmRes = await applyEditorConfirmation({
           user,
