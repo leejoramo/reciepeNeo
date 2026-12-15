@@ -2896,6 +2896,52 @@ button.comment-composer-trigger:focus-visible {
   font-size: 0.85rem;
 }
 
+/* ── Homepage Unified "Recent Updates Across the Site" Table ──────────────── */
+.hub-activity-table tr.is-urgent-row td {
+  background: color-mix(in srgb, var(--rs-chip-accent-bg) 45%, transparent);
+}
+
+.hub-activity-date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hub-activity-action-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
+a.hub-activity-btn[role='button'] {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.notif-table-sub {
+  display: block;
+  color: var(--rs-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  margin-top: 0.15rem;
+}
+
+@media (max-width: 640px) {
+  .hub-activity-table th,
+  .hub-activity-table td {
+    padding: 0.45rem 0.4rem;
+    font-size: 0.88rem;
+  }
+
+  .hub-activity-table th:nth-child(2),
+  .hub-activity-table td:nth-child(2) {
+    display: none;
+  }
+}
+
 /* Inventory Dashboard, Unmatched Inbox, Recipe Highlighting & Made This Dialog */
 .inventory-header {
   display: flex;

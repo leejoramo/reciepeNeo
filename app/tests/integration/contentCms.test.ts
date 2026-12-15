@@ -296,7 +296,7 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     expect(procHtml).toContain('cms-safety-callout')
     expect(procHtml).toContain('<strong>nitrile gloves</strong>')
 
-    // Workspace Hub (/) shows Action Needed confirmation, Recent Blog Posts, Content Sections, and Recent Updates
+    // Workspace Hub (/) shows Updates (with Sign-Off), Recent Posts, and Content Sections
     const hubRes = await app.handle(
       new Request('http://localhost/', {
         headers: { Cookie: `rs_session=${readerSession}` },
@@ -304,8 +304,9 @@ describe('Integration: Plone-Lite Multi-Content CMS (Blog, Policies, Procedures,
     )
     expect(hubRes.status).toBe(200)
     const hubHtml = await hubRes.text()
-    expect(hubHtml).toContain('Action Needed')
-    expect(hubHtml).toContain('Recent Blog Posts')
+    expect(hubHtml).toContain('Updates')
+    expect(hubHtml).toContain('Sign-Off')
+    expect(hubHtml).toContain('Recent Posts')
     expect(hubHtml).toContain('Holiday Prep Schedule')
     expect(hubHtml).toContain('Content Sections')
     expect(hubHtml).toContain('Combi Oven Descaling')

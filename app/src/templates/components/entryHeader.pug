@@ -20,6 +20,12 @@ mixin entryHeader(opts)
     .cms-entry-header-row
       if headingTag === 'h1'
         h1.cms-entry-title= o.title
+      else if headingTag === 'h3'
+        h3.cms-entry-title
+          if o.href
+            a(href=o.href)= o.title
+          else
+            = o.title
       else
         h2.cms-entry-title
           if o.href

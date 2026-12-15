@@ -6,6 +6,7 @@
 import { Elysia } from 'elysia'
 import { getUserGrants } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
+import { listSections } from '@/content/sectionRegistry'
 import { type AuthUser, type Permission, requireAuth } from '@/guards/auth'
 import { createRateLimitGuard } from '@/guards/dosGuards'
 import { listAllConfirmationsForUser } from '@/modules/comments/commentsService'
@@ -15,7 +16,6 @@ import {
   hasUserFeedToken,
   isFeedLoginFresh,
   listUserNotifications,
-  markCategoryRead,
   renderAtomFeedXml,
   renderAtomReauthNoticeXml,
   revokeUserFeedToken,
@@ -24,6 +24,28 @@ import {
 import { redirectWithFlash } from '@/utils/flash'
 
 type RenderFn = (view: string, data?: Record<string, unknown>) => string
+
+function formatNotificationMonthDay(rawTimestamp?: string | null): string {
+  const raw = (rawTimestamp || '').trim()
+  if (!raw) {
+    return ''
+  }
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+    ? `${raw.replace(' ', 'T')}Z`
+    : raw
+  const d = new Date(normalized)
+  if (Number.isNaN(d.getTime())) {
+    return raw
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Denver',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d)
+  const mm = parts.find((p) => p.type === 'month')?.value || ''
+  const dd = parts.find((p) => p.type === 'day')?.value || ''
+  return mm && dd ? `${mm}/${dd}` : raw
+}
 
 /**
  * Elysia router for `/notifications` and `/feeds/notifications/:tokenFile`.
@@ -34,13 +56,34 @@ export const webNotificationRoutes = new Elysia()
     (ctx) => {
       const user = (ctx as unknown as { user?: AuthUser | null }).user
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
-      const rawTab = typeof ctx.query.tab === 'string' ? ctx.query.tab.trim().toLowerCase() : 'unread'
-      const tab: 'needs_ack' | 'unread' | 'read' | 'all' =
-        rawTab === 'needs_ack' || rawTab === 'read' || rawTab === 'all' ? rawTab : 'unread'
+      const rawTab = typeof ctx.query.tab === 'string' ? ctx.query.tab.trim().toLowerCase() : 'needs_ack'
+      const tab: 'needs_ack' | 'all' = rawTab === 'all' ? 'all' : 'needs_ack'
       const filterType =
         typeof ctx.query.type === 'string' ? ctx.query.type.trim().toLowerCase() : 'all'
 
-      const items = listUserNotifications(user, { tab, filterType, limit: 100 })
+      const sectionTitleMap = new Map<string, string>(
+        listSections().map((s) => [s.sectionId.toLowerCase(), s.title]),
+      )
+
+      const rawItems = listUserNotifications(user, { tab, filterType, limit: 100 })
+      const items = rawItems.map((item) => {
+        const isUrgent = Boolean(item.requiresAck && !item.isAcked)
+        const secKey = (item.content_type || '').toLowerCase()
+        const sectionTitle =
+          sectionTitleMap.get(secKey) || (secKey === 'recipes' ? 'Recipes' : item.content_type)
+        const actionLabel: 'Sign-Off' | '@mention' | 'View' = isUrgent
+          ? item.event_type === 'confirmation'
+            ? 'Sign-Off'
+            : '@mention'
+          : 'View'
+        return {
+          ...item,
+          sectionTitle,
+          updatedMmDd: formatNotificationMonthDay(item.created_at),
+          isUrgent,
+          actionLabel,
+        }
+      })
       const counts = getUnreadCounts(user)
       const pendingConfirmationsCount =
         user && user.id > 0 ? listAllConfirmationsForUser(user).needsMyConfirmation.length : 0
@@ -56,21 +99,6 @@ export const webNotificationRoutes = new Elysia()
         pendingConfirmationsCount,
         hasFeedToken,
       })
-    },
-    { beforeHandle: requireAuth() },
-  )
-  .post(
-    '/notifications/mark-read',
-    (ctx) => {
-      const user = (ctx as unknown as { user?: AuthUser | null }).user
-      if (user && user.id > 0) {
-        markCategoryRead(user.id, 'comment')
-      }
-      return redirectWithFlash(
-        buildAppUrl('/notifications?tab=unread'),
-        'Marked general comments as read (direct @mentions still require acknowledgment).',
-        'info',
-      )
     },
     { beforeHandle: requireAuth() },
   )

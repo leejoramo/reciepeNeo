@@ -30,7 +30,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     })
 
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: /Welcome to recipeNeo/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Updates|Content Sections/i }).first()).toBeVisible()
 
     // Automated WCAG 2.1 AA check on Home (Neo2 default)
     expect(await getAxeViolations(page)).toEqual([])

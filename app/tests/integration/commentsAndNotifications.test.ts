@@ -782,8 +782,9 @@ describe('Integration: Comments API, Notifications Hub, and Private Atom Feed', 
     )
     expect(notifPage.status).toBe(200)
     const notifHtml = await notifPage.text()
-    expect(notifHtml).toContain('Confirmation · Action Needed')
-    expect(notifHtml).toContain('Review Confirmation')
+    expect(notifHtml).toContain('hub-activity-table')
+    expect(notifHtml).toContain('Sign-Off')
+    expect(notifHtml).not.toContain('Mark All Comments Read')
 
     // 4. Sarah posts a Level 2 sub-reply — must NOT change her sign-off status
     const sarahCsrf = generateCsrfToken(readerSession)

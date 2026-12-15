@@ -1,61 +1,62 @@
 extends /templates/layout
-include /templates/components/chip
-include /templates/components/statGrid
 include /templates/components/emptyState
+include /templates/components/entryHeader
 include /templates/components/icon
-include /views/partials/recipe_card
 
 block content
-  section
-    h1 Welcome to recipeNeo
-    p Recipes, team journal, policies, operating instructions, and maintenance guides.
-
-    form(action=url('/search'), method="GET", role="search")
-      label.sr-only(for="home-search") Search recipes
-      input#home-search(type="search", name="q", placeholder="Search recipes by title, category, or tag...")
-      button(type="submit") Search
-
-  if Array.isArray(urgentNotifications) && urgentNotifications.length > 0
-    section.hub-urgent-section
+  if Array.isArray(siteActivityRows) && siteActivityRows.length > 0
+    section
       header.hub-section-header
-        h2 Action Needed
-        a(href=url('/notifications?tab=needs_ack')) View all notifications →
-      .notifications-list
-        each item in urgentNotifications
-          article.notification-card.is-needs-ack
-            header.notification-card-header
-              div
-                if item.event_type === 'confirmation'
-                  span.chip.chip-accent Confirmation · Action Needed
-                else
-                  span.chip.chip-accent @Mention · Action Needed
-                |
-                strong= ` @${item.actor_username}`
-                |  on
-                a(href=url(item.target_url))= ` ${item.content_title || item.content_id}`
-              small= formatMountainDateTime(item.created_at)
-            if item.excerpt
-              p.notification-excerpt= item.excerpt
-            footer.notification-card-actions
-              a(href=url(item.target_url), role="button")= item.event_type === 'confirmation' ? 'Review Confirmation' : 'Review Mention'
+        h1 Updates
+        a(href=url('/notifications')) Notifications →
+      .overflow-auto
+        table.striped.hub-activity-table
+          thead
+            tr
+              th Title
+              th Section
+              th Updated
+              th.hub-activity-action-col Action
+          tbody
+            each row in siteActivityRows
+              tr(class=(row.isUrgent ? 'is-urgent-row' : ''))
+                td
+                  a(href=url(row.href))= row.title
+                td= row.sectionTitle
+                td
+                  small.hub-activity-date= row.updatedMmDd
+                td.hub-activity-action-col
+                  a(
+                    href=url(row.href),
+                    role="button",
+                    class=(row.isUrgent ? 'hub-activity-btn' : 'outline hub-activity-btn')
+                  )= row.actionLabel
 
   if Array.isArray(recentBlogPosts) && recentBlogPosts.length > 0
     section
       header.hub-section-header
-        h2 Recent Blog Posts
+        h2 Recent Posts
         a(href=url('/blog')) All blog entries →
       .cms-journal-stream
         each post in recentBlogPosts
           article.cms-journal-entry
-            header.cms-journal-header
-              h3
-                a(href=url(post.pathUrl))= post.title
-              .cms-journal-meta
-                time= post.publishedAt || formatMountainDate(post.updatedAt)
-                if post.author
-                  span= ` · @${post.author}`
-            if post.description
-              p.cms-journal-summary= post.description
+            +entryHeader({
+              title: post.title,
+              href: url(post.pathUrl),
+              headingTag: 'h3',
+              status: post.status,
+              publishedDateDisplay: post.publishedDateDisplay,
+              authorProfile: post.authorProfile,
+              tags: post.tags,
+              description: post.description
+            })
+            if post.coverImage
+              a.cms-journal-cover(href=url(post.pathUrl))
+                img(
+                  src=url(`/images/${post.sectionId}/${post.contentId}/${encodeURIComponent(post.coverImage)}`),
+                  alt=post.title,
+                  loading="lazy"
+                )
 
   if Array.isArray(sectionCards) && sectionCards.length > 0
     section
@@ -70,33 +71,3 @@ block content
               span.chip= sec.count
             if sec.description
               small= sec.description
-
-  if Array.isArray(recentOtherUpdates) && recentOtherUpdates.length > 0
-    section
-      h2 Recent Updates Across the Site
-      .overflow-auto
-        table.striped
-          thead
-            tr
-              th Title
-              th Section
-              th Updated
-          tbody
-            each doc in recentOtherUpdates
-              tr
-                td
-                  a(href=url(doc.pathUrl))= doc.title
-                td= doc.sectionTitle
-                td
-                  small= formatMountainDate(doc.updatedAt)
-
-  section
-    header.hub-section-header
-      h2 Recently Updated Recipes
-      a(href=url('/recipes')) Browse all recipes →
-    if recentRecipes.length === 0
-      +emptyState('No recipes found yet.', canCreateRecipe ? { label: 'Create your first recipe', href: url('/recipes/new') } : undefined)
-    else
-      .recipe-grid
-        each item in recentRecipes
-          +recipeCard(item)

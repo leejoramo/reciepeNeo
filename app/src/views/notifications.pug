@@ -9,9 +9,6 @@ block content
       div
         h1 Notifications
         p Track team comments, direct @mentions, and required read-and-confirm sign-offs.
-      if counts && counts.unreadCount > 0
-        form(action=url('/notifications/mark-read'), method="POST")
-          button.outline(type="submit") Mark All Comments Read
 
     nav.hub-primary-tabs(aria-label="Notification center sections")
       a.hub-primary-tab.is-active(href=url('/notifications'), aria-current="page")
@@ -28,17 +25,7 @@ block content
         href=url(`/notifications?tab=needs_ack&type=${encodeURIComponent(filterType)}`),
         aria-current=(tab === 'needs_ack' ? 'page' : undefined),
         class=(tab === 'needs_ack' ? '' : 'outline')
-      )= `Needs Acknowledgment (${counts ? counts.needsAckCount : 0})`
-      a(
-        href=url(`/notifications?tab=unread&type=${encodeURIComponent(filterType)}`),
-        aria-current=(tab === 'unread' ? 'page' : undefined),
-        class=(tab === 'unread' ? '' : 'outline')
-      )= `Unread (${counts ? counts.totalBadgeCount : 0})`
-      a(
-        href=url(`/notifications?tab=read&type=${encodeURIComponent(filterType)}`),
-        aria-current=(tab === 'read' ? 'page' : undefined),
-        class=(tab === 'read' ? '' : 'outline')
-      ) Read
+      )= `Needs Action (${counts ? counts.needsAckCount : 0})`
       a(
         href=url(`/notifications?tab=all&type=${encodeURIComponent(filterType)}`),
         aria-current=(tab === 'all' ? 'page' : undefined),
@@ -66,33 +53,37 @@ block content
     if items.length === 0
       +emptyState('You are all caught up! No notifications in this view.')
     else
-      .notifications-list
-        each item in items
-          article.notification-card(class=(item.requiresAck && !item.isAcked ? 'is-needs-ack' : (item.isUnread ? 'is-unread' : '')))
-            header.notification-card-header
-              div
-                if item.event_type === 'confirmation' && item.requiresAck && !item.isAcked
-                  span.chip.chip-accent Confirmation · Action Needed
-                else if item.event_type === 'confirmation' && item.isAcked
-                  span.chip ✓ Confirmed
-                else if item.requiresAck && !item.isAcked
-                  span.chip.chip-accent @Mention · Action Needed
-                else if item.requiresAck && item.isAcked
-                  span.chip ✓ Acknowledged
-                else
-                  span.chip= item.event_type
-                |
-                strong= ` @${item.actor_username}`
-                |  on
-                a(href=url(item.target_url))= ` ${item.content_title || item.content_id}`
-              small= formatMountainDateTime(item.created_at)
-            if item.excerpt
-              p.notification-excerpt= item.excerpt
-            footer.notification-card-actions
-              if item.requiresAck && !item.isAcked
-                a(href=url(item.target_url), role="button")= item.event_type === 'confirmation' ? 'Review Confirmation' : 'Review Mention'
-              else
-                a.outline(href=url(item.target_url), role="button") Open
+      .overflow-auto
+        table.striped.hub-activity-table
+          thead
+            tr
+              th Title
+              th Section
+              th Updated
+              th.hub-activity-action-col Action
+          tbody
+            each item in items
+              tr(class=(item.isUrgent ? 'is-urgent-row' : ''))
+                td
+                  a(href=url(item.target_url))= item.content_title || item.content_id
+                  if item.actor_username || item.excerpt
+                    div
+                      small.notif-table-sub
+                        if item.actor_username
+                          = `@${item.actor_username}`
+                        if item.actor_username && item.excerpt
+                          = ' · '
+                        if item.excerpt
+                          = item.excerpt
+                td= item.sectionTitle
+                td
+                  small.hub-activity-date(title=formatMountainDateTime(item.created_at))= item.updatedMmDd
+                td.hub-activity-action-col
+                  a(
+                    href=url(item.target_url),
+                    role="button",
+                    class=(item.isUrgent ? 'hub-activity-btn' : 'outline hub-activity-btn')
+                  )= item.actionLabel
 
     hr
     article
