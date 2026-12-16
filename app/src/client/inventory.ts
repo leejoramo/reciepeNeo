@@ -421,40 +421,88 @@ function initInventoryUi(): void {
     }
   })
 
-  page.querySelector<HTMLFormElement>('[data-edit-item-form]')?.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const form = e.currentTarget as HTMLFormElement
-    const slug = form.dataset.editItemForm || ''
-    const fd = new FormData(form)
-    const rawDefQty = String(fd.get('defaultReceiveQty') || '').trim()
-    const rawParQty = String(fd.get('parQty') || '').trim()
-    const rawBatchYield = String(fd.get('batchYieldBaseQty') || '').trim()
-    const weekdayPars: Record<number, number | null> = {}
-    for (let day = 0; day <= 6; day++) {
-      const rawDay = String(fd.get(`weekdayPar_${day}`) || '').trim()
-      weekdayPars[day] = rawDay ? Number(rawDay) : null
+  const editForm = page.querySelector<HTMLFormElement>('[data-edit-item-form]')
+  if (editForm) {
+    const typeSelect = editForm.querySelector<HTMLSelectElement>('[data-item-type-select]')
+    const unitSelect = editForm.querySelector<HTMLSelectElement>('[data-primary-unit-select]')
+    const purchasedSec = editForm.querySelector<HTMLElement>('[data-item-type-section="purchased"]')
+    const preparedSec = editForm.querySelector<HTMLElement>('[data-item-type-section="prepared"]')
+
+    const syncTypeSections = () => {
+      const t = typeSelect?.value || 'ingredient'
+      if (purchasedSec) {
+        purchasedSec.hidden = t !== 'ingredient' && t !== 'consumable'
+      }
+      if (preparedSec) {
+        preparedSec.hidden = t !== 'prepared'
+      }
     }
-    const res = await apiClient.put(`/api/inventory/items/${encodeURIComponent(slug)}`, {
-      name: String(fd.get('name') || ''),
-      itemType: String(fd.get('itemType') || 'ingredient'),
-      defaultReceiveQty:
-        !rawDefQty || rawDefQty.toLowerCase() === 'x' ? null : Number(rawDefQty),
-      defaultReceiveUnit: String(fd.get('defaultReceiveUnit') || '') || null,
-      defaultCountUnit: String(fd.get('defaultCountUnit') || '') || null,
-      parQty: rawParQty ? Number(rawParQty) : null,
-      weekdayPars,
-      sourceRecipeId: String(fd.get('sourceRecipeId') || '').trim() || null,
-      batchYieldBaseQty: rawBatchYield ? Number(rawBatchYield) : null,
-      batchLabel: String(fd.get('batchLabel') || '').trim(),
-      locationId: fd.get('locationId') ? Number(fd.get('locationId')) : null,
-      notes: String(fd.get('notes') || ''),
+
+    const syncUnitLabels = () => {
+      if (!unitSelect) {
+        return
+      }
+      const opt = unitSelect.options[unitSelect.selectedIndex]
+      const unitName = opt?.dataset.unitName || editForm.dataset.baseUnit || 'unit'
+      const factor = Number(opt?.dataset.factor || 1) || 1
+      editForm.dataset.unitFactor = String(factor)
+      const parLbl = editForm.querySelector<HTMLElement>('[data-unit-label-par]')
+      const wdLbl = editForm.querySelector<HTMLElement>('[data-unit-label-weekday]')
+      const yieldLbl = editForm.querySelector<HTMLElement>('[data-unit-label-yield]')
+      const sizeLbl = editForm.querySelector<HTMLElement>('[data-unit-label-size]')
+      if (parLbl) {
+        parLbl.textContent = `Default Par (in ${unitName})`
+      }
+      if (wdLbl) {
+        wdLbl.textContent = `Different par by day of week (in ${unitName})`
+      }
+      if (yieldLbl) {
+        yieldLbl.textContent = `1× Batch Yield (in ${unitName})`
+      }
+      if (sizeLbl) {
+        sizeLbl.textContent = `Size per ${unitName} (optional)`
+      }
+    }
+
+    typeSelect?.addEventListener('change', syncTypeSections)
+    unitSelect?.addEventListener('change', syncUnitLabels)
+
+    editForm.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const slug = editForm.dataset.editItemForm || ''
+      const fd = new FormData(editForm)
+      const rawDefQty = String(fd.get('defaultReceiveQty') || '').trim()
+      const rawParQty = String(fd.get('parQty') || '').trim()
+      const rawBatchYield = String(fd.get('batchYieldBaseQty') || '').trim()
+      const unitFactor = Number(editForm.dataset.unitFactor || 1) || 1
+      const weekdayPars: Record<number, number | null> = {}
+      for (let day = 0; day <= 6; day++) {
+        const rawDay = String(fd.get(`weekdayPar_${day}`) || '').trim()
+        weekdayPars[day] = rawDay ? Number(rawDay) : null
+      }
+      const res = await apiClient.put(`/api/inventory/items/${encodeURIComponent(slug)}`, {
+        name: String(fd.get('name') || ''),
+        itemType: String(fd.get('itemType') || 'ingredient'),
+        defaultReceiveQty:
+          !rawDefQty || rawDefQty.toLowerCase() === 'x' ? null : Number(rawDefQty),
+        defaultReceiveUnit: String(fd.get('defaultReceiveUnit') || '') || null,
+        defaultCountUnit: String(fd.get('defaultCountUnit') || '') || null,
+        unitFactor,
+        containerSizeExpression: String(fd.get('containerSizeExpression') || '').trim(),
+        parQty: rawParQty ? Number(rawParQty) : null,
+        weekdayPars,
+        sourceRecipeId: String(fd.get('sourceRecipeId') || '').trim() || null,
+        batchYieldBaseQty: rawBatchYield ? Number(rawBatchYield) : null,
+        locationId: fd.get('locationId') ? Number(fd.get('locationId')) : null,
+        notes: String(fd.get('notes') || ''),
+      })
+      if (res.ok) {
+        window.location.reload()
+      } else {
+        showStatus(res.error || 'Failed to update settings.', true)
+      }
     })
-    if (res.ok) {
-      window.location.reload()
-    } else {
-      showStatus(res.error || 'Failed to update settings.', true)
-    }
-  })
+  }
 
   page.addEventListener('click', async (event) => {
     const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-action]')

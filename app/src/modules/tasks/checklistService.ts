@@ -6,10 +6,11 @@
 import type { Database } from 'bun:sqlite'
 import { getDatabase } from '@/database/sqlite'
 import { getParLevel } from '@/modules/inventory/inventoryService'
-import type { BaseStockUnit, InventoryItemType } from '@/modules/inventory/types'
+import type { BaseStockUnit, InventoryItemType, InventoryUnitConversion } from '@/modules/inventory/types'
 import { addBusinessDays, formatBusinessDateLabel, getBusinessWeekday, getCurrentBusinessDate } from '@/utils/businessDay'
 import { slugify } from '@/utils/pathSafety'
 import { formatMountainTimestamp } from '@/utils/timeZone'
+import { resolveFriendlyCountUnit } from './parMath'
 import {
   type ChecklistCategory,
   type ChecklistScheduleType,
@@ -166,6 +167,7 @@ export function previewDynamicParItems(
   items: DynamicParCandidate[]
   missingParCount: number
   missingYieldCount: number
+  missingCountUnitCount: number
 } {
   const types: InventoryItemType[] = itemTypes.length > 0 ? [...itemTypes] : ['prepared']
   const where: string[] = ['i.is_active = 1']
@@ -188,21 +190,39 @@ export function previewDynamicParItems(
         name: string
         item_type: InventoryItemType
         base_unit: BaseStockUnit
+        default_count_unit: string | null
         source_recipe_id: string | null
         batch_yield_base_qty: number | null
       },
       (string | number)[]
     >(
-      `SELECT i.id, i.slug, i.name, i.item_type, i.base_unit, i.source_recipe_id, i.batch_yield_base_qty
+      `SELECT i.id, i.slug, i.name, i.item_type, i.base_unit, i.default_count_unit,
+              i.source_recipe_id, i.batch_yield_base_qty
          FROM inventory_items i
         WHERE ${where.join(' AND ')}
         ORDER BY lower(i.name) ASC`,
     )
     .all(...params)
 
+  const convByItem = new Map<number, InventoryUnitConversion[]>()
+  if (rows.length > 0) {
+    const ids = rows.map((r) => r.id)
+    const convs = db
+      .query<InventoryUnitConversion, number[]>(
+        `SELECT * FROM inventory_unit_conversions WHERE item_id IN (${ids.map(() => '?').join(', ')})`,
+      )
+      .all(...ids)
+    for (const c of convs) {
+      const list = convByItem.get(c.item_id) ?? []
+      list.push(c)
+      convByItem.set(c.item_id, list)
+    }
+  }
+
   const date = businessDate ?? getCurrentBusinessDate(db)
   let missingParCount = 0
   let missingYieldCount = 0
+  let missingCountUnitCount = 0
   const items: DynamicParCandidate[] = rows.map((r) => {
     const parQty = getParLevel(r.id, date, db)
     if (parQty === null) {
@@ -211,10 +231,22 @@ export function previewDynamicParItems(
     if (r.item_type === 'prepared' && (r.batch_yield_base_qty === null || r.batch_yield_base_qty <= 0)) {
       missingYieldCount++
     }
-    return { ...r, par_qty: parQty }
+    if (!resolveFriendlyCountUnit(r.base_unit, r.default_count_unit, convByItem.get(r.id) ?? [])) {
+      missingCountUnitCount++
+    }
+    return {
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      item_type: r.item_type,
+      base_unit: r.base_unit,
+      source_recipe_id: r.source_recipe_id,
+      batch_yield_base_qty: r.batch_yield_base_qty,
+      par_qty: parQty,
+    }
   })
 
-  return { items, missingParCount, missingYieldCount }
+  return { items, missingParCount, missingYieldCount, missingCountUnitCount }
 }
 
 /**
@@ -296,7 +328,12 @@ export function deleteWorkReason(code: string, db: Database = getDatabase()): vo
 function hydrateTemplate(
   row: RawTemplateRow,
   items?: ChecklistTemplateItem[],
-  dynamicStats?: { itemCount: number; missingParCount: number; missingYieldCount: number },
+  dynamicStats?: {
+    itemCount: number
+    missingParCount: number
+    missingYieldCount: number
+    missingCountUnitCount?: number
+  },
 ): ChecklistTemplate {
   return {
     id: row.id,
@@ -370,6 +407,7 @@ export function listChecklistTemplates(db: Database = getDatabase()): ChecklistT
         itemCount: preview.items.length,
         missingParCount: preview.missingParCount,
         missingYieldCount: preview.missingYieldCount,
+        missingCountUnitCount: preview.missingCountUnitCount,
       })
     }
     const items = loadTemplateItems(row.id, db)
@@ -411,6 +449,7 @@ export function getChecklistTemplateById(
       itemCount: preview.items.length,
       missingParCount: preview.missingParCount,
       missingYieldCount: preview.missingYieldCount,
+      missingCountUnitCount: preview.missingCountUnitCount,
     })
   }
   return hydrateTemplate(row, items)

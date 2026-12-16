@@ -5,6 +5,11 @@ include /templates/components/stockAdjuster
 block content
   - if (typeof useScript === 'function') useScript('/static/js/inventory.js')
   - const item = detail.item
+  - const isPrepared = item.item_type === 'prepared'
+  - const isPurchased = item.item_type === 'ingredient' || item.item_type === 'consumable'
+  - const isTool = item.item_type === 'tool'
+  - const pUnit = primaryUnit || { unitName: item.base_unit, toBaseFactor: 1, isBaseUnit: true }
+  - const qDisp = qtyDisplay || { primary: item.formattedQty, secondary: null }
 
   +breadcrumbs([
     { label: 'Inventory', href: '/inventory' },
@@ -17,9 +22,14 @@ block content
         h1= item.name
         p.inventory-subtitle
           span.inventory-status-pill(class=`is-${item.status}`, data-detail-status="true")
-            = item.status === 'out' ? 'Out of Stock' : item.status === 'low' ? 'Low Stock' : 'In Stock'
+            = item.status === 'out' ? 'Out of Stock' : item.status === 'low' ? 'Below Par' : 'In Stock'
           |  · On hand: 
-          strong(data-detail-qty="true")= item.formattedQty
+          strong(data-detail-qty="true")= qDisp.primary
+          if qDisp.secondary
+            small.tasks-muted= ` (${qDisp.secondary})`
+          if defaultParInPrimary != null
+            |  · Par: 
+            strong= `${defaultParInPrimary} ${pUnit.unitName}`
           if item.location_path
             = ` · ${item.location_path}`
           if item.source_recipe_id
@@ -30,66 +40,202 @@ block content
 
     .inventory-status-bar(data-inventory-status="true", role="status", aria-live="polite", hidden)
 
+    if item.setupIssues && item.setupIssues.length > 0
+      .tasks-carryover-banner
+        div
+          strong Setup needed for checklists &amp; par tracking
+          .tasks-item-meta
+            each iss in item.setupIssues
+              span.tasks-pill.is-warn= iss.label
+
     if canWrite
       article.inventory-panel
-        h2 Quick Stock Update
+        h2= isPrepared ? 'Quick Production & Stock Update' : 'Quick Stock Update'
         +stockAdjuster({
           slug: item.slug,
           name: item.name,
           defaultMode: 'add',
-          defaultReceiveQty: item.default_receive_qty,
+          addTitle: isPrepared ? 'Log produced stock (+)' : 'Add / Receive stock (+)',
+          quickPillTitle: isPrepared ? 'Tap to fill 1 batch produced' : 'Tap to fill or increment by default receive amount',
+          defaultReceiveQty: quickAddQty,
           defaultReceiveUnit,
           defaultCountUnit,
           unitOptions,
         })
 
-    .inventory-detail-grid
+    if canManage
       article.inventory-panel
-        h2 Pack &amp; Unit Conversions
-        if canWrite
-          - const convLinesText = detail.conversions.map((c) => c.notes || `${c.unit_name.split(' (')[0]}, ${c.display_amount || `${c.to_base_factor} ${item.base_unit}`}`).join('\n')
-          p.inventory-help-text
-            | One pack per line: 
-            if item.base_unit === 'g'
-              code bag, 50 lbs
-              | , 
-              code bag, 25 lbs
-              | , 
-              code box, 10 kg
-              | , or 
-              code case, 6, 5 lbs
-            else if item.base_unit === 'ml'
-              code jug, 1 gal
-              | , 
-              code case, 6, 1 gal
-              | , or 
-              code case, 12, 0.5 l
+        h2 Settings
+        form.inventory-settings-form(
+          data-edit-item-form=item.slug,
+          data-base-unit=item.base_unit,
+          data-unit-factor=pUnit.toBaseFactor
+        )
+          //- 1. Core & Shelf Counting (always visible for all item types)
+          .inventory-form-row
+            div
+              label(for="edit-item-name") Name
+              input#edit-item-name(type="text", name="name", value=item.name, required)
+            div
+              label(for="edit-item-type") Item Type
+              select#edit-item-type(name="itemType", data-item-type-select="true")
+                option(value="ingredient", selected=(item.item_type === 'ingredient')) Ingredient (purchased)
+                option(value="prepared", selected=(item.item_type === 'prepared')) Prepared (made in house)
+                option(value="consumable", selected=(item.item_type === 'consumable')) Consumable (purchased)
+                option(value="tool", selected=(item.item_type === 'tool')) Tool / Equipment
+            div
+              label(for="edit-item-loc") Storage Location
+              select#edit-item-loc(name="locationId")
+                option(value="") — None —
+                each loc in locations
+                  option(value=loc.id, selected=(item.location_id === loc.id))= loc.full_path
+
+          .inventory-form-row
+            div
+              label(for="edit-item-count-unit") Primary Count Unit (shelf &amp; par)
+              select#edit-item-count-unit(name="defaultCountUnit", data-primary-unit-select="true")
+                option(value="", data-factor="1", data-unit-name=item.base_unit)= `Base unit (${item.base_unit})`
+                each u in unitOptions
+                  option(
+                    value=u.value,
+                    data-factor=u.toBaseFactor,
+                    data-unit-name=u.value.split(' (')[0],
+                    selected=(item.default_count_unit === u.value)
+                  )= u.label
+            div
+              label(for="edit-item-par", data-unit-label-par="true")= `Default Par (in ${pUnit.unitName})`
+              input#edit-item-par(
+                type="number",
+                step="any",
+                min="0",
+                name="parQty",
+                value=(defaultParInPrimary != null ? defaultParInPrimary : ''),
+                placeholder="Optional target par"
+              )
+
+          details.inventory-weekday-pars
+            summary(data-unit-label-weekday="true")= `Different par by day of week (in ${pUnit.unitName})`
+            p.inventory-help-text Leave blank to use the default par.
+            .inventory-weekday-grid
+              - const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+              each dayLabel, idx in dayLabels
+                - const dayVal = weekdayParsInPrimary && weekdayParsInPrimary[idx] != null ? weekdayParsInPrimary[idx] : ''
+                label
+                  span= dayLabel
+                  input(type="number", step="any", min="0", name=`weekdayPar_${idx}`, value=dayVal, placeholder=(defaultParInPrimary != null ? defaultParInPrimary : ''))
+
+          //- 2a. Purchased Receiving Defaults (Ingredients & Consumables ONLY)
+          fieldset.inventory-mode-section(data-item-type-section="purchased", hidden=(!isPurchased))
+            legend Vendor Receiving Defaults
+            p.inventory-help-text Most common pack size when deliveries arrive (staff can always pick another pack from Pack Conversions during receiving).
+            .inventory-form-row
+              div
+                label(for="edit-item-receive-qty") Default Receive (+) Amount
+                .inventory-inline-add
+                  input#edit-item-receive-qty(
+                    type="text",
+                    inputmode="decimal",
+                    name="defaultReceiveQty",
+                    value=(item.default_receive_qty != null ? item.default_receive_qty : ''),
+                    placeholder="Qty or x (blank)"
+                  )
+                  label.sr-only(for="edit-item-receive-unit") Default Receive Pack
+                  select#edit-item-receive-unit(name="defaultReceiveUnit")
+                    option(value="", selected=(!item.default_receive_unit)) Auto-learn on next receive
+                    option(value="manual", selected=(item.default_receive_unit === 'manual')) Manual (always enter)
+                    each u in unitOptions
+                      option(value=u.value, selected=(item.default_receive_unit === u.value))= u.label
+
+          //- 2b. House Production (Prepared items ONLY)
+          fieldset.inventory-mode-section(data-item-type-section="prepared", hidden=(!isPrepared))
+            legend House Production
+            .inventory-form-row
+              div
+                label(for="edit-item-source-recipe") Source Recipe
+                select#edit-item-source-recipe(name="sourceRecipeId")
+                  option(value="") — None —
+                  each rec in (recipeOptions || [])
+                    option(value=rec.id, selected=(item.source_recipe_id === rec.id))= `${rec.title} (${rec.id})`
+              div
+                label(for="edit-item-batch-yield", data-unit-label-yield="true")= `1× Batch Yield (in ${pUnit.unitName})`
+                input#edit-item-batch-yield(
+                  type="number",
+                  step="any",
+                  min="0",
+                  name="batchYieldBaseQty",
+                  value=(batchYieldInPrimary != null ? batchYieldInPrimary : ''),
+                  placeholder="e.g. 4"
+                )
+              div
+                label(for="edit-item-container-size", data-unit-label-size="true")= `Size per ${pUnit.unitName} (optional)`
+                input#edit-item-container-size(
+                  type="text",
+                  name="containerSizeExpression",
+                  value=(containerSizeDisplay || ''),
+                  placeholder="e.g. 500 ml, 1 qt, 450 g"
+                )
+            if item.batch_label
+              p.inventory-help-text= `Batch summary: ${item.batch_label}`
+
+          label(for="edit-item-notes") Notes
+          input#edit-item-notes(type="text", name="notes", value=item.notes)
+          button(type="submit") Save Settings
+
+    .inventory-detail-grid
+      if !isTool
+        article.inventory-panel(data-item-type-section="conversions")
+          h2= isPrepared ? 'Unit Conversions' : 'Pack & Unit Conversions'
+          if canWrite
+            - const convLinesText = detail.conversions.map((c) => c.notes || `${c.unit_name.split(' (')[0]}, ${c.display_amount || `${c.to_base_factor} ${item.base_unit}`}`).join('\n')
+            if isPrepared
+              details
+                summary More unit conversions (advanced)
+                p.inventory-help-text One container per line (e.g. <code>bottle, 500 ml</code> or <code>ninth pan, 1 qt</code>).
+                form.inventory-pack-textarea-form(data-pack-textarea-form=item.slug)
+                  label.sr-only(for="pack-conversions-text") Pack and unit conversions
+                  textarea#pack-conversions-text(name="text", rows="4", placeholder="bottle, 500 ml\nninth pan, 1 qt")= convLinesText
+                  button.outline(type="submit") Save Conversions
             else
-              code case, 32
-              | , 
-              code case, 12
-              | , or 
-              code flat, 30
-          form.inventory-pack-textarea-form(data-pack-textarea-form=item.slug)
-            label.sr-only(for="pack-conversions-text") Pack and unit conversions
-            textarea#pack-conversions-text(
-              name="text",
-              rows="5",
-              placeholder=(item.base_unit === 'g' ? 'bag, 50 lbs\nbag, 25 lbs\nbox, 10 kg' : item.base_unit === 'ml' ? 'case, 6, 1 gal\ncase, 12, 0.5 l' : 'case, 32\ncase, 12')
-            )= convLinesText
-            button.outline(type="submit") Save Pack Conversions
-        else if detail.conversions.length > 0
-          ul.inventory-meta-list
-            each c in detail.conversions
-              li
-                span= c.unit_name
-                small= `${c.to_base_factor} ${item.base_unit}`
-        else
-          p.inventory-empty-note No custom pack conversions yet (standard same-family units convert automatically).
+              p.inventory-help-text
+                | Add multiple vendor pack sizes (1 per line), e.g. 
+                if item.base_unit === 'g'
+                  code bag, 50 lbs
+                  | , 
+                  code bag, 25 lbs
+                  | , 
+                  code case, 6, 5 lbs
+                else if item.base_unit === 'ml'
+                  code flat, 8 pt
+                  | , 
+                  code flat, 16 pt
+                  | , 
+                  code case, 6, 1 gal
+                else
+                  code flat, 8
+                  | , 
+                  code flat, 16
+                  | , 
+                  code case, 32
+              form.inventory-pack-textarea-form(data-pack-textarea-form=item.slug)
+                label.sr-only(for="pack-conversions-text") Pack and unit conversions
+                textarea#pack-conversions-text(
+                  name="text",
+                  rows="5",
+                  placeholder=(item.base_unit === 'g' ? 'bag, 50 lbs\nbag, 25 lbs\nbox, 10 kg' : item.base_unit === 'ml' ? 'flat, 8 pt\nflat, 16 pt\ncase, 6, 1 gal' : 'flat, 8\nflat, 16\ncase, 32')
+                )= convLinesText
+                button.outline(type="submit") Save Pack Conversions
+          else if detail.conversions.length > 0
+            ul.inventory-meta-list
+              each c in detail.conversions
+                li
+                  span= c.unit_name
+                  small= `${c.to_base_factor} ${item.base_unit}`
+          else
+            p.inventory-empty-note No custom pack conversions yet.
 
       article.inventory-panel
         h2 Aliases &amp; Synonyms
-        p.inventory-help-text Alternate names in recipes that map to this ingredient.
+        p.inventory-help-text Alternate names in recipes that map to this item.
         ul.inventory-meta-list
           each a in detail.aliases
             li
@@ -101,118 +247,28 @@ block content
             input(type="text", name="alias", required, placeholder="Add alias (e.g. Schmand)")
             button.outline(type="submit") Add Alias
 
-    if canManage
+    if canManage && otherItems && otherItems.length > 0
       article.inventory-panel
-        h2 Settings
-        form.inventory-settings-form(data-edit-item-form=item.slug)
-          .inventory-form-row
-            div
-              label(for="edit-item-name") Name
-              input#edit-item-name(type="text", name="name", value=item.name, required)
-            div
-              label(for="edit-item-receive-qty") Default Receive (+) Amount
-              .inventory-inline-add
-                input#edit-item-receive-qty(
-                  type="text",
-                  inputmode="decimal",
-                  name="defaultReceiveQty",
-                  value=(item.default_receive_qty != null ? item.default_receive_qty : ''),
-                  placeholder="Qty or x (blank)"
-                )
-                label.sr-only(for="edit-item-receive-unit") Default Receive Unit
-                select#edit-item-receive-unit(name="defaultReceiveUnit")
-                  option(value="", selected=(!item.default_receive_unit)) Auto-learn on next receive
-                  option(value="manual", selected=(item.default_receive_unit === 'manual')) Manual (x — always enter)
-                  each u in unitOptions
-                    option(value=u.value, selected=(item.default_receive_unit === u.value))= u.label
-            div
-              label(for="edit-item-count-unit") Default Count/Use (= / −) Unit
-              select#edit-item-count-unit(name="defaultCountUnit")
-                option(value="") Auto (smart default)
-                each u in unitOptions
-                  option(value=u.value, selected=(item.default_count_unit === u.value))= u.label
-          .inventory-form-row
-            div
-              label(for="edit-item-type") Item Type
-              select#edit-item-type(name="itemType")
-                option(value="ingredient", selected=(item.item_type === 'ingredient')) Ingredient
-                option(value="prepared", selected=(item.item_type === 'prepared')) Prepared (made in house)
-                option(value="consumable", selected=(item.item_type === 'consumable')) Consumable
-                option(value="tool", selected=(item.item_type === 'tool')) Tool
-            div
-              - const defaultParRow = (item.par_levels || []).find((p) => p.weekday === null)
-              - const defaultParVal = defaultParRow ? defaultParRow.par_qty : ''
-              label(for="edit-item-par")= `Default Par (${item.base_unit})`
-              input#edit-item-par(type="number", step="any", min="0", name="parQty", value=defaultParVal, placeholder="Optional target par")
-            div
-              label(for="edit-item-loc") Location
-              select#edit-item-loc(name="locationId")
-                option(value="") — None —
-                each loc in locations
-                  option(value=loc.id, selected=(item.location_id === loc.id))= loc.full_path
-          details.inventory-weekday-pars
-            summary Different par by day of week
-            p.inventory-help-text Leave blank to use the default par. Values are in #{item.base_unit}.
-            .inventory-weekday-grid
-              - const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-              each dayLabel, idx in dayLabels
-                - const dayRow = (item.par_levels || []).find((p) => p.weekday === idx)
-                label
-                  span= dayLabel
-                  input(type="number", step="any", min="0", name=`weekdayPar_${idx}`, value=(dayRow ? dayRow.par_qty : ''), placeholder=defaultParVal)
-          .inventory-form-row
-            div
-              label(for="edit-item-source-recipe") Source Recipe (for prepared items)
-              input#edit-item-source-recipe(
-                type="text",
-                name="sourceRecipeId",
-                value=(item.source_recipe_id || ''),
-                placeholder="e.g. syrups/vanilla-syrup"
-              )
-            div
-              label(for="edit-item-batch-yield")= `1x Batch Yield (${item.base_unit})`
-              input#edit-item-batch-yield(
-                type="number",
-                step="any",
-                min="0",
-                name="batchYieldBaseQty",
-                value=(item.batch_yield_base_qty != null ? item.batch_yield_base_qty : ''),
-                placeholder="e.g. 2000"
-              )
-            div
-              label(for="edit-item-batch-label") Batch Yield Label
-              input#edit-item-batch-label(
-                type="text",
-                name="batchLabel",
-                value=(item.batch_label || ''),
-                placeholder="e.g. 1 batch = 4 bottles"
-              )
-          label(for="edit-item-notes") Notes
-          input#edit-item-notes(type="text", name="notes", value=item.notes)
-          button(type="submit") Save Settings
-
-      if otherItems && otherItems.length > 0
-        article.inventory-panel
-          h2 Merge into Another Item
-          p.inventory-help-text= `Fold "${item.name}" into an existing item. Its name/aliases, recipe links, custom conversions, history, and compatible stock will transfer automatically.`
-          .inventory-inline-add
-            label.sr-only(for="merge-target-select") Target inventory item
-            select#merge-target-select(data-merge-target-select="true")
-              option(value="") Choose target item...
-              each other in otherItems
-                option(value=other.slug)= `${other.name} (${other.formattedQty} · ${other.base_unit})`
-            button.outline(
-              type="button",
-              data-action="merge-single-item",
-              data-source-slug=item.slug,
-              data-source-name=item.name
-            )= `Merge "${item.name}" →`
+        h2 Merge into Another Item
+        p.inventory-help-text= `Fold "${item.name}" into an existing item. Its name/aliases, recipe links, custom conversions, history, and compatible stock will transfer automatically.`
+        .inventory-inline-add
+          label.sr-only(for="merge-target-select") Target inventory item
+          select#merge-target-select(data-merge-target-select="true")
+            option(value="") Choose target item...
+            each other in otherItems
+              option(value=other.slug)= `${other.name} (${other.formattedQty} · ${other.base_unit})`
+          button.outline(
+            type="button",
+            data-action="merge-single-item",
+            data-source-slug=item.slug,
+            data-source-name=item.name
+          )= `Merge "${item.name}" →`
 
     .inventory-detail-grid
       article.inventory-panel
         h2= `Used in Recipes (${detail.recipes.length})`
         if detail.recipes.length === 0
-          p.inventory-empty-note No published recipes currently reference this ingredient.
+          p.inventory-empty-note No published recipes currently reference this item.
         else
           ul.inventory-meta-list
             each rec in detail.recipes

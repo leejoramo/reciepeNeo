@@ -14,6 +14,19 @@ export type LocationType = 'room' | 'unit' | 'shelf' | 'bin'
 /** Stock health status computed from `current_qty` and today's effective par level. */
 export type StockStatus = 'ok' | 'low' | 'out'
 
+/** Data-setup issue codes surfaced to managers on Inventory & Checklists. */
+export type InventorySetupIssueCode =
+  | 'missing_count_unit'
+  | 'missing_par'
+  | 'missing_batch_yield'
+  | 'missing_source_recipe'
+
+/** Single setup gap surfaced for an inventory item. */
+export interface InventorySetupIssue {
+  code: InventorySetupIssueCode
+  label: string
+}
+
 /** Transaction ledger event types. */
 export type InventoryTxType =
   | 'receive'
@@ -87,6 +100,8 @@ export interface InventoryItem {
   status: StockStatus
   recipeCount?: number
   conversions?: InventoryUnitConversion[]
+  /** Setup gaps (missing count unit, par, batch yield, or source recipe) surfaced for managers. */
+  setupIssues?: InventorySetupIssue[]
 }
 
 /** Normalized alias mapping a recipe phrase/synonym to an inventory item. */

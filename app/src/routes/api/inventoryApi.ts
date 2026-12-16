@@ -230,6 +230,17 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
               : payload.defaultCountUnit === null || payload.defaultCountUnit === ''
                 ? null
                 : String(payload.defaultCountUnit),
+          unitFactor:
+            payload.unitFactor !== undefined &&
+            payload.unitFactor !== null &&
+            payload.unitFactor !== '' &&
+            Number.isFinite(Number(payload.unitFactor))
+              ? Number(payload.unitFactor)
+              : undefined,
+          containerSizeExpression:
+            typeof payload.containerSizeExpression === 'string'
+              ? payload.containerSizeExpression
+              : undefined,
           parQty:
             payload.parQty === undefined
               ? undefined

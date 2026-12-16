@@ -7,14 +7,17 @@ import { userHasPermissionForScope } from '@/content/contentService'
 import { getDatabase } from '@/database/sqlite'
 import { type AuthUser, requirePermission } from '@/guards/auth'
 import {
+  formatPrimaryAndSecondaryQty,
   getInventoryItemBySlug,
   getUnmatchedInbox,
   listIgnoredLines,
   listInventoryItems,
   listLocations,
+  resolvePrimaryDisplayUnit,
   syncAllPublishedRecipes,
 } from '@/modules/inventory/inventoryService'
-import { getUnitOptionsForItem, resolveDefaultUnit } from '@/modules/inventory/units'
+import { formatStockQuantity, getUnitOptionsForItem, normalizeUnitName, resolveDefaultUnit } from '@/modules/inventory/units'
+import { listRecipeSummaries } from '@/modules/recipes/storage'
 import { getDescendantLocationIds } from '@/modules/tasks/checklistService'
 
 function ensureInitialRecipeSync(): void {
@@ -43,7 +46,9 @@ export const webInventoryRoutes = new Elysia()
       const tab = ctx.query.tab === 'unmatched' && canReviewUnmatched ? 'unmatched' : 'stock'
       const isBulkMode = tab === 'stock' && canWrite && ctx.query.mode === 'bulk'
       const stockFilter =
-        ctx.query.stock === 'low' || ctx.query.stock === 'out' ? ctx.query.stock : 'all'
+        ctx.query.stock === 'low' || ctx.query.stock === 'out' || ctx.query.stock === 'setup'
+          ? ctx.query.stock
+          : 'all'
       const q = typeof ctx.query.q === 'string' ? ctx.query.q.trim() : ''
 
       const enrichItem = <T extends ReturnType<typeof listInventoryItems>[number]>(it: T) => ({
@@ -77,6 +82,7 @@ export const webInventoryRoutes = new Elysia()
         .filter((it) => !locationFilterIds || (it.location_id !== null && locationFilterIds.has(it.location_id)))
         .map(enrichItem)
       const lowCount = allItems.filter((i) => i.status === 'low' || i.status === 'out').length
+      const setupIssueCount = allItems.filter((i) => (i.setupIssues?.length ?? 0) > 0).length
       const unmatchedEntries = getUnmatchedInbox()
       const ignoredLines = listIgnoredLines()
       const locations = listLocations()
@@ -91,6 +97,7 @@ export const webInventoryRoutes = new Elysia()
         allItems,
         totalCount: allItems.length,
         lowCount,
+        setupIssueCount,
         unmatchedEntries,
         ignoredLines,
         locations,
@@ -129,18 +136,58 @@ export const webInventoryRoutes = new Elysia()
         (i) => i.slug !== detail.item.slug,
       )
       const unitOptions = getUnitOptionsForItem(detail.item.base_unit, detail.conversions)
-      const defaultReceiveUnit = resolveDefaultUnit(
+      const primaryUnit = resolvePrimaryDisplayUnit(detail.item, detail.conversions)
+      const qtyDisplay = formatPrimaryAndSecondaryQty(
+        detail.item.current_qty,
         detail.item.base_unit,
-        'add',
-        detail.item.default_receive_unit,
-        detail.item.default_count_unit,
+        primaryUnit,
       )
+      const toPrimary = (baseVal: number | null | undefined): number | null =>
+        baseVal !== null && baseVal !== undefined && primaryUnit.toBaseFactor > 0
+          ? Math.round((baseVal / primaryUnit.toBaseFactor) * 100) / 100
+          : null
+
+      const parLevels = detail.item.par_levels ?? []
+      const defaultParRow = parLevels.find((p) => p.weekday === null)
+      const defaultParInPrimary = toPrimary(defaultParRow?.par_qty ?? null)
+      const weekdayParsInPrimary: Record<number, number | null> = {}
+      for (let d = 0; d <= 6; d++) {
+        const row = parLevels.find((p) => p.weekday === d)
+        weekdayParsInPrimary[d] = toPrimary(row?.par_qty ?? null)
+      }
+      const batchYieldInPrimary = toPrimary(detail.item.batch_yield_base_qty)
+      const matchingConv = !primaryUnit.isBaseUnit
+        ? detail.conversions.find(
+            (c) =>
+              normalizeUnitName(c.unit_name.split(' (')[0]) ===
+              normalizeUnitName(primaryUnit.unitName),
+          )
+        : null
+      const containerSizeDisplay =
+        matchingConv && detail.item.base_unit !== 'each'
+          ? matchingConv.display_amount ||
+            formatStockQuantity(matchingConv.to_base_factor, detail.item.base_unit)
+          : ''
+
+      const isPrepared = detail.item.item_type === 'prepared'
+      const defaultReceiveUnit = isPrepared
+        ? primaryUnit.unitName
+        : resolveDefaultUnit(
+            detail.item.base_unit,
+            'add',
+            detail.item.default_receive_unit,
+            detail.item.default_count_unit,
+          )
       const defaultCountUnit = resolveDefaultUnit(
         detail.item.base_unit,
         'set',
         detail.item.default_receive_unit,
         detail.item.default_count_unit,
       )
+      const recipeOptions = listRecipeSummaries()
+        .map((r) => ({ id: r.id, title: r.title }))
+        .sort((a, b) => a.title.localeCompare(b.title))
+
       const renderPug = (
         ctx as unknown as { renderPug: (v: string, d?: Record<string, unknown>) => string }
       ).renderPug
@@ -150,8 +197,16 @@ export const webInventoryRoutes = new Elysia()
         detail,
         otherItems,
         unitOptions,
+        primaryUnit,
+        qtyDisplay,
+        defaultParInPrimary,
+        weekdayParsInPrimary,
+        batchYieldInPrimary,
+        containerSizeDisplay,
+        recipeOptions,
         defaultReceiveUnit,
         defaultCountUnit,
+        quickAddQty: isPrepared ? batchYieldInPrimary : detail.item.default_receive_qty,
         locations,
         canWrite: userHasPermissionForScope(user, 'inventory:write', '/inventory'),
         canManage: userHasPermissionForScope(user, 'inventory:manage', '/inventory'),

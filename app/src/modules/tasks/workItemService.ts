@@ -21,7 +21,7 @@ import {
 } from '@/modules/inventory/inventoryService'
 import type { BaseStockUnit, InventoryItemType, InventoryUnitConversion } from '@/modules/inventory/types'
 import { formatStockQuantity } from '@/modules/inventory/units'
-import { listRecipeSummaries } from '@/modules/recipes/storage'
+import { getStoredRecipe, listRecipeSummaries } from '@/modules/recipes/storage'
 import {
   addBusinessDays,
   formatBusinessDateLabel,
@@ -208,6 +208,7 @@ function hydrateWorkItems(
       id: number
       slug: string
       name: string
+      item_type: InventoryItemType
       base_unit: BaseStockUnit
       default_count_unit: string | null
       current_qty: number
@@ -225,6 +226,7 @@ function hydrateWorkItems(
           id: number
           slug: string
           name: string
+          item_type: InventoryItemType
           base_unit: BaseStockUnit
           default_count_unit: string | null
           current_qty: number
@@ -234,7 +236,7 @@ function hydrateWorkItems(
         },
         number[]
       >(
-        `SELECT id, slug, name, base_unit, default_count_unit, current_qty,
+        `SELECT id, slug, name, item_type, base_unit, default_count_unit, current_qty,
                 source_recipe_id, batch_yield_base_qty, batch_label
            FROM inventory_items
           WHERE id IN (${ids.map(() => '?').join(', ')})`,
@@ -253,6 +255,20 @@ function hydrateWorkItems(
       list.push(c)
       convMap.set(c.item_id, list)
     }
+  }
+
+  const recipeScalesCache = new Map<string, number[]>()
+  const getRecipeScales = (recipeId: string | null): number[] => {
+    if (!recipeId) {
+      return []
+    }
+    let cached = recipeScalesCache.get(recipeId)
+    if (!cached) {
+      const stored = getStoredRecipe(recipeId)
+      cached = stored?.recipe.defaultScales ?? []
+      recipeScalesCache.set(recipeId, cached)
+    }
+    return cached
   }
 
   return rows.map((r) => {
@@ -278,7 +294,12 @@ function hydrateWorkItems(
         inv.base_unit,
         friendlyUnit,
       )
-      const batches = r.batches && r.batches > 0 ? r.batches : suggestion.suggestedBatches
+      const recipeDefaultScales = getRecipeScales(inv.source_recipe_id)
+      const primaryDefaultScale =
+        recipeDefaultScales.length > 0 && recipeDefaultScales[0]! > 0
+          ? recipeDefaultScales[0]!
+          : 1
+      const batches = r.batches && r.batches > 0 ? r.batches : primaryDefaultScale
       const defaultProducedBase =
         inv.batch_yield_base_qty && inv.batch_yield_base_qty > 0
           ? Math.round(inv.batch_yield_base_qty * batches * 1000) / 1000
@@ -292,6 +313,7 @@ function hydrateWorkItems(
         inventoryItemId: inv.id,
         itemSlug: inv.slug,
         itemName: inv.name,
+        itemType: inv.item_type,
         baseUnit: inv.base_unit,
         currentQty: inv.current_qty,
         formattedQty: formatInFriendlyUnit(inv.current_qty, inv.base_unit, friendlyUnit),
@@ -303,9 +325,10 @@ function hydrateWorkItems(
         currentInFriendlyUnit: currentInFriendly,
         parInFriendlyUnit: parInFriendly,
         sourceRecipeId: inv.source_recipe_id,
+        recipeDefaultScales,
         batchYieldBaseQty: inv.batch_yield_base_qty,
         batchLabel: inv.batch_label || '',
-        suggestedBatches: suggestion.suggestedBatches,
+        suggestedBatches: primaryDefaultScale,
         shortfallDisplay: suggestion.shortfallDisplay,
         defaultProducedInFriendlyUnit,
       }
@@ -700,58 +723,68 @@ export function setWorkItemState(
       )
     }
 
-    // 2. Spawning or merging a Prep item when marking a Par Check as `prep_added`
+    // 2. Spawning or merging a Prep (prepared) or Restock (purchased) item when marking `prep_added`
     if (input.state === 'prep_added' && existing.inventory_item_id) {
-      const openPrep = db
-        .query<RawWorkItemRow, [number]>(
+      const pc = hydratedBefore.parContext
+      const isPrepared = pc?.itemType === 'prepared'
+      const targetKind: WorkItemKind = isPrepared ? 'prep' : 'task'
+      const openExisting = db
+        .query<RawWorkItemRow, [WorkItemKind, number]>(
           `SELECT * FROM work_items
-            WHERE run_id IS NULL AND kind = 'prep' AND state = 'open' AND inventory_item_id = ?
+            WHERE run_id IS NULL AND kind = ? AND state = 'open' AND inventory_item_id = ?
             ORDER BY id DESC LIMIT 1`,
         )
-        .get(existing.inventory_item_id)
+        .get(targetKind, existing.inventory_item_id)
 
-      const requestedBatches =
-        input.batches && input.batches > 0
+      const requestedBatches = isPrepared
+        ? input.batches && input.batches > 0
           ? input.batches
-          : (hydratedBefore.parContext?.suggestedBatches ?? 1)
+          : (pc?.suggestedBatches ?? 1)
+        : null
 
-      if (openPrep) {
-        if (input.mergeAddBatches && input.mergeAddBatches > 0) {
-          const nextBatches = Math.round(((openPrep.batches ?? 1) + input.mergeAddBatches) * 100) / 100
+      if (openExisting) {
+        if (isPrepared && input.mergeAddBatches && input.mergeAddBatches > 0) {
+          const nextBatches =
+            Math.round(((openExisting.batches ?? 1) + input.mergeAddBatches) * 100) / 100
           db.query(
             'UPDATE work_items SET batches = ?, version = version + 1, updated_at = ? WHERE id = ?',
-          ).run(nextBatches, now, openPrep.id)
-          spawnedItemId = openPrep.id
-          mergedPrep = getWorkItemById(openPrep.id, db)
+          ).run(nextBatches, now, openExisting.id)
+          spawnedItemId = openExisting.id
+          mergedPrep = getWorkItemById(openExisting.id, db)
         } else {
           // Return duplicate info without creating a second task; still mark this par check done
-          spawnedItemId = openPrep.id
-          duplicatePrep = getWorkItemById(openPrep.id, db)
+          spawnedItemId = openExisting.id
+          duplicatePrep = getWorkItemById(openExisting.id, db)
         }
       } else {
-        const pc = hydratedBefore.parContext
-        const hasRecipe = Boolean(pc?.sourceRecipeId)
+        const hasRecipe = isPrepared && Boolean(pc?.sourceRecipeId)
         const linkType: WorkLinkType = hasRecipe ? 'recipe' : 'inventory_item'
         const linkTarget = hasRecipe
           ? `/recipes/${pc!.sourceRecipeId}`
-          : String(existing.inventory_item_id)
+          : pc?.itemSlug
+            ? `/inventory/${pc.itemSlug}`
+            : String(existing.inventory_item_id)
         const prepMeta: WorkLinkMeta = {
           inventoryItemId: existing.inventory_item_id,
-          batches: requestedBatches,
-          scale: requestedBatches,
+          ...(requestedBatches ? { batches: requestedBatches, scale: requestedBatches } : {}),
           ...(pc?.shortfallDisplay ? { shortfallDisplay: pc.shortfallDisplay } : {}),
           ...(pc?.batchLabel ? { batchLabel: pc.batchLabel } : {}),
+          label: isPrepared ? pc?.itemName || existing.title : `View ${pc?.itemName || existing.title}`,
         }
+        const taskTitle = isPrepared
+          ? `Make ${pc?.itemName ?? existing.title}`
+          : `Restock ${pc?.itemName ?? existing.title}`
         const prepRes = db
           .query(
             `INSERT INTO work_items
               (run_id, template_item_id, kind, title, notes, sort_order, business_date,
                priority, state, inventory_item_id, batches, link_type, link_target, link_meta_json,
                created_by_user_id, created_at, updated_at)
-             VALUES (NULL, NULL, 'prep', ?, '', 0, ?, 'normal', 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (NULL, NULL, ?, ?, '', 0, ?, 'normal', 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
-            `Make ${pc?.itemName ?? existing.title}`,
+            targetKind,
+            taskTitle,
             today,
             existing.inventory_item_id,
             requestedBatches,

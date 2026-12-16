@@ -32,7 +32,7 @@ mixin stockAdjuster(opts)
         data-sa-mode="add",
         aria-pressed=(mode === 'add' ? 'true' : 'false'),
         class=(mode === 'add' ? 'is-active' : ''),
-        title="Add / Receive stock"
+        title=(o.addTitle || 'Add / Receive stock')
       ) +
       button.stock-mode-btn(
         type="button",
@@ -100,5 +100,5 @@ mixin stockAdjuster(opts)
         button.outline.stock-quick-pill(
           type="button",
           data-sa-fill-default="true",
-          title="Tap to fill or increment by default receive amount"
+          title=(o.quickPillTitle || 'Tap to fill or increment by default receive amount')
         )= `+${receiveQty} ${receiveUnit}`

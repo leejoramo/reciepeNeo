@@ -55,6 +55,15 @@ export function resolveFriendlyCountUnit(
     return { unitName: 'each', toBaseFactor: 1 }
   }
 
+  // Fall back to the first configured custom pack/container conversion (e.g. bottle, flat, ninth pan)
+  const firstCustom = conversions.find((c) => c.to_base_factor > 0)
+  if (firstCustom) {
+    return {
+      unitName: firstCustom.unit_name.split(' (')[0].trim() || firstCustom.unit_name,
+      toBaseFactor: firstCustom.to_base_factor,
+    }
+  }
+
   return null
 }
 

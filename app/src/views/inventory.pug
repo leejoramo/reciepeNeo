@@ -38,6 +38,10 @@ block content
         href=url('/inventory?tab=stock&stock=low'),
         class=(activeTab === 'stock' && stockFilter === 'low' ? 'is-active' : '')
       )= `Low / Out (${lowCount})`
+      a.inventory-tab(
+        href=url('/inventory?tab=stock&stock=setup'),
+        class=(activeTab === 'stock' && stockFilter === 'setup' ? 'is-active' : '')
+      )= `Needs Setup (${setupIssueCount || 0})`
       if canReviewUnmatched
         a.inventory-tab(
           href=url('/inventory?tab=unmatched'),
@@ -179,6 +183,10 @@ block content
                     a.inventory-item-link(href=url(`/inventory/${encodeURIComponent(item.slug)}`))= item.name
                     if item.location_path
                       small.inventory-location-meta= item.location_path
+                    if item.setupIssues && item.setupIssues.length > 0
+                      .tasks-item-meta
+                        each iss in item.setupIssues
+                          span.tasks-pill.is-warn= iss.label
                   td(data-item-qty=item.slug)
                     strong= item.formattedQty
                   td(data-item-status=item.slug)

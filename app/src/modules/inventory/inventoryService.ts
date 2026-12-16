@@ -25,6 +25,7 @@ import type {
   InventoryItemType,
   InventoryLocation,
   InventoryParLevel,
+  InventorySetupIssue,
   InventoryTransaction,
   InventoryTxType,
   InventoryUnitConversion,
@@ -236,12 +237,51 @@ export function setParLevels(
   return getParLevelsForItem(itemId, db)
 }
 
+/**
+ * Computes data-setup gaps on an inventory item so managers can spot and fix missing
+ * count units, par levels, batch yields, or source recipes across `/inventory` and `/tasks`.
+ *
+ * @param item - Minimal item fields
+ * @param parQty - Effective par quantity (or null if unset)
+ * @param conversions - Custom unit conversions configured on the item
+ * @returns Array of InventorySetupIssue entries
+ */
+export function computeInventorySetupIssues(
+  item: Pick<
+    InventoryItem,
+    'item_type' | 'base_unit' | 'default_count_unit' | 'source_recipe_id' | 'batch_yield_base_qty'
+  >,
+  parQty: number | null,
+  conversions: readonly InventoryUnitConversion[] = [],
+): InventorySetupIssue[] {
+  const issues: InventorySetupIssue[] = []
+  if (
+    item.item_type !== 'tool' &&
+    !resolveFriendlyCountUnit(item.base_unit, item.default_count_unit, conversions)
+  ) {
+    issues.push({ code: 'missing_count_unit', label: 'Needs count unit' })
+  }
+  if (item.item_type !== 'tool' && parQty === null) {
+    issues.push({ code: 'missing_par', label: 'Needs par' })
+  }
+  if (item.item_type === 'prepared') {
+    if (!item.source_recipe_id) {
+      issues.push({ code: 'missing_source_recipe', label: 'Needs source recipe' })
+    }
+    if (!item.batch_yield_base_qty || item.batch_yield_base_qty <= 0) {
+      issues.push({ code: 'missing_batch_yield', label: 'Needs batch yield' })
+    }
+  }
+  return issues
+}
+
 function hydrateItemRow(
   row: RawItemRow,
   parQty: number | null,
   conversions?: InventoryUnitConversion[],
   parLevels?: InventoryParLevel[],
 ): InventoryItem {
+  const convList = conversions ?? []
   return {
     id: row.id,
     slug: row.slug,
@@ -267,6 +307,7 @@ function hydrateItemRow(
     status: computeStockStatus(row.current_qty, parQty),
     recipeCount: row.recipe_count ?? 0,
     ...(conversions ? { conversions } : {}),
+    setupIssues: computeInventorySetupIssues(row, parQty, convList),
   }
 }
 
@@ -274,7 +315,7 @@ function hydrateItemRow(
 export interface ListInventoryOptions {
   itemType?: InventoryItemType
   q?: string
-  stockFilter?: 'all' | 'low' | 'out'
+  stockFilter?: 'all' | 'low' | 'out' | 'setup'
   includeInactive?: boolean
 }
 
@@ -344,6 +385,8 @@ export function listInventoryItems(
     items = items.filter((i) => i.status === 'low' || i.status === 'out')
   } else if (opts.stockFilter === 'out') {
     items = items.filter((i) => i.status === 'out')
+  } else if (opts.stockFilter === 'setup') {
+    items = items.filter((i) => (i.setupIssues?.length ?? 0) > 0)
   }
   return items
 }
@@ -620,6 +663,66 @@ export function createInventoryItem(
   return hydrateItemRow(row, defaultPar)
 }
 
+/** Resolved primary display & count unit for an inventory item. */
+export interface PrimaryDisplayUnit {
+  unitName: string
+  toBaseFactor: number
+  isBaseUnit: boolean
+}
+
+/**
+ * Resolves the single Primary Count Unit used consistently across `/inventory/:slug`,
+ * Recipe Made This, and `/tasks` Par Checks. Uses `default_count_unit` or the first
+ * custom pack conversion when available, falling back to `base_unit`.
+ *
+ * @param item - Inventory item (needs `base_unit` and `default_count_unit`)
+ * @param conversions - Custom unit conversions configured on the item
+ * @returns PrimaryDisplayUnit
+ */
+export function resolvePrimaryDisplayUnit(
+  item: Pick<InventoryItem, 'base_unit' | 'default_count_unit'>,
+  conversions: readonly InventoryUnitConversion[] = [],
+): PrimaryDisplayUnit {
+  const friendly = resolveFriendlyCountUnit(item.base_unit, item.default_count_unit, conversions)
+  if (friendly && friendly.toBaseFactor > 0) {
+    return {
+      unitName: friendly.unitName,
+      toBaseFactor: friendly.toBaseFactor,
+      isBaseUnit: friendly.unitName === item.base_unit && friendly.toBaseFactor === 1,
+    }
+  }
+  return {
+    unitName: item.base_unit,
+    toBaseFactor: 1,
+    isBaseUnit: true,
+  }
+}
+
+/**
+ * Formats a base quantity in the item's Primary Count Unit plus a quiet secondary base hint
+ * when the primary unit differs from `base_unit` (e.g. `{ primary: "4 bottle", secondary: "2 L" }`).
+ *
+ * @param baseQty - Quantity in `base_unit`
+ * @param baseUnit - Item's `base_unit`
+ * @param primary - Resolved PrimaryDisplayUnit
+ * @returns `{ primary, secondary }` display strings
+ */
+export function formatPrimaryAndSecondaryQty(
+  baseQty: number,
+  baseUnit: BaseStockUnit,
+  primary: PrimaryDisplayUnit,
+): { primary: string; secondary: string | null } {
+  if (primary.isBaseUnit) {
+    return { primary: formatStockQuantity(baseQty, baseUnit), secondary: null }
+  }
+  const count = Math.round((baseQty / primary.toBaseFactor) * 100) / 100
+  const secondary = baseUnit !== 'each' ? formatStockQuantity(baseQty, baseUnit) : null
+  return {
+    primary: `${count} ${primary.unitName}`,
+    secondary,
+  }
+}
+
 /** Input payload for updating an inventory item's metadata. */
 export interface UpdateInventoryItemInput {
   name?: string
@@ -628,6 +731,10 @@ export interface UpdateInventoryItemInput {
   defaultReceiveQty?: number | null
   defaultReceiveUnit?: string | null
   defaultCountUnit?: string | null
+  /** Optional factor converting submitted `parQty`, `weekdayPars`, and `batchYieldBaseQty` from Primary Count Unit into `base_unit`. */
+  unitFactor?: number
+  /** Optional container size expression for Prepared items (e.g. `"500 ml"` for `bottle`). */
+  containerSizeExpression?: string
   parQty?: number | null
   parExpression?: string
   weekdayPars?: Record<number, number | null>
@@ -666,7 +773,38 @@ export function updateInventoryItem(
     throw new InventoryServiceError(400, 'Item name cannot be empty.')
   }
   const nextItemType = input.itemType ?? existing.item_type
-  const nextBaseUnit = input.baseUnit ?? existing.base_unit
+  const scaleFactor =
+    input.unitFactor !== undefined && Number.isFinite(input.unitFactor) && input.unitFactor > 0
+      ? input.unitFactor
+      : 1
+
+  let effectiveFactor = scaleFactor
+  let containerSizeDisplay = ''
+  const trimmedContainerSize = (input.containerSizeExpression ?? '').trim()
+  let nextBaseUnit = input.baseUnit ?? existing.base_unit
+  if (trimmedContainerSize && nextItemType === 'prepared') {
+    const parsedSize = parseQuantityExpression(trimmedContainerSize)
+    if (!parsedSize || !parsedSize.unit) {
+      throw new InventoryServiceError(
+        400,
+        `Could not parse container size "${trimmedContainerSize}" (try e.g. "500 ml", "1 qt", or "450 g").`,
+      )
+    }
+    const inferredBase = inferBaseUnitFromUnitName(parsedSize.unit)
+    if (inferredBase !== 'each') {
+      nextBaseUnit = inferredBase
+      const conv = convertToBaseUnit(parsedSize.factor, parsedSize.unit, nextBaseUnit)
+      if (!conv || conv.baseQty <= 0) {
+        throw new InventoryServiceError(
+          400,
+          `Could not convert container size "${trimmedContainerSize}" to ${nextBaseUnit}.`,
+        )
+      }
+      effectiveFactor = conv.baseQty
+      containerSizeDisplay = trimmedContainerSize
+    }
+  }
+
   const nextDefaultReceiveQty =
     input.defaultReceiveQty === undefined
       ? existing.default_receive_qty
@@ -705,10 +843,26 @@ export function updateInventoryItem(
       : input.batchYieldBaseQty !== null &&
           Number.isFinite(input.batchYieldBaseQty) &&
           input.batchYieldBaseQty > 0
-        ? Math.round(input.batchYieldBaseQty * 1000) / 1000
+        ? Math.round(input.batchYieldBaseQty * effectiveFactor * 1000) / 1000
         : null
-  const nextBatchLabel =
+
+  // Auto-generate Batch Label cleanly when batch yield or container size is updated
+  let nextBatchLabel =
     input.batchLabel === undefined ? existing.batch_label : input.batchLabel.trim()
+  if (
+    input.batchLabel === undefined &&
+    nextItemType === 'prepared' &&
+    (input.batchYieldBaseQty !== undefined || Boolean(containerSizeDisplay)) &&
+    nextBatchYield &&
+    nextBatchYield > 0
+  ) {
+    const unitLabel = nextDefaultCount ? nextDefaultCount.split(' (')[0].trim() : nextBaseUnit
+    const batchCount = Math.round((nextBatchYield / effectiveFactor) * 100) / 100
+    nextBatchLabel = containerSizeDisplay
+      ? `1 batch = ${batchCount} ${unitLabel} (${containerSizeDisplay} each)`
+      : `1 batch = ${batchCount} ${unitLabel}`
+  }
+
   const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes
   const nextActive = input.isActive !== undefined ? (input.isActive ? 1 : 0) : existing.is_active
   const now = formatMountainTimestamp()
@@ -718,9 +872,22 @@ export function updateInventoryItem(
     const resolved = resolveOptionalQtyInput(input.parExpression, null, nextBaseUnit, 'Par level')
     nextDefaultPar = resolved.qty
   } else if (input.parQty !== undefined) {
-    nextDefaultPar = input.parQty
+    nextDefaultPar =
+      input.parQty !== null && Number.isFinite(input.parQty)
+        ? Math.round(input.parQty * effectiveFactor * 1000) / 1000
+        : null
   } else if (input.lowStockThreshold !== undefined) {
     nextDefaultPar = input.lowStockThreshold
+  }
+
+  let scaledWeekdayPars: Record<number, number | null> | undefined = undefined
+  if (input.weekdayPars !== undefined) {
+    scaledWeekdayPars = {}
+    for (const [k, v] of Object.entries(input.weekdayPars)) {
+      const day = Number(k)
+      scaledWeekdayPars[day] =
+        v !== null && Number.isFinite(v) ? Math.round(v * effectiveFactor * 1000) / 1000 : null
+    }
   }
 
   db.transaction(() => {
@@ -748,8 +915,21 @@ export function updateInventoryItem(
       existing.id,
     )
 
-    if (nextDefaultPar !== undefined || input.weekdayPars !== undefined) {
-      setParLevels(existing.id, nextDefaultPar, input.weekdayPars, db)
+    if (containerSizeDisplay && nextDefaultCount) {
+      const convName = nextDefaultCount.split(' (')[0].trim()
+      if (convName && convName !== nextBaseUnit) {
+        upsertUnitConversion(
+          existing.id,
+          convName,
+          containerSizeDisplay,
+          `${convName}, ${containerSizeDisplay}`,
+          db,
+        )
+      }
+    }
+
+    if (nextDefaultPar !== undefined || scaledWeekdayPars !== undefined) {
+      setParLevels(existing.id, nextDefaultPar, scaledWeekdayPars, db)
     }
 
     const norm = normalizeIngredientName(nextName)
@@ -1272,7 +1452,8 @@ export function adjustInventoryStock(
 
   if (effectiveMode === 'add') {
     deltaBase = converted.baseQty
-    txType = 'receive'
+    // Prepared (made-in-house) items enter stock via production, not vendor receiving
+    txType = item.item_type === 'prepared' ? 'produce' : 'receive'
     display = `+${factor} ${rawUnit ?? item.base_unit}`.trim()
   } else if (effectiveMode === 'use') {
     deltaBase = -converted.baseQty
@@ -1288,7 +1469,10 @@ export function adjustInventoryStock(
   const now = formatMountainTimestamp()
 
   const txId = db.transaction(() => {
+    // Auto-learning default receive packs applies strictly to purchased items
+    const isPurchased = item.item_type === 'ingredient' || item.item_type === 'consumable'
     const shouldAutoLearn =
+      isPurchased &&
       effectiveMode === 'add' &&
       factor > 0 &&
       item.default_receive_qty === null &&
@@ -2144,6 +2328,24 @@ export function syncPreparedItemForRecipe(
   }
 
   return getInventoryItemBySlug(savedItem.slug, db)!.item
+}
+
+/**
+ * Unlinks any Prepared inventory item pointing to `recipeId` by clearing `source_recipe_id`,
+ * while preserving the inventory item, its stock level, and its transaction history.
+ *
+ * @param recipeId - Recipe identifier (`category/slug`)
+ * @param db - Optional SQLite database
+ * @returns Number of unlinked items
+ */
+export function unlinkPreparedItemFromRecipe(
+  recipeId: string,
+  db: Database = getDatabase(),
+): number {
+  const res = db
+    .query('UPDATE inventory_items SET source_recipe_id = NULL, updated_at = ? WHERE source_recipe_id = ?')
+    .run(formatMountainTimestamp(), recipeId)
+  return res.changes
 }
 
 /**

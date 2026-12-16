@@ -105,6 +105,11 @@ function buildLinkChipHtml(item: WorkItem): string {
     const label = item.link_meta.locationName || item.link_meta.label || 'Inventory Location'
     return `<a class="tasks-link-chip" href="${escapeHtml(href)}">📦 ${escapeHtml(label)}</a>`
   }
+  if (item.link_type === 'inventory_item' && item.link_target.startsWith('/inventory/')) {
+    const href = buildClientUrl(item.link_target)
+    const label = item.link_meta.label || 'View in Inventory'
+    return `<a class="tasks-link-chip" href="${escapeHtml(href)}">📦 ${escapeHtml(label)}</a>`
+  }
   if (item.link_type === 'document') {
     const href = buildClientUrl(item.link_target)
     const label = item.link_meta.label || 'Open Guide'
@@ -212,6 +217,9 @@ function initTasksToday(): void {
 
   function renderParRow(item: WorkItem): string {
     const pc = item.parContext
+    const isPrepared = pc?.itemType === 'prepared'
+    const actionLabel = isPrepared ? '+ Prep' : '+ Restock'
+    const doneLabel = isPrepared ? 'In Prep Queue' : 'In Restock Queue'
     const syncStatus = itemSyncState.get(item.id)
     const syncTag =
       syncStatus === 'saving'
@@ -236,40 +244,50 @@ function initTasksToday(): void {
       : ''
 
     const isActioned = item.state !== 'open'
+    const belowBadge =
+      !isActioned && isBelowPar ? '<span class="tasks-pill is-warn">Below par</span>' : ''
     const outcomeBadge =
       item.state === 'prep_added'
-        ? '<span class="tasks-pill is-accent">In Prep Queue</span>'
+        ? `<span class="tasks-pill is-accent">${doneLabel}</span>`
         : item.state === 'good'
           ? '<span class="tasks-pill is-ok">✓ Good</span>'
           : item.state === 'skipped'
             ? `<span class="tasks-pill is-muted">Skipped${item.reason_label ? ` · ${escapeHtml(item.reason_label)}` : ''}</span>`
             : ''
 
+    const setupUnitLink =
+      !pc?.friendlyUnit && pc?.itemSlug && !isActioned
+        ? `<a class="tasks-link-chip" href="${escapeHtml(buildClientUrl(`/inventory/${encodeURIComponent(pc.itemSlug)}`))}" title="Set a friendly count unit (e.g. bottle, lb) so staff can count this item">Set count unit →</a>`
+        : ''
+
     const countHtml =
       pc?.friendlyUnit && config.canWork && !isActioned
         ? `<div class="tasks-par-stepper">
             <button type="button" class="tasks-step-btn" data-action="par-dec" data-item-id="${item.id}" aria-label="Decrease count">−</button>
-            <input class="tasks-par-input" type="number" step="any" min="0" inputmode="decimal" data-par-input="${item.id}" value="${escapeHtml(draftVal)}" placeholder="Count">
+            <input class="tasks-par-input" type="number" step="any" min="0" inputmode="decimal" data-par-input="${item.id}" value="${escapeHtml(draftVal)}" placeholder="0">
             <button type="button" class="tasks-step-btn" data-action="par-inc" data-item-id="${item.id}" aria-label="Increase count">+</button>
             <span class="tasks-par-unit">${escapeHtml(pc.friendlyUnit.unitName)}</span>
           </div>`
-        : ''
+        : setupUnitLink
 
     const buttonsHtml = config.canWork
       ? isActioned
         ? `<button type="button" class="outline tasks-btn-sm" data-action="reopen-item" data-item-id="${item.id}">Undo</button>`
         : `<div class="tasks-par-actions">
             <button type="button" class="tasks-btn-good ${!isBelowPar ? 'is-suggested' : ''}" data-action="par-good" data-item-id="${item.id}">✓ Good</button>
-            <button type="button" class="tasks-btn-prep ${isBelowPar ? 'is-suggested' : ''}" data-action="par-prep" data-item-id="${item.id}">+ Prep</button>
+            <button type="button" class="tasks-btn-prep ${isBelowPar ? 'is-suggested' : ''}" data-action="par-prep" data-item-id="${item.id}">${actionLabel}</button>
           </div>`
       : ''
 
     return `<li class="tasks-item-row is-par is-${item.state}" data-work-item-id="${item.id}">
       <div class="tasks-par-top">
         <div class="tasks-item-main">
-          <strong class="tasks-item-title">${escapeHtml(item.title)}</strong>
+          <div class="tasks-item-meta">
+            <strong class="tasks-item-title">${escapeHtml(item.title)}</strong>
+            ${belowBadge}
+            ${outcomeBadge}
+          </div>
           ${parMeta ? `<small class="tasks-muted">${escapeHtml(parMeta)}</small>` : ''}
-          ${outcomeBadge}
           ${item.reason_label && item.state === 'good' ? `<small class="tasks-muted">· ${escapeHtml(item.reason_label)}</small>` : ''}
           ${syncTag}
         </div>
@@ -566,19 +584,32 @@ function initTasksToday(): void {
 
   function openPrepBatchesSheet(item: WorkItem, spotCount?: number): void {
     const pc = item.parContext
-    const suggested = pc?.suggestedBatches ?? 1
+    const presets = pc?.recipeDefaultScales && pc.recipeDefaultScales.length > 0
+      ? pc.recipeDefaultScales
+      : []
+    const defaultBatch = presets[0] ?? pc?.suggestedBatches ?? 1
     const shortfallLine = pc?.shortfallDisplay
       ? `Need ~${pc.shortfallDisplay} (${pc.formattedPar ? `Par ${pc.formattedPar}` : ''}${pc.formattedQty ? `, Have ${pc.formattedQty}` : ''})`
       : 'Getting ahead of par'
     const yieldLine = pc?.batchLabel ? `<small class="tasks-muted">${escapeHtml(pc.batchLabel)}</small>` : ''
+    const presetsHtml =
+      presets.length > 0
+        ? `<div class="tasks-reason-chips" aria-label="Recipe default scales">${presets
+            .map(
+              (sc) =>
+                `<button type="button" class="tasks-reason-chip" data-action="set-batch-preset" data-scale="${sc}">${sc}×</button>`,
+            )
+            .join('')}</div>`
+        : ''
 
     openSheet(
       `Add to Prep: ${item.title}`,
       `<p class="tasks-muted">${escapeHtml(shortfallLine)}</p>
       ${yieldLine}
+      ${presetsHtml}
       <div class="tasks-batch-picker">
         <button type="button" class="tasks-step-btn" data-action="batch-dec">−</button>
-        <input type="number" step="0.5" min="0.5" value="${suggested}" data-batch-input="true" class="tasks-par-input">
+        <input type="number" step="0.5" min="0.5" value="${defaultBatch}" data-batch-input="true" class="tasks-par-input">
         <button type="button" class="tasks-step-btn" data-action="batch-inc">+</button>
         <span>batch(es)</span>
       </div>
@@ -739,6 +770,14 @@ function initTasksToday(): void {
       await flushRetryQueue()
       return
     }
+    if (action === 'set-batch-preset') {
+      const inp = sheetBodyEl?.querySelector<HTMLInputElement>('[data-batch-input]')
+      const sc = Number(actionEl.dataset.scale)
+      if (inp && Number.isFinite(sc) && sc > 0) {
+        inp.value = String(sc)
+      }
+      return
+    }
     if (action === 'batch-dec' || action === 'batch-inc') {
       const inp = sheetBodyEl?.querySelector<HTMLInputElement>('[data-batch-input]')
       if (inp) {
@@ -811,7 +850,17 @@ function initTasksToday(): void {
     if (action === 'par-prep') {
       const inp = page.querySelector<HTMLInputElement>(`[data-par-input="${item.id}"]`)
       const spotCount = inp && inp.value.trim() !== '' ? Number(inp.value) : undefined
-      openPrepBatchesSheet(item, spotCount)
+      if (item.parContext?.itemType === 'prepared') {
+        openPrepBatchesSheet(item, spotCount)
+      } else {
+        // Purchased items spawn a Restock task in 1 tap (no batch-count modal)
+        await sendStateMutation(
+          item,
+          { state: 'prep_added', ...(spotCount !== undefined ? { spotCount } : {}) },
+          `Added to Restock: ${item.title}`,
+          'open',
+        )
+      }
       return
     }
 

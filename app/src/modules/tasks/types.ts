@@ -116,6 +116,7 @@ export interface ChecklistTemplate {
   itemCount?: number
   missingParCount?: number
   missingYieldCount?: number
+  missingCountUnitCount?: number
 }
 
 /** Friendly count-unit metadata resolved for a `par_check` or `prep` item. */
@@ -129,6 +130,7 @@ export interface ParCheckContext {
   inventoryItemId: number
   itemSlug: string
   itemName: string
+  itemType: InventoryItemType
   baseUnit: BaseStockUnit
   currentQty: number
   formattedQty: string
@@ -139,6 +141,7 @@ export interface ParCheckContext {
   currentInFriendlyUnit: number | null
   parInFriendlyUnit: number | null
   sourceRecipeId: string | null
+  recipeDefaultScales: number[]
   batchYieldBaseQty: number | null
   batchLabel: string
   suggestedBatches: number

@@ -268,6 +268,7 @@ function initTemplateEditor(): void {
       itemCount: number
       missingParCount: number
       missingYieldCount: number
+      missingCountUnitCount?: number
       sampleNames: string[]
     }>('/api/tasks/templates/preview-dynamic', {
       sourceItemTypes: types.length > 0 ? types : ['prepared'],
@@ -281,6 +282,9 @@ function initTemplateEditor(): void {
       }
       if (d.missingYieldCount > 0) {
         warnings.push(`${d.missingYieldCount} missing batch yield`)
+      }
+      if (d.missingCountUnitCount && d.missingCountUnitCount > 0) {
+        warnings.push(`${d.missingCountUnitCount} missing count unit`)
       }
       dynamicPreviewEl.innerHTML = `<strong>Matches ${d.itemCount} active item${d.itemCount === 1 ? '' : 's'}</strong>${warnings.length > 0 ? ` · <span class="tasks-pill is-warn">${escapeHtml(warnings.join(', '))}</span> <a href="${escapeHtml(buildClientUrl('/inventory'))}">Set in Inventory →</a>` : ''}${d.sampleNames.length > 0 ? `<div class="tasks-muted">${escapeHtml(d.sampleNames.join(', '))}${d.itemCount > d.sampleNames.length ? '…' : ''}</div>` : ''}`
     }

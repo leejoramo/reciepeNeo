@@ -3,15 +3,22 @@ import { describe, expect, it } from 'bun:test'
 import { runMigrations } from '@/database/migrations'
 import type { AuthUser, Permission } from '@/guards/auth'
 import {
+  adjustInventoryStock,
+  computeInventorySetupIssues,
   createInventoryItem,
   createLocation,
+  formatPrimaryAndSecondaryQty,
   getInventoryItemBySlug,
   getParLevel,
   getProducedItemPreviewForRecipe,
+  listInventoryItems,
   logProduction,
   logRecipeProduction,
+  resolvePrimaryDisplayUnit,
   setParLevels,
   syncPreparedItemForRecipe,
+  unlinkPreparedItemFromRecipe,
+  updateInventoryItem,
   upsertUnitConversion,
 } from '@/modules/inventory/inventoryService'
 import {
@@ -20,6 +27,7 @@ import {
   getOverrideInsights,
   getShiftHandoffSummary,
   parseBulkStepsText,
+  previewDynamicParItems,
   startOnDemandChecklist,
 } from '@/modules/tasks/checklistService'
 import { computePrepSuggestion, resolveFriendlyCountUnit } from '@/modules/tasks/parMath'
@@ -454,5 +462,55 @@ describe('Tasks Core: Business Day, Par Math, Rollover, State Engine, and Produc
     expect(moved.id).toBe(synced.id)
     expect(moved.source_recipe_id).toBe('sauces/vanilla-syrup')
     expect(moved.batch_yield_base_qty).toBe(3000) // 4 * 750 ml
+
+    // Primary display unit & secondary base hint
+    const detail = getInventoryItemBySlug('vanilla-syrup', db)!
+    const primary = resolvePrimaryDisplayUnit(detail.item, detail.conversions)
+    expect(primary.unitName).toBe('bottle')
+    expect(primary.toBaseFactor).toBe(750)
+    expect(formatPrimaryAndSecondaryQty(3000, 'ml', primary)).toEqual({
+      primary: '4 bottle',
+      secondary: '3 L',
+    })
+
+    // Prepared Quick Stock '+' logs 'produce' and does NOT auto-learn default_receive_qty
+    const adj = adjustInventoryStock('vanilla-syrup', { mode: 'add', qty: 2, unit: 'bottle' }, 1, db)
+    expect(adj.transaction.tx_type).toBe('produce')
+    expect(adj.item.default_receive_qty).toBeNull()
+    expect(adj.item.current_qty).toBe(1500)
+
+    // Primary-unit updateInventoryItem converts Par + Batch Yield + Container Size & auto-generates batch_label
+    const updated = updateInventoryItem(
+      'vanilla-syrup',
+      {
+        itemType: 'prepared',
+        defaultCountUnit: 'bottle',
+        unitFactor: 750,
+        containerSizeExpression: '500 ml',
+        parQty: 6,
+        weekdayPars: { 6: 8 },
+        batchYieldBaseQty: 4,
+      },
+      db,
+    )
+    expect(updated.par_qty).toBe(3000) // 6 * 500 ml
+    expect(getParLevel(updated.id, '2026-12-19', db)).toBe(4000) // Saturday 8 * 500 ml
+    expect(updated.batch_yield_base_qty).toBe(2000) // 4 * 500 ml
+    expect(updated.batch_label).toBe('1 batch = 4 bottle (500 ml each)')
+
+    // Unlinking clears source_recipe_id while preserving stock & item
+    expect(unlinkPreparedItemFromRecipe('sauces/vanilla-syrup', db)).toBe(1)
+    const afterUnlink = getInventoryItemBySlug('vanilla-syrup', db)!
+    expect(afterUnlink.item.source_recipe_id).toBeNull()
+    expect(afterUnlink.item.current_qty).toBe(1500)
+
+    // Dynamic par preview & Inventory 'Needs Setup' filter both flag unconfigured items
+    const rawCream = createInventoryItem({ name: 'Raw Cream', itemType: 'ingredient', baseUnit: 'ml', initialQty: 500 }, 1, db)
+    const dynPreview = previewDynamicParItems(['ingredient'], null, undefined, db)
+    expect(dynPreview.missingCountUnitCount).toBeGreaterThanOrEqual(1)
+    const issues = computeInventorySetupIssues(rawCream, rawCream.par_qty, [])
+    expect(issues.map((i) => i.code)).toEqual(['missing_count_unit', 'missing_par'])
+    const needsSetupList = listInventoryItems({ stockFilter: 'setup' }, db)
+    expect(needsSetupList.some((i) => i.slug === 'raw-cream')).toBe(true)
   })
 })

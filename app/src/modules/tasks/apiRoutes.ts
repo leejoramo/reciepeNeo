@@ -428,6 +428,7 @@ export const tasksApiRoutes = new Elysia({ prefix: '/api/tasks' })
         itemCount: preview.items.length,
         missingParCount: preview.missingParCount,
         missingYieldCount: preview.missingYieldCount,
+        missingCountUnitCount: preview.missingCountUnitCount,
         sampleNames: preview.items.slice(0, 8).map((i) => i.name),
       }
     },

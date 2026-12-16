@@ -28,6 +28,7 @@ import {
   listLocations,
   syncPreparedItemForRecipe,
   syncRecipeIngredients,
+  unlinkPreparedItemFromRecipe,
 } from '@/modules/inventory/inventoryService'
 import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import {
@@ -590,6 +591,14 @@ export const webEditorRoutes = new Elysia()
             preparedNotice = ` Updated Prepared Inventory item "${prepared.name}".`
           } catch (err) {
             preparedNotice = ` (Note: could not update Prepared Inventory item: ${err instanceof Error ? err.message : 'invalid input'})`
+          }
+        } else if (
+          !body.trackPreparedItem &&
+          userHasPermissionForScope(user, 'inventory:write', '/inventory')
+        ) {
+          const unlinked = unlinkPreparedItemFromRecipe(stored.id)
+          if (unlinked > 0) {
+            preparedNotice = ' Unlinked Prepared Inventory item (stock & history preserved).'
           }
         }
         recordUserContentView(user?.id, 'recipes', updated.id)
