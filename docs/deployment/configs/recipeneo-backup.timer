@@ -1,0 +1,14 @@
+# /etc/systemd/system/recipeneo-backup.timer
+# Pair with a Type=oneshot recipeneo-backup.service invoking /usr/local/bin/recipeneo-backup-offsite.sh
+# Runs nightly at 3:15 AM Mountain Time (before the 4:00 AM business-day rollover).
+
+[Unit]
+Description=Nightly encrypted off-site restic backup for recipeNeo
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 America/Denver
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

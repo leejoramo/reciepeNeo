@@ -1,0 +1,15 @@
+# /etc/litestream.yml
+# Optional continuous SQLite WAL replication (~1s RPO) to Backblaze B2 / S3.
+# Set LITESTREAM_ACCESS_KEY_ID and LITESTREAM_SECRET_ACCESS_KEY in /etc/default/litestream.
+
+dbs:
+  - path: /var/lib/recipeneo/recipeneo.sqlite
+    replicas:
+      - type: s3
+        bucket: your-recipeneo-backups-bucket
+        path: sqlite/recipeneo.sqlite
+        endpoint: https://s3.us-west-004.backblazeb2.com
+        region: us-west-004
+        sync-interval: 1s
+        retention: 72h
+        snapshot-interval: 6h

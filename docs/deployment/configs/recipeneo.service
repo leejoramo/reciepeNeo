@@ -1,0 +1,35 @@
+# /etc/systemd/system/recipeneo.service
+# Enable on Primary ONLY (`systemctl enable --now recipeneo`).
+# Keep disabled on Warm Standby until promoted.
+
+[Unit]
+Description=recipeNeo Kitchen CMS & Tasks Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=recipeneo
+Group=recipeneo
+WorkingDirectory=/opt/recipeneo/app
+Environment=TZ=America/Denver
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/recipeneo/app/.env
+ExecStart=/home/recipeneo/.bun/bin/bun src/server.ts
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# Basic systemd hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/recipeneo /opt/recipeneo/app/public
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=recipeneo
+
+[Install]
+WantedBy=multi-user.target

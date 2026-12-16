@@ -1,0 +1,15 @@
+# /etc/systemd/system/recipeneo-sync.timer
+# Pair with a Type=oneshot recipeneo-sync.service invoking /usr/local/bin/recipeneo-sync-standby.sh
+# Enable on Primary ONLY.
+
+[Unit]
+Description=Sync recipeNeo SQLite & content to Warm Standby every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

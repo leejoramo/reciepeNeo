@@ -1,0 +1,24 @@
+# Rootless Podman Quadlet alternative to bare systemd.
+# Place at: /home/recipeneo/.config/containers/systemd/recipeneo.container
+# Then run: systemctl --user daemon-reload && systemctl --user enable --now recipeneo
+
+[Unit]
+Description=recipeNeo Container (Podman Quadlet)
+After=network-online.target
+
+[Container]
+Image=localhost/recipeneo:latest
+ContainerName=recipeneo
+PublishPort=127.0.0.1:5000:5000
+Environment=TZ=America/Denver
+EnvironmentFile=/opt/recipeneo/app/.env
+Volume=/var/lib/recipeneo:/var/lib/recipeneo:Z
+AutoUpdate=local
+
+[Service]
+Restart=always
+RestartSec=3
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

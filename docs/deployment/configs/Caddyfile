@@ -1,0 +1,35 @@
+# Production Caddyfile for recipeNeo (On-Prem LAN + Tailscale, Zero Open Firewall Ports)
+# Requires Caddy built with the Cloudflare DNS plugin (`github.com/caddy-dns/cloudflare`)
+# and `CLOUDFLARE_API_TOKEN` loaded via systemd `EnvironmentFile=/etc/caddy/cloudflare.env`.
+
+{
+  email admin@example.com
+}
+
+kitchen.example.com {
+  # Automatic Let's Encrypt TLS via DNS-01 (no inbound port 80/443 required)
+  tls {
+    dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+  }
+
+  encode zstd gzip
+
+  # Preserve real client IP and proto for Secure cookies & audit logs
+  reverse_proxy 127.0.0.1:5000 {
+    header_up X-Forwarded-Proto {scheme}
+    health_uri /heartbeat
+    health_interval 30s
+    health_timeout 5s
+  }
+
+  # Optional: restrict access strictly to RFC1918 LAN + Tailscale CGNAT (100.64.0.0/10)
+  @external not remote_ip private_ranges 100.64.0.0/10
+  respond @external "Forbidden" 403
+
+  log {
+    output file /var/log/caddy/recipeneo-access.log {
+      roll_size 10mb
+      roll_keep 5
+    }
+  }
+}
