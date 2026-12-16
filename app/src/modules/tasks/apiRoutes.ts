@@ -416,14 +416,25 @@ export const tasksApiRoutes = new Elysia({ prefix: '/api/tasks' })
       const payload = (body ?? {}) as Record<string, unknown>
       const types = Array.isArray(payload.sourceItemTypes)
         ? (payload.sourceItemTypes.map((t) => String(t)) as InventoryItemType[])
-        : (['prepared'] as InventoryItemType[])
+        : []
+      const tags = Array.isArray(payload.sourceTags)
+        ? payload.sourceTags.map((t) => String(t))
+        : typeof payload.sourceTags === 'string'
+          ? payload.sourceTags.split(',')
+          : []
+      const cats = Array.isArray(payload.sourceRecipeCategories)
+        ? payload.sourceRecipeCategories.map((c) => String(c))
+        : []
       const locId =
         payload.sourceLocationId !== undefined &&
         payload.sourceLocationId !== null &&
         payload.sourceLocationId !== ''
           ? Number(payload.sourceLocationId)
           : null
-      const preview = previewDynamicParItems(types, locId)
+      const preview = previewDynamicParItems(types, locId, undefined, undefined, {
+        tags,
+        recipeCategories: cats,
+      })
       return {
         itemCount: preview.items.length,
         missingParCount: preview.missingParCount,
@@ -474,6 +485,14 @@ export const tasksApiRoutes = new Elysia({ prefix: '/api/tasks' })
                 : null,
             sourceItemTypes: Array.isArray(body.sourceItemTypes)
               ? (body.sourceItemTypes.map((t) => String(t)) as InventoryItemType[])
+              : undefined,
+            sourceTags: Array.isArray(body.sourceTags)
+              ? body.sourceTags.map((t) => String(t))
+              : typeof body.sourceTags === 'string'
+                ? body.sourceTags.split(',')
+                : undefined,
+            sourceRecipeCategories: Array.isArray(body.sourceRecipeCategories)
+              ? body.sourceRecipeCategories.map((c) => String(c))
               : undefined,
             isActive: body.isActive === undefined ? true : Boolean(body.isActive),
             items,
@@ -530,6 +549,14 @@ export const tasksApiRoutes = new Elysia({ prefix: '/api/tasks' })
                 : Number(payload.sourceLocationId),
           sourceItemTypes: Array.isArray(payload.sourceItemTypes)
             ? (payload.sourceItemTypes.map((t) => String(t)) as InventoryItemType[])
+            : undefined,
+          sourceTags: Array.isArray(payload.sourceTags)
+            ? payload.sourceTags.map((t) => String(t))
+            : typeof payload.sourceTags === 'string'
+              ? payload.sourceTags.split(',')
+              : undefined,
+          sourceRecipeCategories: Array.isArray(payload.sourceRecipeCategories)
+            ? payload.sourceRecipeCategories.map((c) => String(c))
             : undefined,
           isActive: payload.isActive === undefined ? undefined : Boolean(payload.isActive),
           items: parseTemplateItemsBody(payload.items),

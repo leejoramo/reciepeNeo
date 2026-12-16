@@ -246,6 +246,10 @@ function initTasksToday(): void {
     const isActioned = item.state !== 'open'
     const belowBadge =
       !isActioned && isBelowPar ? '<span class="tasks-pill is-warn">Below par</span>' : ''
+    const earlierBadge =
+      !isActioned && pc?.checkedEarlierToday
+        ? `<span class="tasks-pill is-ok">✓ Checked ${escapeHtml(pc.checkedEarlierToday.doneAtDisplay)} by ${escapeHtml(pc.checkedEarlierToday.actorName)} · ${escapeHtml(pc.checkedEarlierToday.outcomeLabel)}</span>`
+        : ''
     const outcomeBadge =
       item.state === 'prep_added'
         ? `<span class="tasks-pill is-accent">${doneLabel}</span>`
@@ -285,6 +289,7 @@ function initTasksToday(): void {
           <div class="tasks-item-meta">
             <strong class="tasks-item-title">${escapeHtml(item.title)}</strong>
             ${belowBadge}
+            ${earlierBadge}
             ${outcomeBadge}
           </div>
           ${parMeta ? `<small class="tasks-muted">${escapeHtml(parMeta)}</small>` : ''}
@@ -378,10 +383,31 @@ function initTasksToday(): void {
     const skipPct = run.totalCount > 0 ? Math.round((run.skippedCount / run.totalCount) * 100) : 0
     const completed = run.status === 'completed'
 
+    let itemsListHtml = ''
+    if (isExpanded) {
+      const distinctLocs = new Set(
+        run.items
+          .filter((it) => it.kind === 'par_check' && it.parContext?.locationPath)
+          .map((it) => it.parContext!.locationPath!),
+      )
+      const showLocHeaders = distinctLocs.size > 1
+      let lastLoc: string | null = '__init__'
+      const rowsHtml: string[] = []
+      for (const it of run.items) {
+        if (showLocHeaders && it.kind === 'par_check') {
+          const curLoc = it.parContext?.locationPath || 'Unassigned location'
+          if (curLoc !== lastLoc) {
+            rowsHtml.push(`<li class="tasks-loc-divider">📦 ${escapeHtml(curLoc)}</li>`)
+            lastLoc = curLoc
+          }
+        }
+        rowsHtml.push(it.kind === 'par_check' ? renderParRow(it) : renderStandardRow(it, false))
+      }
+      itemsListHtml = `<ul class="tasks-item-list">${rowsHtml.join('')}</ul>`
+    }
+
     const itemsHtml = isExpanded
-      ? `<ul class="tasks-item-list">
-          ${run.items.map((it) => (it.kind === 'par_check' ? renderParRow(it) : renderStandardRow(it, false))).join('')}
-        </ul>
+      ? `${itemsListHtml}
         ${
           config.canWork
             ? `<form class="tasks-adhoc-form" data-adhoc-form="${run.id}">

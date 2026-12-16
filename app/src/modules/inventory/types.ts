@@ -100,6 +100,8 @@ export interface InventoryItem {
   status: StockStatus
   recipeCount?: number
   conversions?: InventoryUnitConversion[]
+  /** Normalized station/purpose tags (e.g. `coffee-bar`, `syrups`, `sandwich-line`). */
+  tags?: string[]
   /** Setup gaps (missing count unit, par, batch yield, or source recipe) surfaced for managers. */
   setupIssues?: InventorySetupIssue[]
 }

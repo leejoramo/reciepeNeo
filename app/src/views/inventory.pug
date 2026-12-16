@@ -47,6 +47,11 @@ block content
           href=url('/inventory?tab=unmatched'),
           class=(activeTab === 'unmatched' ? 'is-active' : '')
         )= `Unmatched in Recipes (${unmatchedEntries.length})`
+      if canManage
+        a.inventory-tab(
+          href=url('/inventory?tab=locations'),
+          class=(activeTab === 'locations' ? 'is-active' : '')
+        )= `Locations (${locations.length})`
 
     if activeTab === 'stock'
       form.inventory-search-form(method="GET", action=url('/inventory'))
@@ -183,6 +188,10 @@ block content
                     a.inventory-item-link(href=url(`/inventory/${encodeURIComponent(item.slug)}`))= item.name
                     if item.location_path
                       small.inventory-location-meta= item.location_path
+                    if item.tags && item.tags.length > 0
+                      .tasks-item-meta
+                        each tg in item.tags
+                          span.tasks-pill.is-muted= `#${tg}`
                     if item.setupIssues && item.setupIssues.length > 0
                       .tasks-item-meta
                         each iss in item.setupIssues
@@ -197,13 +206,73 @@ block content
                       +stockAdjuster({
                         slug: item.slug,
                         name: item.name,
-                        defaultMode: 'add',
+                        defaultMode: '',
+                        resetModeOnSubmit: true,
                         defaultReceiveQty: item.default_receive_qty,
                         defaultReceiveUnit: item.defaultReceiveUnit,
                         defaultCountUnit: item.defaultCountUnit,
                         unitOptions: item.unitOptions,
                         compact: true,
                       })
+
+    else if activeTab === 'locations' && canManage
+      section.locations-manager(data-locations-manager="true")
+        .tasks-section-header
+          div
+            h2 Storage Locations &amp; Walk Order
+            p.inventory-help-text Use <strong>Visual Tree</strong> to rename in-place or reorder, or switch to <strong>Markdown Outline</strong> for fast bulk entry. Top-to-bottom order sets your kitchen walk order on Par Checks.
+          .tasks-filter-tabs(role="tablist", aria-label="Location editor mode")
+            button.tasks-tab-btn.is-active(type="button", role="tab", data-loc-mode-tab="tree", aria-selected="true") Visual Tree
+            button.tasks-tab-btn(type="button", role="tab", data-loc-mode-tab="markdown", aria-selected="false") Markdown Outline
+
+        //- Visual Tree Panel
+        .locations-tree-panel(data-loc-panel="tree")
+          form.tasks-step-add-bar(data-add-root-location-form="true")
+            label.sr-only(for="new-root-loc") Add top-level room
+            input#new-root-loc(type="text", name="name", required, placeholder="Add top-level room (e.g. Kitchen, Pantry, Walk-In)...")
+            button.outline(type="submit") + Add Room
+
+          if !locationTree || locationTree.length === 0
+            p.tasks-empty No storage locations yet. Add a room above or switch to Markdown Outline to paste your whole layout at once.
+          else
+            ul.locations-tree-list(data-locations-tree-list="true")
+              each loc, idx in locationTree
+                li.location-tree-row(
+                  data-location-id=loc.id,
+                  data-location-depth=loc.depth,
+                  data-location-type=loc.location_type,
+                  style=`padding-left: ${(loc.depth - 1) * 1.4 + 0.75}rem`
+                )
+                  .location-tree-main
+                    span.tasks-pill.is-muted= loc.location_type
+                    strong.location-tree-name= loc.name
+                    if loc.itemCount > 0
+                      a.tasks-pill.is-accent(href=url(`/inventory?location=${loc.id}`))= `${loc.itemCount} item${loc.itemCount === 1 ? '' : 's'}`
+                    if loc.templateCount > 0
+                      span.tasks-pill.is-muted= `${loc.templateCount} checklist${loc.templateCount === 1 ? '' : 's'}`
+                  .tasks-template-actions
+                    button.outline.tasks-btn-sm(type="button", data-action="loc-move-up", data-loc-id=loc.id, disabled=(idx === 0), title="Move up") ↑
+                    button.outline.tasks-btn-sm(type="button", data-action="loc-move-down", data-loc-id=loc.id, disabled=(idx === locationTree.length - 1), title="Move down") ↓
+                    if loc.depth < 4
+                      button.outline.tasks-btn-sm(type="button", data-action="loc-add-child", data-loc-id=loc.id, data-loc-depth=loc.depth, data-loc-name=loc.name) + Sub
+                    button.outline.tasks-btn-sm(type="button", data-action="loc-rename", data-loc-id=loc.id, data-loc-name=loc.name) Rename
+                    button.outline.tasks-btn-sm.is-danger(type="button", data-action="loc-delete", data-loc-id=loc.id, data-loc-path=loc.full_path) Delete
+
+        //- Markdown Outline Panel
+        .locations-markdown-panel(data-loc-panel="markdown", hidden)
+          p.inventory-help-text Use Markdown headings: <code># Room</code>, <code>## Unit / Fridge</code>, <code>### Shelf / Station</code>, <code>#### Bin</code>. Matching paths keep their linked items automatically.
+          form.locations-md-form(data-locations-md-form="true")
+            label.sr-only(for="locations-md-textarea") Locations Markdown outline
+            textarea#locations-md-textarea(
+              name="markdown",
+              rows="16",
+              style="font-family: monospace;",
+              placeholder="# Kitchen\n## syrup fridge\n## panini station\n### panini fridge\n### panini shelf\n# Pantry\n## Shelf 1\n## Bins\n### Sugar"
+            )= locationsMarkdown
+            .tasks-dynamic-preview(data-loc-md-preview="true", hidden)
+            .tasks-form-actions
+              button.outline(type="button", data-action="preview-loc-md") Preview Changes
+              button.tasks-btn-primary(type="submit") Save Outline
 
     else
       if unmatchedEntries.length === 0

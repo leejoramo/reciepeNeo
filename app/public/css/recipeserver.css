@@ -4464,6 +4464,7 @@ form.stock-adjuster {
 }
 
 [role='group'].stock-adjuster-modes,
+[role='radiogroup'].stock-adjuster-modes,
 .stock-adjuster-modes {
   display: inline-flex;
   align-items: stretch;
@@ -4477,6 +4478,7 @@ form.stock-adjuster {
 }
 
 form.stock-adjuster [role='group'].stock-adjuster-modes > button.stock-mode-btn,
+form.stock-adjuster [role='radiogroup'].stock-adjuster-modes > button.stock-mode-btn,
 form.stock-adjuster button.stock-mode-btn {
   display: inline-flex;
   align-items: center;
@@ -4533,10 +4535,20 @@ form.stock-adjuster button.stock-mode-btn:hover,
   background: var(--rs-chip-accent-bg);
 }
 
+form.stock-adjuster [role='group'].stock-adjuster-modes > button.stock-mode-btn.is-active,
+form.stock-adjuster [role='radiogroup'].stock-adjuster-modes > button.stock-mode-btn.is-active,
+form.stock-adjuster [role='radiogroup'].stock-adjuster-modes > button.stock-mode-btn[aria-checked='true'],
 form.stock-adjuster button.stock-mode-btn.is-active,
+.bulk-mode-bar [role='group'].stock-adjuster-modes > button.stock-mode-btn.is-active,
 .bulk-mode-bar button.stock-mode-btn.is-active {
   background: var(--pico-primary-background);
   color: var(--pico-primary-inverse);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+form.stock-adjuster button.stock-adjuster-submit:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .stock-adjuster-inputs {
@@ -5634,6 +5646,17 @@ textarea.tiptap-source[hidden] {
   padding: 0;
 }
 
+.tasks-loc-divider {
+  padding: 0.35rem 0.9rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.75;
+  background: rgba(128, 128, 128, 0.1);
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.18));
+}
+
 .tasks-item-row {
   display: flex;
   align-items: center;
@@ -6285,4 +6308,40 @@ textarea.tiptap-source[hidden] {
 
 .inventory-weekday-pars {
   margin: 0.6rem 0;
+}
+
+.locations-tree-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.28));
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+.location-tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.16));
+}
+
+.location-tree-row:first-child {
+  border-top: 0;
+}
+
+.location-tree-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.locations-md-form textarea {
+  width: 100%;
+  font-size: 0.92rem;
+  line-height: 1.5;
 }

@@ -6,7 +6,8 @@ import { Elysia } from 'elysia'
 import { buildUserAvatarUrl } from '@/auth/avatarService'
 import { listRbacOverview } from '@/auth/rbacService'
 import { type AuthUser, requirePermission, userHasPermissionForScope } from '@/guards/auth'
-import { listLocations } from '@/modules/inventory/inventoryService'
+import { listAllInventoryTags, listLocations } from '@/modules/inventory/inventoryService'
+import { listCategories } from '@/modules/recipes/storage'
 import {
   getChecklistTemplateById,
   listChecklistTemplates,
@@ -107,6 +108,8 @@ export const tasksWebRoutes = new Elysia({ prefix: '/tasks' })
         activeTasksTab: 'templates',
         template: null,
         locations: listLocations(),
+        availableTags: listAllInventoryTags(),
+        recipeCategories: listCategories(),
         linkOptions: getLinkOptions(),
         canManage: true,
       })
@@ -132,6 +135,8 @@ export const tasksWebRoutes = new Elysia({ prefix: '/tasks' })
         activeTasksTab: 'templates',
         template,
         locations: listLocations(),
+        availableTags: listAllInventoryTags(),
+        recipeCategories: listCategories(),
         linkOptions: getLinkOptions(),
         canManage: true,
       })

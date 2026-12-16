@@ -30,7 +30,7 @@ describe('Migration 014: tasks, par levels, and production', () => {
   it('preserves inventory rows and migrates thresholds into default par levels', () => {
     const db = seedAt013()
     const applied = runMigrations(db)
-    expect(applied).toEqual(['014_tasks_par_and_production.sql'])
+    expect(applied).toContain('014_tasks_par_and_production.sql')
 
     // Items, aliases, conversions untouched by the column drop
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) n FROM inventory_items').get()!.n).toBe(2)

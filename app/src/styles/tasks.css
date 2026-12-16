@@ -223,6 +223,17 @@
   padding: 0;
 }
 
+.tasks-loc-divider {
+  padding: 0.35rem 0.9rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.75;
+  background: rgba(128, 128, 128, 0.1);
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.18));
+}
+
 .tasks-item-row {
   display: flex;
   align-items: center;
@@ -874,4 +885,40 @@
 
 .inventory-weekday-pars {
   margin: 0.6rem 0;
+}
+
+.locations-tree-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.28));
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+.location-tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.16));
+}
+
+.location-tree-row:first-child {
+  border-top: 0;
+}
+
+.location-tree-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.locations-md-form textarea {
+  width: 100%;
+  font-size: 0.92rem;
+  line-height: 1.5;
 }

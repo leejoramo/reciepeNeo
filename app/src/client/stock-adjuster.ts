@@ -23,17 +23,23 @@ export interface StockAdjusterConfig {
   unitOptions: DynamicUnitOption[]
 }
 
-function setFormMode(form: HTMLFormElement, mode: 'add' | 'use' | 'set'): void {
+function setFormMode(form: HTMLFormElement, mode: 'add' | 'use' | 'set' | ''): void {
   form.dataset.mode = mode
   const buttons = form.querySelectorAll<HTMLButtonElement>('[data-sa-mode]')
   for (const b of buttons) {
-    const active = b.dataset.saMode === mode
+    const active = mode !== '' && b.dataset.saMode === mode
     b.classList.toggle('is-active', active)
-    b.setAttribute('aria-pressed', String(active))
+    b.setAttribute('aria-checked', String(active))
+  }
+
+  const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]')
+  if (submitBtn) {
+    submitBtn.disabled = !mode
+    submitBtn.title = !mode ? 'Select +, −, or = first' : 'Apply update'
   }
 
   // Auto-switch unit to the item's preferred receive or count unit unless user explicitly chose one
-  if (form.dataset.unitTouched !== 'true') {
+  if (mode && form.dataset.unitTouched !== 'true') {
     const unitSel = form.querySelector<HTMLSelectElement>('select[name="unit"]')
     const targetUnit =
       mode === 'add' ? form.dataset.defaultReceiveUnit || '' : form.dataset.defaultCountUnit || ''
@@ -117,6 +123,7 @@ function initStockAdjusters(): void {
       if (!form) {
         return
       }
+      setFormMode(form, 'add')
       const defQty = Number(form.dataset.defaultReceiveQty || 0)
       const defUnit = form.dataset.defaultReceiveUnit || ''
       const qtyInput = form.querySelector<HTMLInputElement>('input[name="qty"]')
@@ -190,7 +197,11 @@ function initStockAdjusters(): void {
     event.preventDefault()
 
     const slug = form.dataset.slug || ''
-    const mode = (form.dataset.mode || 'add') as 'add' | 'use' | 'set'
+    const rawMode = form.dataset.mode || ''
+    if (rawMode !== 'add' && rawMode !== 'use' && rawMode !== 'set') {
+      return
+    }
+    const mode: 'add' | 'use' | 'set' = rawMode
     const qtyInput = form.querySelector<HTMLInputElement>('input[name="qty"]')
     const unitSel = form.querySelector<HTMLSelectElement>('select[name="unit"]')
     const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]')
@@ -234,6 +245,9 @@ function initStockAdjusters(): void {
     }
     form.dataset.unitTouched = 'false'
     form.dataset.qtyTouched = 'false'
+    if (form.dataset.resetModeOnSubmit === 'true') {
+      setFormMode(form, '')
+    }
 
     const { item, transaction } = res.data
     const escaped = CSS.escape(slug)

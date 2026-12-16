@@ -27,28 +27,26 @@ This document specifies the architecture, data models, RBAC scopes, and UI patte
 
 ---
 
-## 3. Unified Inventory System (`app/src/modules/inventory/`) — ✅ Phase 1 Implemented (Phases 2–4 Planned)
+## 3. Unified Inventory System (`app/src/modules/inventory/`) — ✅ Implemented (Phases 1–2 + Locations & Tags)
 
-- **Storage Backend:** Unified SQLite core (`006_inventory_core.sql`, `007_inventory_units_and_defaults.sql`, `008_inventory_default_receive_qty.sql`) supporting `ingredient` (live) and future `prepared`, `consumable`, and `tool` domains + hierarchical `room › unit › shelf › bin` locations.
-- **Phase 1 Shipped:** 4-bucket heuristic recipe ingredient extractor (`(...)` ignore filtering, malformed 1-click fixes, typo suggestions), Unmatched Review Inbox (**Ignore Always** + **Ignore via ()** + **Restore**), reusable `+stockAdjuster` widget (`[ + | − | = ]`), multi-line Pack & Unit Conversions (`bag, 50 lbs`, `case, 32`, `case, 6, 1 gal`), Default Receive (+) Amount with auto-learn & 1-tap pills, toggleable Bulk Update Mode (`/inventory?mode=bulk`) & Bulk Merge, sub-millisecond dotted-underline recipe highlighting with circle-slash out-of-stock icons, and 1-click scale-aware "Made This" production deduction with Undo.
-- **Next Phases:** See [Inventory System Framework](inventory_system_framework.md) for Phases 2–4 (Produced Recipes, Non-Recipe Consumables, and Tools/Equipment with Locations).
-
----
-
-## 4. Task Lists (`app/src/modules/tasks/`)
-
-- **Storage Backend:** SQLite (`006_tasks.sql`):
-  - `task_lists (id, name, scope_slug, description, created_by, created_at)`
-  - `tasks (id, list_id, title, notes, status, due_date, assigned_user_id, created_by, completed_at, created_at)`
-- **RBAC Scope:** `/tasks` and `/tasks/<scope_slug>`.
-- **UI & Interactions:**
-  - Instant completion checkbox toggle via `PATCH /api/tasks/:id/toggle` (`ApiClient`), due-date Mountain Time formatting, assignee filter, and overdue highlighting.
+- **Storage Backend:** Unified SQLite core (`006_inventory_core.sql` through `008`, plus `014_tasks_par_and_production.sql`, `015_inventory_tags_and_dynamic_filters.sql`, and `016_inventory_location_sort_order.sql`) supporting `ingredient`, `prepared`, `consumable`, and `tool` domains, unified `inventory_par_levels` (default + Sun–Sat overrides), `#tags`, and ordered hierarchical `room › unit › shelf › bin` storage locations.
+- **Features Shipped:** 4-bucket heuristic recipe ingredient extractor (`(...)` ignore filtering, malformed 1-click fixes, typo suggestions), Unmatched Review Inbox (**Ignore Always** + **Ignore via ()** + **Restore**), reusable radio-mode `+stockAdjuster` widget (`[ + | − | = ]`), mode-specific item Settings (Purchased vs. Prepared vs. Tool), two-way Recipe ↔ Prepared Inventory linkage & "Made This" finished-goods stock logging, `Needs Setup` filter tab, `#tags` management, and `/inventory?tab=locations` Visual Tree + Markdown Outline Storage Location Manager with physical walk-order sorting.
+- **Deferred Enhancements:** Separate Reorder Point & vendor ordering workflows, plus dedicated Consumables/Tools UX polish (see [Inventory System Framework](inventory_system_framework.md)).
 
 ---
 
-## 5. Calendar (`app/src/modules/calendar/`)
+## 4. Mobile-First Tasks & Checklists (`app/src/modules/tasks/`) — ✅ Implemented
 
-- **Storage Backend:** SQLite (`007_calendar.sql`):
+- **Storage Backend:** SQLite migrations `014_tasks_par_and_production.sql` and `015_inventory_tags_and_dynamic_filters.sql` (`checklist_templates`, `checklist_template_items`, `checklist_runs`, `work_items`, `work_reasons`).
+- **RBAC Scope:** `/tasks` (`tasks:read`, `tasks:work`, `tasks:assign`, `tasks:manage`).
+- **Features Shipped:** Opening/Mid-Shift/Closing checklists, multi-axis Dynamic Inventory Par Checks (filtered by Item Types + Location tree + `#tags` + Recipe Categories, sorted in physical walk order with room dividers and live cross-checklist `✓ Checked Xm ago` overlap badges), always-visible inline stock counters, 1-tap `Good` / `+ Prep` / `+ Restock` actions using recipe `defaultScales`, business-day rollover (`America/Denver`, default 4am), History audit view, Homepage "My Tasks" strip, and mobile bottom navigation bar.
+- **Deferred Enhancements:** Shared kitchen tablet mode ("Who did this?" quick-pick), Maintenance & Training checklist presets/photo proof, interval ("every N days") schedules, and live sync/refresh for already-spawned Dynamic Par runs.
+
+---
+
+## 5. Calendar (`app/src/modules/calendar/`) — Planned
+
+- **Storage Backend:** SQLite (`017_calendar.sql`):
   - `calendar_events (id, title, category, starts_at, ends_at, all_day, location, recipe_id, notes, created_by, created_at)`
 - **RBAC Scope:** `/calendar`.
 - **UI & Interactions:**

@@ -87,30 +87,30 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ---
 
 ## 6. Phase B — Production Readiness & Deployment
-> Full deployment specification: [`docs/phase_b_production_deployment.md`](docs/phase_b_production_deployment.md)
+> Full deployment specification: [`docs/phase_b_production_deployment.md`](docs/phase_b_production_deployment.md) · On-prem 2-node runbook & scripts: [`docs/deployment/README.md`](docs/deployment/README.md)
 
 - [ ] **B1. Production Container (`Containerfile.prod` & `start-prod.fish`)**
   - Multi-stage minimal Bun image (no Playwright/dev tools), non-root user, `TZ=America/Denver`, `/heartbeat` healthcheck, and fail-closed `APP_ENV=production` / `AUTH_ENABLED=true` / `SESSION_SECRET` / OIDC env injection.
-- [ ] **B2. Reverse Proxy (`nginx/recipeNeo.prod.conf`)**
-  - TLS termination, `APP_PREFIX=""` at `/`, `X-Real-IP` / `X-Forwarded-For` forwarding, `/login` Nginx `limit_req_zone`, and proxying all image routes through Elysia (no static bypass).
+- [ ] **B2. Reverse Proxy (`nginx/recipeNeo.prod.conf` or `docs/deployment/configs/Caddyfile`)**
+  - On-prem Caddy config shipped in `docs/deployment/configs/Caddyfile`; Nginx production config (`nginx/recipeNeo.prod.conf`) still pending if deploying behind Nginx.
 - [ ] **B3. Online SQLite & Git Backups (`rs_tools backup-db`)**
   - Implement `VACUUM INTO` online SQLite backup CLI with Mountain Time filenames, `PRAGMA integrity_check`, rolling retention, and scheduled `recipes/` Git backup push.
 - [ ] **B4. Ansible Deployment Playbooks (`app/ansible/`)**
-  - Provision host directories, rootless Podman Quadlet (`systemd`), Nginx TLS config, daily backup timers, and post-deploy smoke test.
+  - Provision host directories, rootless Podman Quadlet (`systemd`), reverse proxy TLS config, daily backup timers, and post-deploy smoke test (optional alongside `docs/deployment/scripts/`).
 
 ---
 
 ## 7. Phase C — Future CMS & Personal Hub Modules
 > Full module specifications: [`docs/phase_c_cms_modules.md`](docs/phase_c_cms_modules.md)
 
-- [ ] **C1. Blog / Plain Content Pages (`src/modules/blog/`)**
-  - Built on the generic lossless `MarkdownDocumentStore` + `ContentService` (`schema.json` + `workflow.md`, `/blog` scope) with reverse-chronological `published_at` sorting.
+- [x] **C1. Blog / Plain Content Pages & Procedures (`src/modules/{blog-entry,page,procedure}/`)**
+  - Built on unified `/content` Git repository (`BundleStorage`, `SectionRegistry`, `TypeRegistry`, `ViewRegistry`, Dublin Core `guid`/`type`/`created`, co-located attachments, and unified Zod v4 validation) with `/admin/navigation` & unified RBAC scopes.
 - [x] **C2. Comments on Content & Multi-Type Notification Hub (`src/modules/comments/`, `src/modules/notifications/`)**
   - Co-located Git-committed `comments.md` per content bundle (`## YYYY-MM-DD HH:MM:SS · @author · id:c_<hex>`), inline-only Tiptap `comment` preset + `@mention` autocomplete, strict Bun native `HTMLRewriter` sanitization, `Archived` read-only lock, and O(1) incremental `commentCount` cache updates.
-  - Extensible SQLite migration `004_notifications_and_mentions.sql` (`notification_events`, `user_notification_receipts`, `user_notification_watermarks`, `user_muted_targets`, `user_feed_tokens`), `/notifications` hub (Needs Acknowledgment / Unread / Read / All tabs, bulk mark-read preserving direct `@mentions`, inline acknowledgment with `✓ Seen by` receipts, per-item thread mute with `@mention` break-through), private per-user revocable Atom 1.0 RSS feeds (`/feeds/notifications/:token.atom`), installable PWA (`manifest.webmanifest` + `sw.js`), and header Bell badge.
-- [ ] **C3. Simple Inventory System (`src/modules/inventory/`)**
-  - SQLite migration `005_inventory.sql`, `/inventory` scope, low-stock threshold alerts, inline `+numberStepper` quantity updates via `ApiClient`, and `schema.json` create/edit forms.
-- [ ] **C4. Task Lists (`src/modules/tasks/`)**
-  - SQLite migration `006_tasks.sql`, `/tasks` scope, instant checkbox completion toggle via `ApiClient`, assignee filter, and Mountain Time due-date highlighting.
+  - Extensible SQLite migration `004_notifications_and_mentions.sql` (`notification_events`, `user_notification_receipts`, `user_notification_watermarks`, `user_muted_targets`, `user_feed_tokens`), `/notifications` hub (Needs Action / All tabs, inline acknowledgment with `✓ Seen by` receipts, confirmation tracking, per-item thread mute with `@mention` break-through), private per-user revocable Atom 1.0 RSS feeds (`/feeds/notifications/:token.atom`), installable PWA (`manifest.webmanifest` + `sw.js`), and header Bell badge.
+- [x] **C3. Unified Inventory System & Storage Locations (`src/modules/inventory/`)**
+  - SQLite migrations `006`–`008` + `014`–`016` (`inventory_items`, `inventory_par_levels`, `inventory_transactions`, `inventory_locations`, `inventory_item_tags`), `/inventory` scope, Purchased/Prepared/Consumable/Tool item types, Recipe ↔ Prepared Inventory linkage & "Made This" production stock loop, Quick Update radio-button `+`/`−`/`=` adjuster, `#tags`, `Needs Setup` filter, and Visual Tree + Markdown Outline Storage Location Manager (`/inventory?tab=locations`).
+- [x] **C4. Mobile-First Tasks & Checklists Tool (`src/modules/tasks/`)**
+  - SQLite migrations `014`–`015` (`checklist_templates`, `checklist_template_items`, `checklist_runs`, `work_items`, `work_reasons`), `/tasks` RBAC (`tasks:read|work|assign|manage`), Opening/Mid-Shift/Closing & multi-axis Dynamic Par Checklists (Item Types + Location tree + `#tags` + Recipe Categories), cross-checklist overlap badges, unified Par Levels with Sun–Sat overrides, 1-tap `+ Prep`/`+ Restock` work items, and mobile bottom bar.
 - [ ] **C5. Calendar (`src/modules/calendar/`)**
-  - SQLite migration `007_calendar.sql`, `/calendar` scope, Mountain Time monthly/agenda views, optional recipe meal-planning links, and authenticated `.ics` feed export.
+  - SQLite migration `017_calendar.sql`, `/calendar` scope, Mountain Time monthly/agenda views, optional recipe meal-planning links, and authenticated `.ics` feed export.

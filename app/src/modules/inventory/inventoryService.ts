@@ -275,11 +275,75 @@ export function computeInventorySetupIssues(
   return issues
 }
 
+/**
+ * Normalizes a list or comma-separated string of inventory `#tags` into clean lowercase slugs.
+ *
+ * @param raw - Array of tag strings or comma-separated string
+ * @returns Deduplicated sorted array of normalized tags (without leading `#`)
+ */
+export function normalizeInventoryTags(raw: string | readonly string[] | null | undefined): string[] {
+  if (!raw) {
+    return []
+  }
+  const parts = Array.isArray(raw) ? raw : String(raw).split(',')
+  const set = new Set<string>()
+  for (const part of parts) {
+    const clean = slugify(String(part).replace(/^#+/, '').trim())
+    if (clean) {
+      set.add(clean)
+    }
+  }
+  return Array.from(set).sort()
+}
+
+/**
+ * Replaces all `#tags` on an inventory item atomically.
+ *
+ * @param itemId - Inventory item ID
+ * @param tags - Raw tag array or comma-separated string
+ * @param db - Optional SQLite database
+ * @returns Saved normalized tags
+ */
+export function setInventoryItemTags(
+  itemId: number,
+  tags: string | readonly string[],
+  db: Database = getDatabase(),
+): string[] {
+  const normalized = normalizeInventoryTags(tags)
+  db.transaction(() => {
+    db.query('DELETE FROM inventory_item_tags WHERE item_id = ?').run(itemId)
+    const stmt = db.query('INSERT OR IGNORE INTO inventory_item_tags (item_id, tag) VALUES (?, ?)')
+    for (const tag of normalized) {
+      stmt.run(itemId, tag)
+    }
+  })()
+  return normalized
+}
+
+/**
+ * Lists all distinct inventory `#tags` currently in use across active items.
+ *
+ * @param db - Optional SQLite database
+ * @returns Sorted array of tag strings
+ */
+export function listAllInventoryTags(db: Database = getDatabase()): string[] {
+  return db
+    .query<{ tag: string }, []>(
+      `SELECT DISTINCT t.tag
+         FROM inventory_item_tags t
+         JOIN inventory_items i ON i.id = t.item_id AND i.is_active = 1
+        ORDER BY t.tag ASC`,
+    )
+    .all()
+    .map((r) => r.tag)
+}
+
 function hydrateItemRow(
   row: RawItemRow,
   parQty: number | null,
   conversions?: InventoryUnitConversion[],
   parLevels?: InventoryParLevel[],
+  tags?: string[],
 ): InventoryItem {
   const convList = conversions ?? []
   return {
@@ -307,6 +371,7 @@ function hydrateItemRow(
     status: computeStockStatus(row.current_qty, parQty),
     recipeCount: row.recipe_count ?? 0,
     ...(conversions ? { conversions } : {}),
+    ...(tags ? { tags } : {}),
     setupIssues: computeInventorySetupIssues(row, parQty, convList),
   }
 }
@@ -375,11 +440,29 @@ export function listInventoryItems(
     convByItem.set(c.item_id, list)
   }
 
+  const allTags = db
+    .query<{ item_id: number; tag: string }, []>(
+      'SELECT item_id, tag FROM inventory_item_tags ORDER BY tag ASC',
+    )
+    .all()
+  const tagsByItem = new Map<number, string[]>()
+  for (const t of allTags) {
+    const list = tagsByItem.get(t.item_id) ?? []
+    list.push(t.tag)
+    tagsByItem.set(t.item_id, list)
+  }
+
   const businessDate = getCurrentBusinessDate(db)
   const parMap = getParMapForBusinessDate(businessDate, db)
 
   let items = rows.map((r) =>
-    hydrateItemRow(r, parMap.get(r.id) ?? null, convByItem.get(r.id) ?? []),
+    hydrateItemRow(
+      r,
+      parMap.get(r.id) ?? null,
+      convByItem.get(r.id) ?? [],
+      undefined,
+      tagsByItem.get(r.id) ?? [],
+    ),
   )
   if (opts.stockFilter === 'low') {
     items = items.filter((i) => i.status === 'low' || i.status === 'out')
@@ -435,7 +518,13 @@ export function getInventoryItemBySlug(
       'SELECT * FROM inventory_unit_conversions WHERE item_id = ? ORDER BY unit_name ASC',
     )
     .all(row.id)
-  const item = hydrateItemRow(row, parQty, conversions, parLevels)
+  const tags = db
+    .query<{ tag: string }, [number]>(
+      'SELECT tag FROM inventory_item_tags WHERE item_id = ? ORDER BY tag ASC',
+    )
+    .all(row.id)
+    .map((t) => t.tag)
+  const item = hydrateItemRow(row, parQty, conversions, parLevels, tags)
   const aliases = db
     .query<InventoryAlias, [number]>(
       'SELECT * FROM inventory_aliases WHERE item_id = ? ORDER BY alias_normalized ASC',
@@ -744,6 +833,7 @@ export interface UpdateInventoryItemInput {
   sourceRecipeId?: string | null
   batchYieldBaseQty?: number | null
   batchLabel?: string
+  tags?: string | string[]
   notes?: string
   isActive?: boolean
 }
@@ -930,6 +1020,9 @@ export function updateInventoryItem(
 
     if (nextDefaultPar !== undefined || scaledWeekdayPars !== undefined) {
       setParLevels(existing.id, nextDefaultPar, scaledWeekdayPars, db)
+    }
+    if (input.tags !== undefined) {
+      setInventoryItemTags(existing.id, input.tags, db)
     }
 
     const norm = normalizeIngredientName(nextName)
@@ -1336,7 +1429,9 @@ export function removeUnitConversion(conversionId: number, db: Database = getDat
  */
 export function listLocations(db: Database = getDatabase()): InventoryLocation[] {
   return db
-    .query<InventoryLocation, []>('SELECT * FROM inventory_locations ORDER BY full_path ASC')
+    .query<InventoryLocation, []>(
+      'SELECT * FROM inventory_locations ORDER BY sort_order ASC, lower(full_path) ASC',
+    )
     .all()
 }
 
@@ -2174,6 +2269,8 @@ export interface SyncPreparedItemInput {
   parCount?: number | null
   /** Optional volume/weight per count unit (e.g. `"500 ml"`, `"1 qt"`, `"450 g"`). */
   unitSizeExpression?: string
+  /** Optional initial `#tags` seeded from the recipe's tags + category when creating a new item. */
+  initialTags?: string[]
   locationId?: number | null
 }
 
@@ -2313,7 +2410,14 @@ export function syncPreparedItemForRecipe(
           actorUserId,
           db,
         )
-        return updateInventoryItem(created.slug, { defaultCountUnit: countUnit }, db)
+        return updateInventoryItem(
+          created.slug,
+          {
+            defaultCountUnit: countUnit,
+            ...(input.initialTags && input.initialTags.length > 0 ? { tags: input.initialTags } : {}),
+          },
+          db,
+        )
       })()
 
   // 4. Register custom unit conversion (`1 bottle = 500 ml`, or `1 ninth pan = 1 each`)

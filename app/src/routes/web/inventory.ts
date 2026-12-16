@@ -18,6 +18,10 @@ import {
 } from '@/modules/inventory/inventoryService'
 import { formatStockQuantity, getUnitOptionsForItem, normalizeUnitName, resolveDefaultUnit } from '@/modules/inventory/units'
 import { listRecipeSummaries } from '@/modules/recipes/storage'
+import {
+  exportLocationsToMarkdown,
+  listLocationsWithCounts,
+} from '@/modules/inventory/locationService'
 import { getDescendantLocationIds } from '@/modules/tasks/checklistService'
 
 function ensureInitialRecipeSync(): void {
@@ -43,7 +47,12 @@ export const webInventoryRoutes = new Elysia()
       const canManage = userHasPermissionForScope(user, 'inventory:manage', '/inventory')
       const canEditRecipes = userHasPermissionForScope(user, 'content:edit', '/recipes')
       const canReviewUnmatched = canWrite || canEditRecipes
-      const tab = ctx.query.tab === 'unmatched' && canReviewUnmatched ? 'unmatched' : 'stock'
+      const tab =
+        ctx.query.tab === 'unmatched' && canReviewUnmatched
+          ? 'unmatched'
+          : ctx.query.tab === 'locations' && canManage
+            ? 'locations'
+            : 'stock'
       const isBulkMode = tab === 'stock' && canWrite && ctx.query.mode === 'bulk'
       const stockFilter =
         ctx.query.stock === 'low' || ctx.query.stock === 'out' || ctx.query.stock === 'setup'
@@ -86,13 +95,15 @@ export const webInventoryRoutes = new Elysia()
       const unmatchedEntries = getUnmatchedInbox()
       const ignoredLines = listIgnoredLines()
       const locations = listLocations()
+      const locationTree = canManage ? listLocationsWithCounts() : []
+      const locationsMarkdown = canManage ? exportLocationsToMarkdown() : ''
 
       const renderPug = (
         ctx as unknown as { renderPug: (v: string, d?: Record<string, unknown>) => string }
       ).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
       return renderPug('inventory.pug', {
-        title: isBulkMode ? 'Bulk Update · Inventory' : 'Inventory',
+        title: isBulkMode ? 'Bulk Update · Inventory' : tab === 'locations' ? 'Locations · Inventory' : 'Inventory',
         items,
         allItems,
         totalCount: allItems.length,
@@ -101,6 +112,8 @@ export const webInventoryRoutes = new Elysia()
         unmatchedEntries,
         ignoredLines,
         locations,
+        locationTree,
+        locationsMarkdown,
         activeTab: tab,
         isBulkMode,
         stockFilter,

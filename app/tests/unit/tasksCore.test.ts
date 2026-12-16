@@ -11,10 +11,12 @@ import {
   getInventoryItemBySlug,
   getParLevel,
   getProducedItemPreviewForRecipe,
+  listAllInventoryTags,
   listInventoryItems,
   logProduction,
   logRecipeProduction,
   resolvePrimaryDisplayUnit,
+  setInventoryItemTags,
   setParLevels,
   syncPreparedItemForRecipe,
   unlinkPreparedItemFromRecipe,
@@ -512,5 +514,93 @@ describe('Tasks Core: Business Day, Par Math, Rollover, State Engine, and Produc
     expect(issues.map((i) => i.code)).toEqual(['missing_count_unit', 'missing_par'])
     const needsSetupList = listInventoryItems({ stockFilter: 'setup' }, db)
     expect(needsSetupList.some((i) => i.slug === 'raw-cream')).toBe(true)
+  })
+
+  it('supports inventory #tags, multi-axis dynamic checklists (room-by-room walk order), and cross-checklist Checked Earlier Today awareness', () => {
+    const db = createTestDb()
+    const dryStorage = createLocation({ name: 'Dry Storage', locationType: 'room' }, db)
+    const walkIn = createLocation({ name: 'Walk-In Cooler', locationType: 'room' }, db)
+
+    const beans = createInventoryItem(
+      { name: 'Espresso Beans', itemType: 'ingredient', baseUnit: 'each', initialQty: 3, parQty: 5, locationId: dryStorage.id },
+      1,
+      db,
+    )
+    const syrup = createInventoryItem(
+      {
+        name: 'Vanilla Syrup',
+        itemType: 'prepared',
+        baseUnit: 'each',
+        initialQty: 1,
+        parQty: 4,
+        locationId: walkIn.id,
+        sourceRecipeId: 'syrups/vanilla-syrup',
+      },
+      1,
+      db,
+    )
+    setInventoryItemTags(beans.id, ['coffee-bar', 'daily-essentials'], db)
+    setInventoryItemTags(syrup.id, ['coffee-bar', 'syrups'], db)
+    expect(listAllInventoryTags(db)).toEqual(['coffee-bar', 'daily-essentials', 'syrups'])
+
+    // Multi-axis filter by #coffee-bar pulls across Dry Storage + Walk-In, sorted room-by-room
+    const coffeePreview = previewDynamicParItems([], null, undefined, db, { tags: ['coffee-bar'] })
+    expect(coffeePreview.items.map((i) => i.name)).toEqual(['Espresso Beans', 'Vanilla Syrup'])
+    expect(coffeePreview.items.map((i) => i.location_path)).toEqual(['Dry Storage', 'Walk-In Cooler'])
+
+    // Recipe category filter pulls only 'syrups/*' prepared items
+    const syrupCatPreview = previewDynamicParItems([], null, undefined, db, {
+      recipeCategories: ['syrups'],
+    })
+    expect(syrupCatPreview.items.map((i) => i.name)).toEqual(['Vanilla Syrup'])
+
+    // Overlapping checklists: Vanilla Syrup is in BOTH Coffee Bar (#coffee-bar) and Walk-In Check
+    createChecklistTemplate(
+      {
+        title: 'Coffee Bar Check',
+        category: 'inventory',
+        shiftWindow: 'opening',
+        scheduleType: 'daily',
+        sourceMode: 'inventory_par',
+        sourceTags: ['coffee-bar'],
+      },
+      1,
+      db,
+    )
+    createChecklistTemplate(
+      {
+        title: 'Walk-In Check',
+        category: 'inventory',
+        shiftWindow: 'mid_shift',
+        scheduleType: 'daily',
+        sourceMode: 'inventory_par',
+        sourceLocationId: walkIn.id,
+      },
+      1,
+      db,
+    )
+
+    const alice: AuthUser = {
+      id: 1,
+      username: 'alice',
+      email: 'a@t',
+      displayName: 'Alice',
+      groups: [],
+      roles: ['Writer'],
+      permissions: new Set<Permission>(),
+    }
+    const today1 = getTodayPayload(alice, false, db)
+    expect(today1.runs.length).toBe(2)
+    const coffeeSyrup = today1.runs[0]!.items.find((i) => i.inventory_item_id === syrup.id)!
+    // Check off Vanilla Syrup in Coffee Bar Check
+    setWorkItemState(coffeeSyrup.id, { state: 'good', version: coffeeSyrup.version }, 1, db)
+
+    // In Walk-In Check, Vanilla Syrup is still open but now shows checkedEarlierToday!
+    const today2 = getTodayPayload(alice, false, db)
+    const walkInSyrup = today2.runs[1]!.items.find((i) => i.inventory_item_id === syrup.id)!
+    expect(walkInSyrup.state).toBe('open')
+    expect(walkInSyrup.parContext?.checkedEarlierToday).not.toBeNull()
+    expect(walkInSyrup.parContext?.checkedEarlierToday?.actorName).toBe('@alice')
+    expect(walkInSyrup.parContext?.checkedEarlierToday?.outcomeLabel).toBe('Good')
   })
 })

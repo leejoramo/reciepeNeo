@@ -5,7 +5,7 @@
 
 import type { Database } from 'bun:sqlite'
 import { getDatabase } from '@/database/sqlite'
-import { getParLevel } from '@/modules/inventory/inventoryService'
+import { getParLevel, normalizeInventoryTags } from '@/modules/inventory/inventoryService'
 import type { BaseStockUnit, InventoryItemType, InventoryUnitConversion } from '@/modules/inventory/types'
 import { addBusinessDays, formatBusinessDateLabel, getBusinessWeekday, getCurrentBusinessDate } from '@/utils/businessDay'
 import { slugify } from '@/utils/pathSafety'
@@ -42,6 +42,8 @@ interface RawTemplateRow {
   source_location_id: number | null
   source_location_path?: string | null
   source_item_types_json: string
+  source_tags_json: string
+  source_recipe_categories_json: string
   sort_order: number
   is_active: number
   created_by_user_id: number | null
@@ -143,33 +145,58 @@ export interface DynamicParCandidate {
   name: string
   item_type: InventoryItemType
   base_unit: BaseStockUnit
+  location_path: string | null
   source_recipe_id: string | null
   batch_yield_base_qty: number | null
   par_qty: number | null
 }
 
+/** Optional extra filters for `previewDynamicParItems()`. */
+export interface DynamicParFilterExtras {
+  tags?: readonly string[]
+  recipeCategories?: readonly string[]
+}
+
 /**
- * Resolves all active inventory items matching a dynamic Par Check template's item-type
- * and storage-location filters (including child locations).
+ * Resolves all active inventory items matching a dynamic Par Check template's item-type,
+ * storage-location (including child shelves/bins), `#tags`, and recipe-category filters.
+ * Ordered room-by-room (`location_path`, then item name) so staff walk smoothly without zigzagging.
  *
- * @param itemTypes - Allowed item types (empty defaults to `['prepared']`)
+ * @param itemTypes - Allowed item types (empty allows all non-tool types when tags/categories/location are set, else `['prepared']`)
  * @param locationId - Optional root storage location ID
  * @param businessDate - Business date `YYYY-MM-DD` for par lookup
  * @param db - Optional SQLite database
- * @returns Matching items plus counts of items missing par or batch yield
+ * @param extras - Optional `#tags` and `recipeCategories` filters
+ * @returns Matching items plus counts of items missing par, batch yield, or count unit
  */
 export function previewDynamicParItems(
   itemTypes: readonly InventoryItemType[],
   locationId: number | null,
   businessDate?: string,
   db: Database = getDatabase(),
+  extras: DynamicParFilterExtras = {},
 ): {
   items: DynamicParCandidate[]
   missingParCount: number
   missingYieldCount: number
   missingCountUnitCount: number
 } {
-  const types: InventoryItemType[] = itemTypes.length > 0 ? [...itemTypes] : ['prepared']
+  const normTags = normalizeInventoryTags(extras.tags ?? [])
+  const normCats = Array.from(
+    new Set((extras.recipeCategories ?? []).map((c) => slugify(String(c))).filter(Boolean)),
+  )
+  const hasOtherFilter =
+    normTags.length > 0 ||
+    normCats.length > 0 ||
+    (locationId !== null && Number.isInteger(locationId) && locationId > 0)
+
+  const types: InventoryItemType[] =
+    itemTypes.length > 0
+      ? [...itemTypes]
+      : hasOtherFilter
+        ? ['prepared', 'ingredient', 'consumable']
+        : ['prepared']
+
   const where: string[] = ['i.is_active = 1']
   const params: (string | number)[] = []
 
@@ -182,6 +209,21 @@ export function previewDynamicParItems(
     params.push(...locIds)
   }
 
+  if (normTags.length > 0) {
+    where.push(
+      `EXISTS (SELECT 1 FROM inventory_item_tags t WHERE t.item_id = i.id AND t.tag IN (${normTags.map(() => '?').join(', ')}))`,
+    )
+    params.push(...normTags)
+  }
+
+  if (normCats.length > 0) {
+    const catClauses = normCats.map(() => 'i.source_recipe_id LIKE ?')
+    where.push(`(${catClauses.join(' OR ')})`)
+    for (const cat of normCats) {
+      params.push(`${cat}/%`)
+    }
+  }
+
   const rows = db
     .query<
       {
@@ -191,16 +233,21 @@ export function previewDynamicParItems(
         item_type: InventoryItemType
         base_unit: BaseStockUnit
         default_count_unit: string | null
+        location_path: string | null
         source_recipe_id: string | null
         batch_yield_base_qty: number | null
       },
       (string | number)[]
     >(
       `SELECT i.id, i.slug, i.name, i.item_type, i.base_unit, i.default_count_unit,
-              i.source_recipe_id, i.batch_yield_base_qty
+              loc.full_path AS location_path, i.source_recipe_id, i.batch_yield_base_qty
          FROM inventory_items i
+         LEFT JOIN inventory_locations loc ON loc.id = i.location_id
         WHERE ${where.join(' AND ')}
-        ORDER BY lower(i.name) ASC`,
+        ORDER BY CASE WHEN loc.id IS NULL THEN 1 ELSE 0 END ASC,
+                 COALESCE(loc.sort_order, 999999) ASC,
+                 lower(COALESCE(loc.full_path, '')) ASC,
+                 lower(i.name) ASC`,
     )
     .all(...params)
 
@@ -240,6 +287,7 @@ export function previewDynamicParItems(
       name: r.name,
       item_type: r.item_type,
       base_unit: r.base_unit,
+      location_path: r.location_path,
       source_recipe_id: r.source_recipe_id,
       batch_yield_base_qty: r.batch_yield_base_qty,
       par_qty: parQty,
@@ -349,6 +397,8 @@ function hydrateTemplate(
     source_location_id: row.source_location_id,
     source_location_path: row.source_location_path ?? null,
     source_item_types: parseJsonArray<InventoryItemType>(row.source_item_types_json),
+    source_tags: parseJsonArray<string>(row.source_tags_json),
+    source_recipe_categories: parseJsonArray<string>(row.source_recipe_categories_json),
     sort_order: row.sort_order,
     is_active: Boolean(row.is_active),
     created_by_user_id: row.created_by_user_id,
@@ -402,7 +452,10 @@ export function listChecklistTemplates(db: Database = getDatabase()): ChecklistT
   return rows.map((row) => {
     if (row.source_mode === 'inventory_par') {
       const types = parseJsonArray<InventoryItemType>(row.source_item_types_json)
-      const preview = previewDynamicParItems(types, row.source_location_id, date, db)
+      const preview = previewDynamicParItems(types, row.source_location_id, date, db, {
+        tags: parseJsonArray<string>(row.source_tags_json),
+        recipeCategories: parseJsonArray<string>(row.source_recipe_categories_json),
+      })
       return hydrateTemplate(row, undefined, {
         itemCount: preview.items.length,
         missingParCount: preview.missingParCount,
@@ -444,6 +497,10 @@ export function getChecklistTemplateById(
       row.source_location_id,
       undefined,
       db,
+      {
+        tags: parseJsonArray<string>(row.source_tags_json),
+        recipeCategories: parseJsonArray<string>(row.source_recipe_categories_json),
+      },
     )
     return hydrateTemplate(row, items, {
       itemCount: preview.items.length,
@@ -476,6 +533,8 @@ export interface SaveChecklistTemplateInput {
   sourceMode?: ChecklistSourceMode
   sourceLocationId?: number | null
   sourceItemTypes?: InventoryItemType[]
+  sourceTags?: string[]
+  sourceRecipeCategories?: string[]
   isActive?: boolean
   items?: TemplateItemInput[]
 }
@@ -533,9 +592,11 @@ export function createChecklistTemplate(
   const sourceItemTypes: InventoryItemType[] =
     Array.isArray(input.sourceItemTypes) && input.sourceItemTypes.length > 0
       ? input.sourceItemTypes
-      : sourceMode === 'inventory_par'
-        ? ['prepared']
-        : []
+      : []
+  const sourceTags = normalizeInventoryTags(input.sourceTags ?? [])
+  const sourceRecipeCategories = Array.from(
+    new Set((input.sourceRecipeCategories ?? []).map((c) => slugify(String(c))).filter(Boolean)),
+  )
   const isActive = input.isActive === false ? 0 : 1
   const now = formatMountainTimestamp()
 
@@ -550,8 +611,9 @@ export function createChecklistTemplate(
         `INSERT INTO checklist_templates
           (title, slug, description, category, shift_window, schedule_type, schedule_days_json,
            staff_can_start, source_mode, source_location_id, source_item_types_json,
+           source_tags_json, source_recipe_categories_json,
            sort_order, is_active, created_by_user_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         title,
@@ -565,6 +627,8 @@ export function createChecklistTemplate(
         sourceMode,
         sourceLocationId,
         JSON.stringify(sourceItemTypes),
+        JSON.stringify(sourceTags),
+        JSON.stringify(sourceRecipeCategories),
         nextOrder,
         isActive,
         actorUserId && actorUserId > 0 ? actorUserId : null,
@@ -651,6 +715,16 @@ export function updateChecklistTemplate(
     input.sourceLocationId !== undefined ? input.sourceLocationId : existing.source_location_id
   const nextTypes =
     input.sourceItemTypes !== undefined ? input.sourceItemTypes : existing.source_item_types
+  const nextTags =
+    input.sourceTags !== undefined
+      ? normalizeInventoryTags(input.sourceTags)
+      : existing.source_tags
+  const nextCats =
+    input.sourceRecipeCategories !== undefined
+      ? Array.from(
+          new Set(input.sourceRecipeCategories.map((c) => slugify(String(c))).filter(Boolean)),
+        )
+      : existing.source_recipe_categories
   const nextActive =
     input.isActive !== undefined ? (input.isActive ? 1 : 0) : existing.is_active ? 1 : 0
   const now = formatMountainTimestamp()
@@ -661,6 +735,7 @@ export function updateChecklistTemplate(
           SET title = ?, slug = ?, description = ?, category = ?, shift_window = ?,
               schedule_type = ?, schedule_days_json = ?, staff_can_start = ?,
               source_mode = ?, source_location_id = ?, source_item_types_json = ?,
+              source_tags_json = ?, source_recipe_categories_json = ?,
               is_active = ?, updated_at = ?
         WHERE id = ?`,
     ).run(
@@ -675,6 +750,8 @@ export function updateChecklistTemplate(
       nextSource,
       nextLoc,
       JSON.stringify(nextTypes),
+      JSON.stringify(nextTags),
+      JSON.stringify(nextCats),
       nextActive,
       now,
       templateId,
@@ -756,7 +833,10 @@ function spawnRunForTemplateTx(
 
   if (template.source_mode === 'inventory_par') {
     const types = parseJsonArray<InventoryItemType>(template.source_item_types_json)
-    const { items } = previewDynamicParItems(types, template.source_location_id, businessDate, db)
+    const { items } = previewDynamicParItems(types, template.source_location_id, businessDate, db, {
+      tags: parseJsonArray<string>(template.source_tags_json),
+      recipeCategories: parseJsonArray<string>(template.source_recipe_categories_json),
+    })
     let order = 10
     for (const item of items) {
       insertWork.run(

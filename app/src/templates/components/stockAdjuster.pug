@@ -7,7 +7,7 @@ mixin stockAdjuster(opts)
   - const o = opts || {}
   - const slug = o.slug || ''
   - const itemName = o.name || 'item'
-  - const mode = o.defaultMode || 'add'
+  - const mode = o.defaultMode !== undefined ? o.defaultMode : 'add'
   - const receiveQty = o.defaultReceiveQty != null ? String(o.defaultReceiveQty) : ''
   - const receiveUnit = o.defaultReceiveUnit || 'kg'
   - const countUnit = o.defaultCountUnit || 'kg'
@@ -21,30 +21,34 @@ mixin stockAdjuster(opts)
     data-stock-adjuster="true",
     data-slug=slug,
     data-mode=mode,
+    data-reset-mode-on-submit=(o.resetModeOnSubmit ? 'true' : 'false'),
     data-default-receive-qty=receiveQty,
     data-default-receive-unit=receiveUnit,
     data-default-count-unit=countUnit,
     class=(o.compact ? 'is-compact' : '')
   )
-    .stock-adjuster-modes(role="group", aria-label=`Adjustment mode for ${itemName}`)
+    .stock-adjuster-modes(role="radiogroup", aria-label=`Adjustment mode for ${itemName}`)
       button.stock-mode-btn(
         type="button",
+        role="radio",
         data-sa-mode="add",
-        aria-pressed=(mode === 'add' ? 'true' : 'false'),
+        aria-checked=(mode === 'add' ? 'true' : 'false'),
         class=(mode === 'add' ? 'is-active' : ''),
         title=(o.addTitle || 'Add / Receive stock')
       ) +
       button.stock-mode-btn(
         type="button",
+        role="radio",
         data-sa-mode="use",
-        aria-pressed=(mode === 'use' ? 'true' : 'false'),
+        aria-checked=(mode === 'use' ? 'true' : 'false'),
         class=(mode === 'use' ? 'is-active' : ''),
         title="Subtract / Use stock"
       ) −
       button.stock-mode-btn(
         type="button",
+        role="radio",
         data-sa-mode="set",
-        aria-pressed=(mode === 'set' ? 'true' : 'false'),
+        aria-checked=(mode === 'set' ? 'true' : 'false'),
         class=(mode === 'set' ? 'is-active' : ''),
         title="Set exact stock count"
       ) =
@@ -93,8 +97,9 @@ mixin stockAdjuster(opts)
             )= u.label
       button.stock-adjuster-submit(
         type="submit",
+        disabled=(!mode ? true : undefined),
         aria-label=`Apply stock update for ${itemName}`,
-        title="Apply update"
+        title=(!mode ? 'Select +, −, or = first' : 'Apply update')
       ) ✓
       if receiveQty
         button.outline.stock-quick-pill(

@@ -3492,6 +3492,7 @@ form.stock-adjuster {
 }
 
 [role='group'].stock-adjuster-modes,
+[role='radiogroup'].stock-adjuster-modes,
 .stock-adjuster-modes {
   display: inline-flex;
   align-items: stretch;
@@ -3505,6 +3506,7 @@ form.stock-adjuster {
 }
 
 form.stock-adjuster [role='group'].stock-adjuster-modes > button.stock-mode-btn,
+form.stock-adjuster [role='radiogroup'].stock-adjuster-modes > button.stock-mode-btn,
 form.stock-adjuster button.stock-mode-btn {
   display: inline-flex;
   align-items: center;
@@ -3561,10 +3563,20 @@ form.stock-adjuster button.stock-mode-btn:hover,
   background: var(--rs-chip-accent-bg);
 }
 
+form.stock-adjuster [role='group'].stock-adjuster-modes > button.stock-mode-btn.is-active,
+form.stock-adjuster [role='radiogroup'].stock-adjuster-modes > button.stock-mode-btn.is-active,
+form.stock-adjuster [role='radiogroup'].stock-adjuster-modes > button.stock-mode-btn[aria-checked='true'],
 form.stock-adjuster button.stock-mode-btn.is-active,
+.bulk-mode-bar [role='group'].stock-adjuster-modes > button.stock-mode-btn.is-active,
 .bulk-mode-bar button.stock-mode-btn.is-active {
   background: var(--pico-primary-background);
   color: var(--pico-primary-inverse);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+form.stock-adjuster button.stock-adjuster-submit:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .stock-adjuster-inputs {

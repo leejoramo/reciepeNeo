@@ -494,6 +494,7 @@ function initInventoryUi(): void {
         sourceRecipeId: String(fd.get('sourceRecipeId') || '').trim() || null,
         batchYieldBaseQty: rawBatchYield ? Number(rawBatchYield) : null,
         locationId: fd.get('locationId') ? Number(fd.get('locationId')) : null,
+        tags: String(fd.get('tags') || ''),
         notes: String(fd.get('notes') || ''),
       })
       if (res.ok) {
@@ -803,6 +804,202 @@ function initInventoryUi(): void {
       }
     }
   })
+
+  // Locations Manager (Visual Tree + Markdown Outline) on /inventory?tab=locations
+  const locManager = page.querySelector<HTMLElement>('[data-locations-manager="true"]')
+  if (locManager) {
+    const treePanel = locManager.querySelector<HTMLElement>('[data-loc-panel="tree"]')
+    const mdPanel = locManager.querySelector<HTMLElement>('[data-loc-panel="markdown"]')
+    const mdForm = locManager.querySelector<HTMLFormElement>('[data-locations-md-form="true"]')
+    const mdTextarea = mdForm?.querySelector<HTMLTextAreaElement>('textarea[name="markdown"]')
+    const mdPreviewEl = locManager.querySelector<HTMLElement>('[data-loc-md-preview="true"]')
+    const treeList = locManager.querySelector<HTMLElement>('[data-locations-tree-list="true"]')
+
+    locManager.addEventListener('click', async (event) => {
+      const target = event.target as HTMLElement | null
+      if (!target) {
+        return
+      }
+      const modeTab = target.closest<HTMLButtonElement>('[data-loc-mode-tab]')
+      if (modeTab) {
+        const mode = modeTab.dataset.locModeTab
+        locManager.querySelectorAll<HTMLButtonElement>('[data-loc-mode-tab]').forEach((b) => {
+          const active = b.dataset.locModeTab === mode
+          b.classList.toggle('is-active', active)
+          b.setAttribute('aria-selected', active ? 'true' : 'false')
+        })
+        if (treePanel) {
+          treePanel.hidden = mode !== 'tree'
+        }
+        if (mdPanel) {
+          mdPanel.hidden = mode !== 'markdown'
+        }
+        return
+      }
+
+      const btn = target.closest<HTMLButtonElement>('[data-action]')
+      if (!btn) {
+        return
+      }
+      const action = btn.dataset.action
+
+      if (action === 'preview-loc-md' && mdTextarea && mdPreviewEl) {
+        const res = await apiClient.post<{
+          added: string[]
+          kept: string[]
+          removedEmpty: Array<{ fullPath: string }>
+          removedInUse: Array<{ fullPath: string; itemCount: number; templateCount: number }>
+          totalInOutline: number
+        }>('/api/inventory/locations/markdown/preview', { markdown: mdTextarea.value })
+        if (!res.ok || !res.data) {
+          showStatus(res.error || 'Could not preview outline.', true)
+          return
+        }
+        const d = res.data
+        const parts: string[] = [
+          `<strong>${d.totalInOutline} location(s) in outline</strong>`,
+          `+${d.added.length} new`,
+          `${d.kept.length} kept`,
+        ]
+        if (d.removedEmpty.length > 0) {
+          parts.push(`−${d.removedEmpty.length} empty removed`)
+        }
+        let warnHtml = ''
+        if (d.removedInUse.length > 0) {
+          const list = d.removedInUse
+            .map((r) => `${r.fullPath} (${r.itemCount} items, ${r.templateCount} checklists)`)
+            .join('; ')
+          warnHtml = `<div class="tasks-pill is-warn" style="margin-top:0.4rem;">⚠ In-use locations removed (will unassign items): ${list}</div>`
+        }
+        mdPreviewEl.innerHTML = `${parts.join(' · ')}${warnHtml}`
+        mdPreviewEl.hidden = false
+        return
+      }
+
+      const locId = Number(btn.dataset.locId || 0)
+      if (!locId) {
+        return
+      }
+
+      if (action === 'loc-rename') {
+        const currentName = btn.dataset.locName || ''
+        const nextName = window.prompt('Rename location (preserves all linked items):', currentName)
+        if (!nextName || nextName.trim() === currentName) {
+          return
+        }
+        const res = await apiClient.patch(`/api/inventory/locations/${locId}`, { name: nextName.trim() })
+        if (res.ok) {
+          window.location.reload()
+        } else {
+          showStatus(res.error || 'Failed to rename location.', true)
+        }
+        return
+      }
+
+      if (action === 'loc-add-child') {
+        const parentName = btn.dataset.locName || 'location'
+        const depth = Number(btn.dataset.locDepth || 1)
+        const nextType = depth === 1 ? 'unit' : depth === 2 ? 'shelf' : 'bin'
+        const childName = window.prompt(`Add sub-location inside "${parentName}":`)
+        if (!childName || !childName.trim()) {
+          return
+        }
+        const res = await apiClient.post('/api/inventory/locations', {
+          name: childName.trim(),
+          locationType: nextType,
+          parentId: locId,
+        })
+        if (res.ok) {
+          window.location.reload()
+        } else {
+          showStatus(res.error || 'Failed to add sub-location.', true)
+        }
+        return
+      }
+
+      if (action === 'loc-delete') {
+        const locPath = btn.dataset.locPath || 'this location'
+        let res = await apiClient.delete(`/api/inventory/locations/${locId}`)
+        if (res.status === 409) {
+          if (!window.confirm(`${res.error || `Delete "${locPath}"?`}\n\nProceed and unassign affected items?`)) {
+            return
+          }
+          res = await apiClient.delete(`/api/inventory/locations/${locId}?force=1`)
+        }
+        if (res.ok) {
+          window.location.reload()
+        } else {
+          showStatus(res.error || 'Failed to delete location.', true)
+        }
+        return
+      }
+
+      if ((action === 'loc-move-up' || action === 'loc-move-down') && treeList) {
+        const rows = Array.from(treeList.querySelectorAll<HTMLElement>('[data-location-id]'))
+        const idx = rows.findIndex((r) => Number(r.dataset.locationId) === locId)
+        if (idx < 0) {
+          return
+        }
+        const swapIdx = action === 'loc-move-up' ? idx - 1 : idx + 1
+        if (swapIdx < 0 || swapIdx >= rows.length) {
+          return
+        }
+        const orderedIds = rows.map((r) => Number(r.dataset.locationId))
+        const tmp = orderedIds[idx]!
+        orderedIds[idx] = orderedIds[swapIdx]!
+        orderedIds[swapIdx] = tmp
+        const res = await apiClient.post('/api/inventory/locations/reorder', { orderedIds })
+        if (res.ok) {
+          window.location.reload()
+        } else {
+          showStatus(res.error || 'Failed to reorder locations.', true)
+        }
+      }
+    })
+
+    locManager
+      .querySelector<HTMLFormElement>('[data-add-root-location-form="true"]')
+      ?.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        const form = event.currentTarget as HTMLFormElement
+        const fd = new FormData(form)
+        const name = String(fd.get('name') || '').trim()
+        if (!name) {
+          return
+        }
+        const res = await apiClient.post('/api/inventory/locations', { name, locationType: 'room' })
+        if (res.ok) {
+          window.location.reload()
+        } else {
+          showStatus(res.error || 'Failed to create room.', true)
+        }
+      })
+
+    mdForm?.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      if (!mdTextarea) {
+        return
+      }
+      let res = await apiClient.put('/api/inventory/locations/markdown', {
+        markdown: mdTextarea.value,
+        confirmUnlink: false,
+      })
+      if (res.status === 409) {
+        if (!window.confirm(`${res.error || 'Some removed locations have items assigned.'}\n\nSave anyway and unassign those items?`)) {
+          return
+        }
+        res = await apiClient.put('/api/inventory/locations/markdown', {
+          markdown: mdTextarea.value,
+          confirmUnlink: true,
+        })
+      }
+      if (res.ok) {
+        window.location.reload()
+      } else {
+        showStatus(res.error || 'Failed to save Markdown outline.', true)
+      }
+    })
+  }
 }
 
 if (typeof document !== 'undefined') {

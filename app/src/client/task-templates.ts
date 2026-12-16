@@ -264,6 +264,12 @@ function initTemplateEditor(): void {
     const fd = new FormData(form)
     const types = fd.getAll('sourceItemTypes').map((v) => String(v))
     const loc = String(fd.get('sourceLocationId') || '')
+    const rawTags = String(fd.get('sourceTags') || '')
+    const tags = rawTags
+      .split(',')
+      .map((t) => t.replace(/^#+/, '').trim())
+      .filter(Boolean)
+    const cats = fd.getAll('sourceRecipeCategories').map((c) => String(c))
     const res = await apiClient.post<{
       itemCount: number
       missingParCount: number
@@ -271,8 +277,10 @@ function initTemplateEditor(): void {
       missingCountUnitCount?: number
       sampleNames: string[]
     }>('/api/tasks/templates/preview-dynamic', {
-      sourceItemTypes: types.length > 0 ? types : ['prepared'],
+      sourceItemTypes: types,
       sourceLocationId: loc ? Number(loc) : null,
+      sourceTags: tags,
+      sourceRecipeCategories: cats,
     })
     if (res.ok && res.data) {
       const d = res.data
@@ -336,7 +344,12 @@ function initTemplateEditor(): void {
         void refreshDynamicPreview()
       }
     }
-    if (target.name === 'sourceItemTypes' || target.name === 'sourceLocationId') {
+    if (
+      target.name === 'sourceItemTypes' ||
+      target.name === 'sourceLocationId' ||
+      target.name === 'sourceTags' ||
+      target.name === 'sourceRecipeCategories'
+    ) {
       void refreshDynamicPreview()
     }
     if (target.dataset.stepLink !== undefined) {
@@ -380,6 +393,22 @@ function initTemplateEditor(): void {
       return
     }
     const action = btn.dataset.action
+    if (action === 'toggle-tag-chip') {
+      const tag = btn.dataset.tag || ''
+      const tagInput = form?.querySelector<HTMLInputElement>('input[name="sourceTags"]')
+      if (tag && tagInput) {
+        const current = tagInput.value
+          .split(',')
+          .map((t) => t.replace(/^#+/, '').trim().toLowerCase())
+          .filter(Boolean)
+        const next = current.includes(tag)
+          ? current.filter((t) => t !== tag)
+          : [...current, tag]
+        tagInput.value = next.join(', ')
+        void refreshDynamicPreview()
+      }
+      return
+    }
     if (action === 'add-step') {
       addSingleStep()
       return
@@ -434,6 +463,11 @@ function initTemplateEditor(): void {
       sourceMode: String(fd.get('sourceMode') || 'manual'),
       sourceLocationId: fd.get('sourceLocationId') ? Number(fd.get('sourceLocationId')) : null,
       sourceItemTypes: fd.getAll('sourceItemTypes').map((t) => String(t)),
+      sourceTags: String(fd.get('sourceTags') || '')
+        .split(',')
+        .map((t) => t.replace(/^#+/, '').trim())
+        .filter(Boolean),
+      sourceRecipeCategories: fd.getAll('sourceRecipeCategories').map((c) => String(c)),
       items: steps.filter((s) => s.title.trim().length > 0),
     }
 

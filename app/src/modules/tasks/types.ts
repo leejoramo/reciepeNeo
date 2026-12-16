@@ -107,6 +107,8 @@ export interface ChecklistTemplate {
   source_location_id: number | null
   source_location_path?: string | null
   source_item_types: InventoryItemType[]
+  source_tags: string[]
+  source_recipe_categories: string[]
   sort_order: number
   is_active: boolean
   created_by_user_id: number | null
@@ -142,6 +144,12 @@ export interface ParCheckContext {
   parInFriendlyUnit: number | null
   sourceRecipeId: string | null
   recipeDefaultScales: number[]
+  locationPath: string | null
+  checkedEarlierToday: {
+    doneAtDisplay: string
+    actorName: string
+    outcomeLabel: string
+  } | null
   batchYieldBaseQty: number | null
   batchLabel: string
   suggestedBatches: number

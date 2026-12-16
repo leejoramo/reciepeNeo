@@ -7,6 +7,8 @@ block content
   - const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   - const activeDays = template ? template.schedule_days : [1, 2, 3, 4, 5]
   - const activeTypes = template && template.source_item_types.length > 0 ? template.source_item_types : ['prepared']
+  - const activeTags = template && template.source_tags ? template.source_tags : []
+  - const activeCats = template && template.source_recipe_categories ? template.source_recipe_categories : []
 
   script#template-editor-config(type="application/json")!= JSON.stringify(editorConfig).replace(/</g, '\\u003c')
 
@@ -101,6 +103,27 @@ block content
                 option(value="") All locations
                 each loc in locations
                   option(value=loc.id, selected=(isEdit && template.source_location_id === loc.id))= loc.full_path
+          .tasks-form-grid
+            div
+              label(for="tpl-source-tags") Station / Purpose #tags (optional — matches ANY)
+              input#tpl-source-tags(
+                type="text",
+                name="sourceTags",
+                value=activeTags.join(', '),
+                placeholder="e.g. coffee-bar, syrups, sandwich-line"
+              )
+              if availableTags && availableTags.length > 0
+                .tasks-radio-row
+                  each tg in availableTags
+                    button.outline.tasks-btn-sm(type="button", data-action="toggle-tag-chip", data-tag=tg)= `#${tg}`
+            if recipeCategories && recipeCategories.length > 0
+              div
+                label Recipe Categories (optional — prepared items)
+                .tasks-radio-row
+                  each cat in recipeCategories
+                    label.tasks-chip-toggle
+                      input(type="checkbox", name="sourceRecipeCategories", value=cat, checked=(activeCats.includes(cat)))
+                      span= cat
           .tasks-dynamic-preview(data-dynamic-preview="true")
 
         //- Manual steps builder

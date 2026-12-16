@@ -37,6 +37,15 @@ import {
   updateInventoryItem,
   upsertUnitConversion,
 } from '@/modules/inventory/inventoryService'
+import {
+  applyLocationsMarkdownSync,
+  deleteLocation,
+  exportLocationsToMarkdown,
+  listLocationsWithCounts,
+  previewLocationsMarkdownSync,
+  renameLocation,
+  reorderLocations,
+} from '@/modules/inventory/locationService'
 import type { BaseStockUnit, InventoryItemType, LocationType } from '@/modules/inventory/types'
 
 function sendInventoryError(
@@ -269,6 +278,12 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
                 ? null
                 : Number(payload.batchYieldBaseQty),
           batchLabel: typeof payload.batchLabel === 'string' ? payload.batchLabel : undefined,
+          tags:
+            payload.tags === undefined
+              ? undefined
+              : Array.isArray(payload.tags)
+                ? payload.tags.map((t) => String(t))
+                : String(payload.tags),
           locationId:
             payload.locationId === undefined
               ? undefined
@@ -442,6 +457,99 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
     '/locations',
     () => ({ locations: listLocations() }),
     { beforeHandle: requirePermission('inventory:read', '/inventory') },
+  )
+  .get(
+    '/locations/tree',
+    () => ({
+      locations: listLocationsWithCounts(),
+      markdown: exportLocationsToMarkdown(),
+    }),
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
+  )
+  .post(
+    '/locations/markdown/preview',
+    ({ body, set }) => {
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        return previewLocationsMarkdownSync(String(payload.markdown ?? ''))
+      } catch (err) {
+        return sendInventoryError(set, err, 'Invalid Markdown location outline')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
+  )
+  .put(
+    '/locations/markdown',
+    ({ body, set }) => {
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        const res = applyLocationsMarkdownSync(
+          String(payload.markdown ?? ''),
+          Boolean(payload.confirmUnlink),
+        )
+        return { ...res, markdown: exportLocationsToMarkdown() }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to sync Markdown location outline')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
+  )
+  .post(
+    '/locations/reorder',
+    ({ body, set }) => {
+      const payload = (body ?? {}) as Record<string, unknown>
+      const ids = Array.isArray(payload.orderedIds)
+        ? payload.orderedIds.map((id) => Number(id))
+        : []
+      if (ids.length === 0) {
+        set.status = 400
+        return { error: 'orderedIds array is required' }
+      }
+      reorderLocations(ids)
+      return { locations: listLocationsWithCounts(), markdown: exportLocationsToMarkdown() }
+    },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
+  )
+  .patch(
+    '/locations/:id',
+    ({ params, body, set }) => {
+      const id = Number(params.id)
+      if (!Number.isInteger(id) || id <= 0) {
+        set.status = 400
+        return { error: 'Invalid location ID' }
+      }
+      const payload = (body ?? {}) as Record<string, unknown>
+      try {
+        const locations = renameLocation(id, String(payload.name ?? ''))
+        return { locations, markdown: exportLocationsToMarkdown() }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to rename location')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
+  )
+  .delete(
+    '/locations/:id',
+    ({ params, query, set }) => {
+      const id = Number(params.id)
+      if (!Number.isInteger(id) || id <= 0) {
+        set.status = 400
+        return { error: 'Invalid location ID' }
+      }
+      try {
+        const force = query.force === '1' || query.force === 'true'
+        deleteLocation(id, force)
+        return {
+          deleted: true,
+          id,
+          locations: listLocationsWithCounts(),
+          markdown: exportLocationsToMarkdown(),
+        }
+      } catch (err) {
+        return sendInventoryError(set, err, 'Failed to delete location')
+      }
+    },
+    { beforeHandle: requirePermission('inventory:manage', '/inventory') },
   )
   .post(
     '/locations',

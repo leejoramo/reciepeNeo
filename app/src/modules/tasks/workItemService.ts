@@ -212,12 +212,17 @@ function hydrateWorkItems(
       base_unit: BaseStockUnit
       default_count_unit: string | null
       current_qty: number
+      location_path: string | null
       source_recipe_id: string | null
       batch_yield_base_qty: number | null
       batch_label: string
     }
   >()
   const convMap = new Map<number, InventoryUnitConversion[]>()
+  const earlierChecksByInv = new Map<
+    number,
+    { id: number; doneAt: string; actorName: string; state: WorkItemState }
+  >()
   if (invIds.size > 0) {
     const ids = Array.from(invIds)
     const iRows = db
@@ -230,16 +235,18 @@ function hydrateWorkItems(
           base_unit: BaseStockUnit
           default_count_unit: string | null
           current_qty: number
+          location_path: string | null
           source_recipe_id: string | null
           batch_yield_base_qty: number | null
           batch_label: string
         },
         number[]
       >(
-        `SELECT id, slug, name, item_type, base_unit, default_count_unit, current_qty,
-                source_recipe_id, batch_yield_base_qty, batch_label
-           FROM inventory_items
-          WHERE id IN (${ids.map(() => '?').join(', ')})`,
+        `SELECT i.id, i.slug, i.name, i.item_type, i.base_unit, i.default_count_unit, i.current_qty,
+                loc.full_path AS location_path, i.source_recipe_id, i.batch_yield_base_qty, i.batch_label
+           FROM inventory_items i
+           LEFT JOIN inventory_locations loc ON loc.id = i.location_id
+          WHERE i.id IN (${ids.map(() => '?').join(', ')})`,
       )
       .all(...ids)
     for (const i of iRows) {
@@ -254,6 +261,40 @@ function hydrateWorkItems(
       const list = convMap.get(c.item_id) ?? []
       list.push(c)
       convMap.set(c.item_id, list)
+    }
+
+    // Cross-checklist overlap awareness: find the latest completed par_check for each item today
+    const prevChecks = db
+      .query<
+        {
+          id: number
+          inventory_item_id: number
+          state: WorkItemState
+          done_at: string | null
+          username: string | null
+          display_name: string | null
+        },
+        (string | number)[]
+      >(
+        `SELECT w.id, w.inventory_item_id, w.state, w.done_at, u.username, u.display_name
+           FROM work_items w
+           LEFT JOIN users u ON u.id = w.done_by_user_id
+          WHERE w.kind = 'par_check'
+            AND w.business_date = ?
+            AND w.state IN ('good', 'prep_added', 'done')
+            AND w.inventory_item_id IN (${ids.map(() => '?').join(', ')})
+          ORDER BY w.done_at DESC, w.id DESC`,
+      )
+      .all(todayBusinessDate, ...ids)
+    for (const pc of prevChecks) {
+      if (!earlierChecksByInv.has(pc.inventory_item_id)) {
+        earlierChecksByInv.set(pc.inventory_item_id, {
+          id: pc.id,
+          doneAt: pc.done_at || '',
+          actorName: pc.username ? `@${pc.username}` : pc.display_name || 'staff',
+          state: pc.state,
+        })
+      }
     }
   }
 
@@ -309,6 +350,21 @@ function hydrateWorkItems(
           ? Math.round((defaultProducedBase / friendlyUnit.toBaseFactor) * 100) / 100
           : defaultProducedBase
 
+      const earlier = r.state === 'open' ? earlierChecksByInv.get(inv.id) : undefined
+      const checkedEarlierToday =
+        earlier && earlier.id !== r.id
+          ? {
+              doneAtDisplay: earlier.doneAt ? formatRelativeMountainTime(earlier.doneAt) : 'earlier',
+              actorName: earlier.actorName,
+              outcomeLabel:
+                earlier.state === 'prep_added'
+                  ? inv.item_type === 'prepared'
+                    ? 'In Prep'
+                    : 'In Restock'
+                  : 'Good',
+            }
+          : null
+
       parContext = {
         inventoryItemId: inv.id,
         itemSlug: inv.slug,
@@ -326,6 +382,8 @@ function hydrateWorkItems(
         parInFriendlyUnit: parInFriendly,
         sourceRecipeId: inv.source_recipe_id,
         recipeDefaultScales,
+        locationPath: inv.location_path,
+        checkedEarlierToday,
         batchYieldBaseQty: inv.batch_yield_base_qty,
         batchLabel: inv.batch_label || '',
         suggestedBatches: primaryDefaultScale,

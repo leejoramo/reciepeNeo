@@ -177,6 +177,14 @@ block content
             if item.batch_label
               p.inventory-help-text= `Batch summary: ${item.batch_label}`
 
+          label(for="edit-item-tags") Tags (station / purpose — comma-separated, e.g. coffee-bar, syrups, sandwich-line)
+          input#edit-item-tags(
+            type="text",
+            name="tags",
+            value=(item.tags && item.tags.length > 0 ? item.tags.join(', ') : ''),
+            placeholder="e.g. coffee-bar, syrups, daily-essentials"
+          )
+
           label(for="edit-item-notes") Notes
           input#edit-item-notes(type="text", name="notes", value=item.notes)
           button(type="submit") Save Settings
