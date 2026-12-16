@@ -44,6 +44,54 @@ block content
       div!= fields['source']
       div!= fields['images']
 
+      if canWriteInventory
+        details.cms-inline-panel(open=(linkedPrepared ? true : undefined))
+          summary
+            if linkedPrepared
+              = `Prepared Inventory Item: ${linkedPrepared.itemName} (linked)`
+            else
+              | Track as Prepared Inventory Item (optional)
+          p.inventory-help-text
+            | Uses this recipe's 
+            strong Servings / Yield
+            |  (e.g. "4 bottles", "3 ninth pans") as the 1× batch yield and count unit so staff count in containers, not milliliters.
+            if linkedPrepared
+              |  
+              a(href=url(`/inventory/${linkedPrepared.itemSlug}`)) View in Inventory →
+          label.tasks-checkbox-line
+            input(type="checkbox", name="trackPreparedItem", value="1", checked=(linkedPrepared ? true : undefined))
+            span Track this recipe's finished output in Inventory
+          p.inventory-help-text(data-prepared-yield-preview="true")
+            if linkedPrepared && linkedPrepared.batchLabel
+              strong= linkedPrepared.batchLabel
+            else
+              | Set Servings / Yield above (e.g. "4 bottles" or "3 ninth pans") to auto-fill 1× batch yield.
+          .grid
+            div
+              label(for="prep-par", data-prepared-par-label="true")= linkedPrepared ? `Default Par (in ${linkedPrepared.friendlyUnitName})` : 'Default Par (optional)'
+              input#prep-par(
+                type="number",
+                step="any",
+                min="0",
+                name="preparedParCount",
+                value=(linkedPrepared && linkedPrepared.parInFriendlyUnit != null ? linkedPrepared.parInFriendlyUnit : ''),
+                placeholder="e.g. 6"
+              )
+            div
+              label(for="prep-unit-size", data-prepared-size-label="true")= linkedPrepared ? `Size per ${linkedPrepared.friendlyUnitName} (optional)` : 'Size per unit (optional)'
+              input#prep-unit-size(
+                type="text",
+                name="preparedUnitSize",
+                value=(linkedPrepared ? linkedPrepared.unitSizeDisplay : ''),
+                placeholder="e.g. 500 ml, 1 qt, 450 g"
+              )
+            div
+              label(for="prep-location") Storage Location (optional)
+              select#prep-location(name="preparedLocationId")
+                option(value="") — None —
+                each loc in inventoryLocations
+                  option(value=loc.id, selected=(linkedPrepared && linkedPrepared.locationId === loc.id))= loc.full_path
+
       - const recipePublishAction = workflow && Array.isArray(workflow.allowedActions) ? workflow.allowedActions.find((act) => String(act.nextState || '').toLowerCase() === 'published') : null
       - const isAlreadyPublishedRecipe = Boolean(mode === 'edit' && workflow && String(workflow.currentState || '').toLowerCase() === 'published')
       - const hasConfirmTargets = Boolean(confirmationTargets && ((confirmationTargets.users && confirmationTargets.users.length > 0) || (confirmationTargets.groups && confirmationTargets.groups.length > 0)))

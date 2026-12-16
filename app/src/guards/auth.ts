@@ -38,6 +38,10 @@ export type Permission =
   | 'inventory:read'
   | 'inventory:write'
   | 'inventory:manage'
+  | 'tasks:read'
+  | 'tasks:work'
+  | 'tasks:assign'
+  | 'tasks:manage'
   | 'admin:stats'
   | 'admin:validate'
   | 'admin:export'
@@ -58,6 +62,10 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
   'inventory:read',
   'inventory:write',
   'inventory:manage',
+  'tasks:read',
+  'tasks:work',
+  'tasks:assign',
+  'tasks:manage',
   'admin:stats',
   'admin:validate',
   'admin:export',

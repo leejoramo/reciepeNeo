@@ -167,10 +167,10 @@ describe('Integration: Inventory API, Unmatched Inbox, 1-Click Fix, and Made Thi
     )
     expect(milkRes.status).toBe(201)
     const milkData = (await milkRes.json()) as {
-      item: { current_qty: number; low_stock_threshold: number; formattedQty: string }
+      item: { current_qty: number; par_qty: number; formattedQty: string }
     }
     expect(milkData.item.current_qty).toBeCloseTo(3785.412, 2)
-    expect(milkData.item.low_stock_threshold).toBeCloseTo(946.353, 2)
+    expect(milkData.item.par_qty).toBeCloseTo(946.353, 2)
     expect(milkData.item.formattedQty).toBe('3.79 L')
 
     // Add custom pack conversion: 1 bag = 2000 g

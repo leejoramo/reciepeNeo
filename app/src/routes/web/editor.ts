@@ -23,7 +23,12 @@ import {
   applyEditorConfirmation,
   listEditorConfirmationTargets,
 } from '@/modules/comments/editorConfirmation'
-import { syncRecipeIngredients } from '@/modules/inventory/inventoryService'
+import {
+  getProducedItemPreviewForRecipe,
+  listLocations,
+  syncPreparedItemForRecipe,
+  syncRecipeIngredients,
+} from '@/modules/inventory/inventoryService'
 import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import {
   deleteRecipe,
@@ -76,6 +81,7 @@ function renderRecipeEditorView(
     fieldErrors?: Record<string, string>
     errors?: string[]
     canDelete?: boolean
+    canWriteInventory?: boolean
   },
 ): string {
   const contentType = getContentType('recipes')
@@ -120,6 +126,12 @@ function renderRecipeEditorView(
     options.userRoles,
   )
 
+  const linkedPrepared =
+    options.mode === 'edit' && options.stored
+      ? getProducedItemPreviewForRecipe(options.stored.id, 1)
+      : null
+  const inventoryLocations = options.canWriteInventory ? listLocations() : []
+
   return renderPug(contentType.editorTemplatePath, {
     title:
       options.mode === 'edit' && options.stored
@@ -128,6 +140,9 @@ function renderRecipeEditorView(
     mode: options.mode,
     stored: options.stored,
     canDelete: Boolean(options.canDelete),
+    canWriteInventory: Boolean(options.canWriteInventory),
+    linkedPrepared,
+    inventoryLocations,
     confirmationTargets: listEditorConfirmationTargets('/recipes'),
     baseRevision: options.stored ? computeDocumentRevision(options.stored.rawContent) : '',
     existingTags,
@@ -194,6 +209,7 @@ export const webEditorRoutes = new Elysia()
         currentState: contentType.workflow.initialState,
         userRoles: getEffectiveRolesForContent(user, scopeFor('recipes'), null, true),
         values: createEmptySchemaValues(contentType.definition),
+        canWriteInventory: userHasPermissionForScope(user, 'inventory:write', '/inventory'),
       })
     },
     { beforeHandle: requirePermission('content:create') },
@@ -301,6 +317,30 @@ export const webEditorRoutes = new Elysia()
         )
       }
       syncRecipeIngredients(saved.id)
+      let preparedNotice = ''
+      if (
+        body.trackPreparedItem &&
+        userHasPermissionForScope(user, 'inventory:write', '/inventory')
+      ) {
+        try {
+          const parRaw = String(body.preparedParCount ?? '').trim()
+          const locRaw = String(body.preparedLocationId ?? '').trim()
+          const prepared = syncPreparedItemForRecipe(
+            {
+              recipeId: saved.id,
+              recipeTitle: saved.recipe.title,
+              servingsText: String(values.servings ?? ''),
+              parCount: parRaw ? Number(parRaw) : null,
+              unitSizeExpression: String(body.preparedUnitSize ?? '').trim() || undefined,
+              locationId: locRaw ? Number(locRaw) : null,
+            },
+            user?.id ?? null,
+          )
+          preparedNotice = ` Linked Prepared Inventory item "${prepared.name}".`
+        } catch (err) {
+          preparedNotice = ` (Note: could not link Prepared Inventory item: ${err instanceof Error ? err.message : 'invalid input'})`
+        }
+      }
       recordUserContentView(user?.id, 'recipes', saved.id)
 
       const confirmRes = await applyEditorConfirmation({
@@ -318,9 +358,7 @@ export const webEditorRoutes = new Elysia()
         body,
         isNew: true,
       })
-      const createFlash = confirmRes.notice
-        ? `Created "${saved.recipe.title}" (${transition.nextState}). ${confirmRes.notice}`
-        : `Created "${saved.recipe.title}" (${transition.nextState}).`
+      const createFlash = `${confirmRes.notice ? `Created "${saved.recipe.title}" (${transition.nextState}). ${confirmRes.notice}` : `Created "${saved.recipe.title}" (${transition.nextState}).`}${preparedNotice}`
 
       return redirectWithFlash(buildAppUrl(`/recipes/${saved.id}`), createFlash, 'success')
     },
@@ -357,6 +395,7 @@ export const webEditorRoutes = new Elysia()
         userRoles: getEffectiveRolesForContent(user, itemScope, stored.recipe.author, false),
         values: recipeToFormValues(stored),
         canDelete: userHasPermissionForScope(user, 'content:delete', itemScope),
+        canWriteInventory: userHasPermissionForScope(user, 'inventory:write', '/inventory'),
       })
     },
     { beforeHandle: requirePermission('content:create') },
@@ -528,6 +567,31 @@ export const webEditorRoutes = new Elysia()
           syncRecipeIngredients(stored.id)
         }
         syncRecipeIngredients(updated.id)
+        let preparedNotice = ''
+        if (
+          body.trackPreparedItem &&
+          userHasPermissionForScope(user, 'inventory:write', '/inventory')
+        ) {
+          try {
+            const parRaw = String(body.preparedParCount ?? '').trim()
+            const locRaw = String(body.preparedLocationId ?? '').trim()
+            const prepared = syncPreparedItemForRecipe(
+              {
+                recipeId: updated.id,
+                previousRecipeId: stored.id,
+                recipeTitle: updated.recipe.title,
+                servingsText: String(values.servings ?? ''),
+                parCount: parRaw ? Number(parRaw) : null,
+                unitSizeExpression: String(body.preparedUnitSize ?? '').trim() || undefined,
+                locationId: locRaw ? Number(locRaw) : null,
+              },
+              user?.id ?? null,
+            )
+            preparedNotice = ` Updated Prepared Inventory item "${prepared.name}".`
+          } catch (err) {
+            preparedNotice = ` (Note: could not update Prepared Inventory item: ${err instanceof Error ? err.message : 'invalid input'})`
+          }
+        }
         recordUserContentView(user?.id, 'recipes', updated.id)
 
         const confirmRes = await applyEditorConfirmation({
@@ -545,9 +609,7 @@ export const webEditorRoutes = new Elysia()
           body,
           isNew: false,
         })
-        const saveFlash = confirmRes.notice
-          ? `Saved "${updated.recipe.title}" (${transition.nextState}). ${confirmRes.notice}`
-          : `Saved "${updated.recipe.title}" (${transition.nextState}).`
+        const saveFlash = `${confirmRes.notice ? `Saved "${updated.recipe.title}" (${transition.nextState}). ${confirmRes.notice}` : `Saved "${updated.recipe.title}" (${transition.nextState}).`}${preparedNotice}`
 
         return redirectWithFlash(buildAppUrl(`/recipes/${updated.id}`), saveFlash, 'success')
       } catch (err) {

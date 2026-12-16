@@ -119,6 +119,44 @@ function initRecipeEditor(): void {
       e.preventDefault()
     }
   })
+
+  // 5. Sync Servings / Yield live into the Prepared Inventory Item preview & unit labels
+  const servingsInput = document.querySelector<HTMLInputElement>('input[name="servings"]')
+  const yieldPreview = document.querySelector<HTMLElement>('[data-prepared-yield-preview]')
+  const parLabel = document.querySelector<HTMLElement>('[data-prepared-par-label]')
+  const sizeLabel = document.querySelector<HTMLElement>('[data-prepared-size-label]')
+  const unitSizeInput = document.querySelector<HTMLInputElement>('input[name="preparedUnitSize"]')
+
+  const syncPreparedLabels = () => {
+    if (!servingsInput || !yieldPreview) {
+      return
+    }
+    const raw = servingsInput.value.trim().split(',')[0]?.trim() || ''
+    const match = raw.match(/^([\d./\s]+)\s*(.*)$/)
+    const countText = match ? match[1].trim() : ''
+    const unitText = match ? match[2].trim() : ''
+    const sizeText = unitSizeInput?.value.trim() || ''
+
+    if (countText) {
+      const unitDisplay = unitText || 'batch'
+      yieldPreview.innerHTML = `<strong>1 batch = ${countText} ${unitDisplay}${sizeText ? ` (${sizeText} each)` : ''}</strong> (from Servings / Yield)`
+      if (parLabel) {
+        parLabel.textContent = `Default Par (in ${unitDisplay})`
+      }
+      if (sizeLabel) {
+        const singular = unitDisplay.endsWith('s') && unitDisplay.length > 3 ? unitDisplay.slice(0, -1) : unitDisplay
+        sizeLabel.textContent = `Size per ${singular} (optional)`
+      }
+    } else {
+      yieldPreview.textContent = 'Set Servings / Yield above (e.g. "4 bottles" or "3 ninth pans") to auto-fill 1× batch yield.'
+    }
+  }
+
+  if (servingsInput && yieldPreview) {
+    servingsInput.addEventListener('input', syncPreparedLabels)
+    unitSizeInput?.addEventListener('input', syncPreparedLabels)
+    syncPreparedLabels()
+  }
 }
 
 if (typeof document !== 'undefined') {

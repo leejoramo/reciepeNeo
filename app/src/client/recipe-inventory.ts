@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './apiClient'
+import { buildClientUrl } from './core'
 import { configureStockAdjuster, type DynamicUnitOption } from './stock-adjuster'
 
 const STANDARD_UNITS_CLIENT: Record<string, DynamicUnitOption[]> = {
@@ -233,7 +234,21 @@ function initRecipeInventory(): void {
       madeThisDialog.showModal()
 
       const segments = activeRecipeId.split('/').map((s) => encodeURIComponent(s))
-      const res = await apiClient.get<{ scale: number; lines: PreviewLineDto[] }>(
+      const res = await apiClient.get<{
+        scale: number
+        lines: PreviewLineDto[]
+        producedItem?: {
+          itemId: number
+          itemName: string
+          baseUnit: string
+          friendlyUnitName: string
+          friendlyUnitFactor: number
+          suggestedAddBaseQty: number | null
+          suggestedAddInFriendlyUnit: number | null
+          suggestedAddFormatted: string | null
+          batchLabel: string
+        } | null
+      }>(
         `/api/inventory/recipes/${segments.join('/')}/preview?scale=${encodeURIComponent(String(activeScale))}`,
       )
       if (!res.ok || !res.data) {
@@ -249,6 +264,43 @@ function initRecipeInventory(): void {
       intro.className = 'inventory-help-text'
       intro.textContent = `Scale: ${res.data.scale}× · Uncheck anything you skipped, or click Deduct & Log.`
       madeThisBody.appendChild(intro)
+
+      if (res.data.producedItem) {
+        const pi = res.data.producedItem
+        const prodWrap = document.createElement('div')
+        prodWrap.className = 'made-this-produced-box'
+        const prodLabel = document.createElement('label')
+        prodLabel.className = 'made-this-row'
+        const prodCb = document.createElement('input')
+        prodCb.type = 'checkbox'
+        prodCb.checked = Boolean(pi.suggestedAddInFriendlyUnit && pi.suggestedAddInFriendlyUnit > 0)
+        prodCb.dataset.produceOutput = 'true'
+        prodCb.dataset.itemId = String(pi.itemId)
+        prodCb.dataset.unitFactor = String(pi.friendlyUnitFactor || 1)
+        prodCb.dataset.unitName = pi.friendlyUnitName || pi.baseUnit
+        prodLabel.appendChild(prodCb)
+
+        const prodText = document.createElement('span')
+        prodText.textContent = `Add finished ${pi.itemName} to stock: `
+        prodLabel.appendChild(prodText)
+
+        const prodQty = document.createElement('input')
+        prodQty.type = 'number'
+        prodQty.step = 'any'
+        prodQty.min = '0'
+        prodQty.value =
+          pi.suggestedAddInFriendlyUnit !== null ? String(pi.suggestedAddInFriendlyUnit) : ''
+        prodQty.dataset.produceQty = 'true'
+        prodQty.className = 'tasks-par-input'
+        prodLabel.appendChild(prodQty)
+
+        const unitSpan = document.createElement('span')
+        unitSpan.textContent = ` ${pi.friendlyUnitName || pi.baseUnit}`
+        prodLabel.appendChild(unitSpan)
+
+        prodWrap.appendChild(prodLabel)
+        madeThisBody.appendChild(prodWrap)
+      }
 
       if (convertible.length === 0) {
         const empty = document.createElement('p')
@@ -311,21 +363,39 @@ function initRecipeInventory(): void {
     }
     const checked = Array.from(
       madeThisBody.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'),
-    )
+    ).filter((cb) => !cb.dataset.produceOutput)
     const selections = checked.map((cb) => ({
       itemId: Number(cb.dataset.itemId),
       deductBaseQty: Number(cb.dataset.deductBase),
       inputDisplay: cb.dataset.inputDisplay || '',
     }))
 
+    const prodCb = madeThisBody.querySelector<HTMLInputElement>('input[data-produce-output="true"]')
+    const prodQtyInput = madeThisBody.querySelector<HTMLInputElement>('input[data-produce-qty="true"]')
+    const prodEnteredQty = prodQtyInput ? Number(prodQtyInput.value) : 0
+    const prodFactor = Number(prodCb?.dataset.unitFactor || 1) || 1
+    const prodUnitName = prodCb?.dataset.unitName || ''
+    const produceOutput =
+      prodCb?.checked && prodEnteredQty > 0
+        ? {
+            itemId: Number(prodCb.dataset.itemId),
+            addBaseQty: Math.round(prodEnteredQty * prodFactor * 1000) / 1000,
+            inputDisplay: prodUnitName ? `+${prodEnteredQty} ${prodUnitName}` : undefined,
+          }
+        : null
+
     const submitBtn = madeThisForm.querySelector<HTMLButtonElement>('button[type="submit"]')
     if (submitBtn) {
       submitBtn.disabled = true
     }
     const segments = activeRecipeId.split('/').map((s) => encodeURIComponent(s))
-    const res = await apiClient.post<{ transactionIds: number[]; deductedCount: number }>(
+    const res = await apiClient.post<{
+      transactionIds: number[]
+      deductedCount: number
+      producedTxId?: number | null
+    }>(
       `/api/inventory/recipes/${segments.join('/')}/produce`,
-      { scale: activeScale, selections },
+      { scale: activeScale, selections, ...(produceOutput ? { produceOutput } : {}) },
     )
     if (submitBtn) {
       submitBtn.disabled = false
@@ -333,8 +403,9 @@ function initRecipeInventory(): void {
     madeThisDialog?.close()
 
     if (res.ok && res.data) {
+      const stockMsg = res.data.producedTxId ? ' + added finished item to stock' : ''
       showRecipeInvBanner(
-        `Logged production (${activeScale}×) — deducted ${res.data.deductedCount} ingredient${res.data.deductedCount === 1 ? '' : 's'}.`,
+        `Logged production (${activeScale}×) — deducted ${res.data.deductedCount} ingredient${res.data.deductedCount === 1 ? '' : 's'}${stockMsg}.`,
         false,
         res.data.transactionIds,
       )
@@ -342,6 +413,62 @@ function initRecipeInventory(): void {
       showRecipeInvBanner(res.error || 'Failed to log production.', true)
     }
   })
+
+  // Render active task banner when arriving from /tasks (?workItemId=<id>)
+  const workItemParam = new URLSearchParams(window.location.search).get('workItemId')
+  const workItemId = workItemParam ? Number.parseInt(workItemParam, 10) : 0
+  if (Number.isInteger(workItemId) && workItemId > 0) {
+    void apiClient
+      .get<{ item: { id: number; title: string; state: string; version: number; batches: number | null } }>(
+        `/api/tasks/items/${workItemId}`,
+      )
+      .then((res) => {
+        if (!res.ok || !res.data?.item) {
+          return
+        }
+        const item = res.data.item
+        const main = document.querySelector('main')
+        if (!main) {
+          return
+        }
+        const banner = document.createElement('div')
+        banner.className = 'recipe-task-banner'
+        const label = document.createElement('span')
+        label.innerHTML = `<strong>Active Task:</strong> ${item.title}${item.batches ? ` (${item.batches} batch${item.batches === 1 ? '' : 'es'})` : ''}`
+        const actions = document.createElement('div')
+        actions.style.display = 'flex'
+        actions.style.gap = '0.45rem'
+
+        const backLink = document.createElement('a')
+        backLink.href = buildClientUrl('/tasks')
+        backLink.className = 'outline tasks-btn-sm'
+        backLink.textContent = '← Tasks'
+        actions.appendChild(backLink)
+
+        if (item.state === 'open') {
+          const doneBtn = document.createElement('button')
+          doneBtn.type = 'button'
+          doneBtn.className = 'tasks-btn-primary tasks-btn-sm'
+          doneBtn.textContent = '✓ Mark Task Done'
+          doneBtn.addEventListener('click', async () => {
+            doneBtn.disabled = true
+            const doneRes = await apiClient.put(`/api/tasks/items/${item.id}/state`, {
+              state: 'done',
+              version: item.version,
+            })
+            if (doneRes.ok) {
+              doneBtn.textContent = '✓ Done!'
+            } else {
+              doneBtn.disabled = false
+            }
+          })
+          actions.appendChild(doneBtn)
+        }
+        banner.appendChild(label)
+        banner.appendChild(actions)
+        main.prepend(banner)
+      })
+  }
 }
 
 if (typeof document !== 'undefined') {

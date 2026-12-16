@@ -8,6 +8,9 @@ import type { Database } from 'bun:sqlite'
 import { getDatabase } from '@/database/sqlite'
 import type { AuthUser } from '@/guards/auth'
 import { getStoredRecipe, listRecipeSummaries, saveRecipe } from '@/modules/recipes/storage'
+import { parseYields } from '@/modules/recipes/parser'
+import { resolveFriendlyCountUnit } from '@/modules/tasks/parMath'
+import { getBusinessWeekday, getCurrentBusinessDate } from '@/utils/businessDay'
 import { slugify } from '@/utils/pathSafety'
 import { formatMountainTimestamp } from '@/utils/timeZone'
 import {
@@ -21,6 +24,7 @@ import type {
   InventoryItem,
   InventoryItemType,
   InventoryLocation,
+  InventoryParLevel,
   InventoryTransaction,
   InventoryTxType,
   InventoryUnitConversion,
@@ -65,10 +69,11 @@ interface RawItemRow {
   default_receive_unit: string | null
   default_count_unit: string | null
   current_qty: number
-  low_stock_threshold: number | null
   location_id: number | null
   location_path?: string | null
   source_recipe_id: string | null
+  batch_yield_base_qty: number | null
+  batch_label: string
   notes: string
   is_active: number
   created_at: string
@@ -77,28 +82,165 @@ interface RawItemRow {
 }
 
 /**
- * Computes stock health status (`out` | `low` | `ok`) from current quantity and optional threshold.
+ * Computes stock health status (`out` | `low` | `ok`) from current quantity and effective par level.
  *
  * @param currentQty - Current quantity in base unit
- * @param lowThreshold - Optional low-stock threshold in base unit
+ * @param parQty - Optional effective par level in base unit
  * @returns StockStatus value
  */
 export function computeStockStatus(
   currentQty: number,
-  lowThreshold: number | null | undefined,
+  parQty: number | null | undefined,
 ): StockStatus {
   if (currentQty <= 0) {
     return 'out'
   }
-  if (lowThreshold !== null && lowThreshold !== undefined && currentQty <= lowThreshold) {
+  if (parQty !== null && parQty !== undefined && currentQty < parQty) {
     return 'low'
   }
   return 'ok'
 }
 
+/**
+ * Resolves the effective par level (in base units) for an item on a given business date,
+ * checking a day-of-week override first and falling back to the default (`weekday IS NULL`) row.
+ *
+ * @param itemId - Inventory item ID
+ * @param businessDate - Optional `YYYY-MM-DD` business date (defaults to current business date)
+ * @param db - Optional SQLite database
+ * @returns Effective par quantity in base units, or `null` if unset
+ */
+export function getParLevel(
+  itemId: number,
+  businessDate?: string,
+  db: Database = getDatabase(),
+): number | null {
+  const date = businessDate ?? getCurrentBusinessDate(db)
+  const weekday = getBusinessWeekday(date)
+  const rows = db
+    .query<{ weekday: number | null; par_qty: number }, [number, number]>(
+      `SELECT weekday, par_qty
+         FROM inventory_par_levels
+        WHERE item_id = ? AND (weekday = ? OR weekday IS NULL)`,
+    )
+    .all(itemId, weekday)
+
+  const exact = rows.find((r) => r.weekday === weekday)
+  if (exact) {
+    return exact.par_qty
+  }
+  const fallback = rows.find((r) => r.weekday === null)
+  return fallback ? fallback.par_qty : null
+}
+
+/**
+ * Returns all configured par rows (default + day-of-week overrides) for a single inventory item.
+ *
+ * @param itemId - Inventory item ID
+ * @param db - Optional SQLite database
+ * @returns Array of InventoryParLevel rows (default first, then Sun..Sat)
+ */
+export function getParLevelsForItem(
+  itemId: number,
+  db: Database = getDatabase(),
+): InventoryParLevel[] {
+  return db
+    .query<InventoryParLevel, [number]>(
+      `SELECT id, item_id, weekday, par_qty
+         FROM inventory_par_levels
+        WHERE item_id = ?
+        ORDER BY CASE WHEN weekday IS NULL THEN -1 ELSE weekday END ASC`,
+    )
+    .all(itemId)
+}
+
+/**
+ * Batch-resolves effective par levels for all items on a given business date in a single query.
+ *
+ * @param businessDate - Business date `YYYY-MM-DD`
+ * @param db - SQLite database
+ * @returns Map of `item_id` to effective `par_qty`
+ */
+function getParMapForBusinessDate(
+  businessDate: string,
+  db: Database,
+): Map<number, number> {
+  const weekday = getBusinessWeekday(businessDate)
+  const rows = db
+    .query<{ item_id: number; weekday: number | null; par_qty: number }, [number]>(
+      `SELECT item_id, weekday, par_qty
+         FROM inventory_par_levels
+        WHERE weekday IS NULL OR weekday = ?`,
+    )
+    .all(weekday)
+
+  const defaults = new Map<number, number>()
+  const overrides = new Map<number, number>()
+  for (const r of rows) {
+    if (r.weekday === weekday) {
+      overrides.set(r.item_id, r.par_qty)
+    } else if (r.weekday === null) {
+      defaults.set(r.item_id, r.par_qty)
+    }
+  }
+  const result = new Map<number, number>(defaults)
+  for (const [id, qty] of overrides.entries()) {
+    result.set(id, qty)
+  }
+  return result
+}
+
+/**
+ * Replaces the default par level and/or day-of-week overrides for an inventory item atomically.
+ *
+ * @param itemId - Inventory item ID
+ * @param defaultPar - Default par in base units (`null` clears default par; `undefined` leaves unchanged)
+ * @param weekdayOverrides - Optional map of weekday `0..6` to par in base units (`null` clears that day)
+ * @param db - Optional SQLite database
+ * @returns Updated array of InventoryParLevel rows
+ */
+export function setParLevels(
+  itemId: number,
+  defaultPar: number | null | undefined,
+  weekdayOverrides?: Record<number, number | null>,
+  db: Database = getDatabase(),
+): InventoryParLevel[] {
+  db.transaction(() => {
+    if (defaultPar !== undefined) {
+      db.query('DELETE FROM inventory_par_levels WHERE item_id = ? AND weekday IS NULL').run(itemId)
+      if (defaultPar !== null && Number.isFinite(defaultPar) && defaultPar >= 0) {
+        db.query(
+          'INSERT INTO inventory_par_levels (item_id, weekday, par_qty) VALUES (?, NULL, ?)',
+        ).run(itemId, Math.round(defaultPar * 1000) / 1000)
+      }
+    }
+    if (weekdayOverrides) {
+      for (const [rawDay, qty] of Object.entries(weekdayOverrides)) {
+        const day = Number.parseInt(rawDay, 10)
+        if (!Number.isInteger(day) || day < 0 || day > 6) {
+          continue
+        }
+        db.query('DELETE FROM inventory_par_levels WHERE item_id = ? AND weekday = ?').run(
+          itemId,
+          day,
+        )
+        if (qty !== null && Number.isFinite(qty) && qty >= 0) {
+          db.query(
+            'INSERT INTO inventory_par_levels (item_id, weekday, par_qty) VALUES (?, ?, ?)',
+          ).run(itemId, day, Math.round(qty * 1000) / 1000)
+        }
+      }
+    }
+  })()
+
+  return getParLevelsForItem(itemId, db)
+}
+
 function hydrateItemRow(
   row: RawItemRow,
+  parQty: number | null,
   conversions?: InventoryUnitConversion[],
+  parLevels?: InventoryParLevel[],
 ): InventoryItem {
   return {
     id: row.id,
@@ -110,16 +252,19 @@ function hydrateItemRow(
     default_receive_unit: row.default_receive_unit ?? null,
     default_count_unit: row.default_count_unit ?? null,
     current_qty: row.current_qty,
-    low_stock_threshold: row.low_stock_threshold,
+    par_qty: parQty,
+    ...(parLevels ? { par_levels: parLevels } : {}),
     location_id: row.location_id,
     location_path: row.location_path ?? null,
     source_recipe_id: row.source_recipe_id,
+    batch_yield_base_qty: row.batch_yield_base_qty ?? null,
+    batch_label: row.batch_label ?? '',
     notes: row.notes,
     is_active: row.is_active,
     created_at: row.created_at,
     updated_at: row.updated_at,
     formattedQty: formatStockQuantity(row.current_qty, row.base_unit),
-    status: computeStockStatus(row.current_qty, row.low_stock_threshold),
+    status: computeStockStatus(row.current_qty, parQty),
     recipeCount: row.recipe_count ?? 0,
     ...(conversions ? { conversions } : {}),
   }
@@ -189,7 +334,12 @@ export function listInventoryItems(
     convByItem.set(c.item_id, list)
   }
 
-  let items = rows.map((r) => hydrateItemRow(r, convByItem.get(r.id) ?? []))
+  const businessDate = getCurrentBusinessDate(db)
+  const parMap = getParMapForBusinessDate(businessDate, db)
+
+  let items = rows.map((r) =>
+    hydrateItemRow(r, parMap.get(r.id) ?? null, convByItem.get(r.id) ?? []),
+  )
   if (opts.stockFilter === 'low') {
     items = items.filter((i) => i.status === 'low' || i.status === 'out')
   } else if (opts.stockFilter === 'out') {
@@ -235,15 +385,17 @@ export function getInventoryItemBySlug(
     return null
   }
 
-  const item = hydrateItemRow(row)
-  const aliases = db
-    .query<InventoryAlias, [number]>(
-      'SELECT * FROM inventory_aliases WHERE item_id = ? ORDER BY alias_normalized ASC',
-    )
-    .all(item.id)
+  const parLevels = getParLevelsForItem(row.id, db)
+  const parQty = getParLevel(row.id, undefined, db)
   const conversions = db
     .query<InventoryUnitConversion, [number]>(
       'SELECT * FROM inventory_unit_conversions WHERE item_id = ? ORDER BY unit_name ASC',
+    )
+    .all(row.id)
+  const item = hydrateItemRow(row, parQty, conversions, parLevels)
+  const aliases = db
+    .query<InventoryAlias, [number]>(
+      'SELECT * FROM inventory_aliases WHERE item_id = ? ORDER BY alias_normalized ASC',
     )
     .all(item.id)
   const recentTransactions = db
@@ -284,9 +436,18 @@ export interface CreateInventoryItemInput {
   baseUnit?: BaseStockUnit
   initialQty?: number
   initialQtyExpression?: string
+  /** Default par quantity in base units. */
+  parQty?: number | null
+  /** Natural expression for default par (e.g. `"4 bottles"`, `"1 qt"`). */
+  parExpression?: string
+  /** Legacy alias for `parQty`. */
   lowStockThreshold?: number | null
+  /** Legacy alias for `parExpression`. */
   lowStockExpression?: string
   locationId?: number | null
+  sourceRecipeId?: string | null
+  batchYieldBaseQty?: number | null
+  batchLabel?: string
   notes?: string
   extraAliases?: string[]
 }
@@ -365,20 +526,30 @@ export function createInventoryItem(
   const initialQty = resolvedInitial.qty ?? 0
   const initialDisplay = resolvedInitial.display ?? formatStockQuantity(initialQty, baseUnit)
 
-  const resolvedLow = resolveOptionalQtyInput(
-    input.lowStockExpression,
-    input.lowStockThreshold,
+  const resolvedPar = resolveOptionalQtyInput(
+    input.parExpression ?? input.lowStockExpression,
+    input.parQty !== undefined ? input.parQty : input.lowStockThreshold,
     baseUnit,
-    'Low-stock threshold',
+    'Par level',
   )
-  const lowThreshold = resolvedLow.qty
+  const defaultPar = resolvedPar.qty
+  const batchYield =
+    input.batchYieldBaseQty !== undefined &&
+    input.batchYieldBaseQty !== null &&
+    Number.isFinite(input.batchYieldBaseQty) &&
+    input.batchYieldBaseQty > 0
+      ? Math.round(input.batchYieldBaseQty * 1000) / 1000
+      : null
+  const batchLabel = (input.batchLabel ?? '').trim()
+  const sourceRecipeId = input.sourceRecipeId?.trim() || null
 
   const createdId = db.transaction(() => {
     const res = db
       .query(
         `INSERT INTO inventory_items
-          (slug, name, item_type, base_unit, current_qty, low_stock_threshold, location_id, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (slug, name, item_type, base_unit, current_qty, location_id, source_recipe_id,
+           batch_yield_base_qty, batch_label, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         slug,
@@ -386,13 +557,21 @@ export function createInventoryItem(
         itemType,
         baseUnit,
         initialQty,
-        lowThreshold,
         input.locationId ?? null,
+        sourceRecipeId,
+        batchYield,
+        batchLabel,
         (input.notes ?? '').trim(),
         now,
         now,
       )
     const itemId = Number(res.lastInsertRowid)
+
+    if (defaultPar !== null && defaultPar >= 0) {
+      db.query(
+        'INSERT INTO inventory_par_levels (item_id, weekday, par_qty) VALUES (?, NULL, ?)',
+      ).run(itemId, defaultPar)
+    }
 
     const canonicalNorm = normalizeIngredientName(name)
     if (canonicalNorm) {
@@ -438,18 +617,26 @@ export function createInventoryItem(
     )
     .get(createdId)!
 
-  return hydrateItemRow(row)
+  return hydrateItemRow(row, defaultPar)
 }
 
 /** Input payload for updating an inventory item's metadata. */
 export interface UpdateInventoryItemInput {
   name?: string
+  itemType?: InventoryItemType
   baseUnit?: BaseStockUnit
   defaultReceiveQty?: number | null
   defaultReceiveUnit?: string | null
   defaultCountUnit?: string | null
+  parQty?: number | null
+  parExpression?: string
+  weekdayPars?: Record<number, number | null>
+  /** Legacy alias for `parQty`. */
   lowStockThreshold?: number | null
   locationId?: number | null
+  sourceRecipeId?: string | null
+  batchYieldBaseQty?: number | null
+  batchLabel?: string
   notes?: string
   isActive?: boolean
 }
@@ -478,6 +665,7 @@ export function updateInventoryItem(
   if (!nextName) {
     throw new InventoryServiceError(400, 'Item name cannot be empty.')
   }
+  const nextItemType = input.itemType ?? existing.item_type
   const nextBaseUnit = input.baseUnit ?? existing.base_unit
   const nextDefaultReceiveQty =
     input.defaultReceiveQty === undefined
@@ -505,40 +693,72 @@ export function updateInventoryItem(
           ? input.defaultCountUnit.trim()
           : normalizeUnitName(input.defaultCountUnit) || null
         : null
-  const nextThreshold =
-    input.lowStockThreshold === undefined ? existing.low_stock_threshold : input.lowStockThreshold
   const nextLocationId =
     input.locationId === undefined ? existing.location_id : input.locationId
+  const nextSourceRecipeId =
+    input.sourceRecipeId === undefined
+      ? existing.source_recipe_id
+      : input.sourceRecipeId?.trim() || null
+  const nextBatchYield =
+    input.batchYieldBaseQty === undefined
+      ? existing.batch_yield_base_qty
+      : input.batchYieldBaseQty !== null &&
+          Number.isFinite(input.batchYieldBaseQty) &&
+          input.batchYieldBaseQty > 0
+        ? Math.round(input.batchYieldBaseQty * 1000) / 1000
+        : null
+  const nextBatchLabel =
+    input.batchLabel === undefined ? existing.batch_label : input.batchLabel.trim()
   const nextNotes = input.notes !== undefined ? input.notes.trim() : existing.notes
   const nextActive = input.isActive !== undefined ? (input.isActive ? 1 : 0) : existing.is_active
   const now = formatMountainTimestamp()
 
-  db.query(
-    `UPDATE inventory_items
-        SET name = ?, base_unit = ?, default_receive_qty = ?, default_receive_unit = ?,
-            default_count_unit = ?, low_stock_threshold = ?, location_id = ?, notes = ?,
-            is_active = ?, updated_at = ?
-      WHERE id = ?`,
-  ).run(
-    nextName,
-    nextBaseUnit,
-    nextDefaultReceive === 'manual' ? null : nextDefaultReceiveQty,
-    nextDefaultReceive,
-    nextDefaultCount,
-    nextThreshold,
-    nextLocationId,
-    nextNotes,
-    nextActive,
-    now,
-    existing.id,
-  )
-
-  const norm = normalizeIngredientName(nextName)
-  if (norm) {
-    db.query(
-      'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
-    ).run(existing.id, norm, nextName)
+  let nextDefaultPar: number | null | undefined = undefined
+  if (input.parExpression !== undefined && input.parExpression.trim()) {
+    const resolved = resolveOptionalQtyInput(input.parExpression, null, nextBaseUnit, 'Par level')
+    nextDefaultPar = resolved.qty
+  } else if (input.parQty !== undefined) {
+    nextDefaultPar = input.parQty
+  } else if (input.lowStockThreshold !== undefined) {
+    nextDefaultPar = input.lowStockThreshold
   }
+
+  db.transaction(() => {
+    db.query(
+      `UPDATE inventory_items
+          SET name = ?, item_type = ?, base_unit = ?, default_receive_qty = ?,
+              default_receive_unit = ?, default_count_unit = ?, location_id = ?,
+              source_recipe_id = ?, batch_yield_base_qty = ?, batch_label = ?,
+              notes = ?, is_active = ?, updated_at = ?
+        WHERE id = ?`,
+    ).run(
+      nextName,
+      nextItemType,
+      nextBaseUnit,
+      nextDefaultReceive === 'manual' ? null : nextDefaultReceiveQty,
+      nextDefaultReceive,
+      nextDefaultCount,
+      nextLocationId,
+      nextSourceRecipeId,
+      nextBatchYield,
+      nextBatchLabel,
+      nextNotes,
+      nextActive,
+      now,
+      existing.id,
+    )
+
+    if (nextDefaultPar !== undefined || input.weekdayPars !== undefined) {
+      setParLevels(existing.id, nextDefaultPar, input.weekdayPars, db)
+    }
+
+    const norm = normalizeIngredientName(nextName)
+    if (norm) {
+      db.query(
+        'INSERT OR IGNORE INTO inventory_aliases (item_id, alias_normalized, alias_display) VALUES (?, ?, ?)',
+      ).run(existing.id, norm, nextName)
+    }
+  })()
 
   return getInventoryItemBySlug(existing.slug, db)!.item
 }
@@ -1383,13 +1603,12 @@ export function getRecipeHighlights(
         name: string
         base_unit: BaseStockUnit
         current_qty: number
-        low_stock_threshold: number | null
         location_path: string | null
       },
       [string]
     >(
       `SELECT l.line_index, l.raw_line, l.parsed_name, l.item_id,
-              i.slug, i.name, i.base_unit, i.current_qty, i.low_stock_threshold,
+              i.slug, i.name, i.base_unit, i.current_qty,
               loc.full_path AS location_path
          FROM recipe_ingredient_links l
          JOIN inventory_items i ON i.id = l.item_id AND i.is_active = 1
@@ -1398,6 +1617,8 @@ export function getRecipeHighlights(
         ORDER BY l.line_index ASC`,
     )
     .all(recipeId)
+
+  const parMap = getParMapForBusinessDate(getCurrentBusinessDate(db), db)
 
   return rows.map((r) => ({
     lineIndex: r.line_index,
@@ -1409,7 +1630,7 @@ export function getRecipeHighlights(
     baseUnit: r.base_unit,
     currentQty: r.current_qty,
     formattedQty: formatStockQuantity(r.current_qty, r.base_unit),
-    status: computeStockStatus(r.current_qty, r.low_stock_threshold),
+    status: computeStockStatus(r.current_qty, parMap.get(r.item_id) ?? null),
     locationPath: r.location_path,
   }))
 }
@@ -1639,13 +1860,300 @@ export interface ProductionPreviewLine {
   unestimatedReason: string | null
 }
 
+/** Finished prepared-item output previewed alongside a recipe's "Made This" deductions. */
+export interface ProducedItemPreview {
+  itemId: number
+  itemSlug: string
+  itemName: string
+  baseUnit: BaseStockUnit
+  defaultCountUnit: string | null
+  friendlyUnitName: string
+  friendlyUnitFactor: number
+  currentQty: number
+  currentFormatted: string
+  parInFriendlyUnit: number | null
+  unitSizeDisplay: string
+  locationId: number | null
+  batchYieldBaseQty: number | null
+  batchLabel: string
+  suggestedAddBaseQty: number | null
+  suggestedAddInFriendlyUnit: number | null
+  suggestedAddFormatted: string | null
+}
+
 /**
- * Builds the scale-aware 1-click "Made This" deduction preview for a recipe.
+ * Finds the active prepared inventory item produced by a recipe (`source_recipe_id = recipeId`),
+ * enriched with its friendly count unit so both the Recipe Editor and "Made This" speak the same unit.
+ *
+ * @param recipeId - Recipe identifier (`category/slug`)
+ * @param scale - Active recipe scale multiplier
+ * @param db - Optional SQLite database
+ * @returns ProducedItemPreview or null if no prepared item links to this recipe
+ */
+export function getProducedItemPreviewForRecipe(
+  recipeId: string,
+  scale = 1,
+  db: Database = getDatabase(),
+): ProducedItemPreview | null {
+  const row = db
+    .query<
+      {
+        id: number
+        slug: string
+        name: string
+        base_unit: BaseStockUnit
+        default_count_unit: string | null
+        current_qty: number
+        location_id: number | null
+        batch_yield_base_qty: number | null
+        batch_label: string
+      },
+      [string]
+    >(
+      `SELECT id, slug, name, base_unit, default_count_unit, current_qty,
+              location_id, batch_yield_base_qty, batch_label
+         FROM inventory_items
+        WHERE source_recipe_id = ? AND is_active = 1
+        ORDER BY id ASC
+        LIMIT 1`,
+    )
+    .get(recipeId)
+
+  if (!row) {
+    return null
+  }
+  const convs = db
+    .query<InventoryUnitConversion, [number]>(
+      'SELECT * FROM inventory_unit_conversions WHERE item_id = ?',
+    )
+    .all(row.id)
+  const friendly = resolveFriendlyCountUnit(row.base_unit, row.default_count_unit, convs)
+  const friendlyUnitName = friendly ? friendly.unitName : row.base_unit
+  const friendlyUnitFactor = friendly ? friendly.toBaseFactor : 1
+
+  const matchingConv = friendly
+    ? convs.find((c) => normalizeUnitName(c.unit_name.split(' (')[0]) === normalizeUnitName(friendly.unitName))
+    : null
+  const unitSizeDisplay =
+    matchingConv && row.base_unit !== 'each'
+      ? matchingConv.display_amount || formatStockQuantity(matchingConv.to_base_factor, row.base_unit)
+      : ''
+
+  const safeScale = Number.isFinite(scale) && scale > 0 && scale <= 100 ? scale : 1
+  const suggestedAddBaseQty =
+    row.batch_yield_base_qty && row.batch_yield_base_qty > 0
+      ? Math.round(row.batch_yield_base_qty * safeScale * 1000) / 1000
+      : null
+  const suggestedAddInFriendlyUnit =
+    suggestedAddBaseQty !== null
+      ? Math.round((suggestedAddBaseQty / friendlyUnitFactor) * 100) / 100
+      : null
+
+  const defaultParBase = getParLevel(row.id, undefined, db)
+  const parInFriendlyUnit =
+    defaultParBase !== null
+      ? Math.round((defaultParBase / friendlyUnitFactor) * 100) / 100
+      : null
+
+  return {
+    itemId: row.id,
+    itemSlug: row.slug,
+    itemName: row.name,
+    baseUnit: row.base_unit,
+    defaultCountUnit: row.default_count_unit,
+    friendlyUnitName,
+    friendlyUnitFactor,
+    currentQty: row.current_qty,
+    currentFormatted: formatStockQuantity(row.current_qty, row.base_unit),
+    parInFriendlyUnit,
+    unitSizeDisplay,
+    locationId: row.location_id,
+    batchYieldBaseQty: row.batch_yield_base_qty,
+    batchLabel: row.batch_label || '',
+    suggestedAddBaseQty,
+    suggestedAddInFriendlyUnit,
+    suggestedAddFormatted:
+      suggestedAddInFriendlyUnit !== null
+        ? `${suggestedAddInFriendlyUnit} ${friendlyUnitName}`
+        : null,
+  }
+}
+
+/** Input payload for creating or updating a recipe's linked Prepared inventory item. */
+export interface SyncPreparedItemInput {
+  recipeId: string
+  previousRecipeId?: string
+  recipeTitle: string
+  /** Recipe's `Servings / Yield` text (e.g. `"4 bottles"`, `"3 ninth pans"`, `"12 scones"`). */
+  servingsText?: string
+  /** Target par in the friendly count unit (e.g. `6` bottles). */
+  parCount?: number | null
+  /** Optional volume/weight per count unit (e.g. `"500 ml"`, `"1 qt"`, `"450 g"`). */
+  unitSizeExpression?: string
+  locationId?: number | null
+}
+
+function inferBaseUnitFromUnitName(unit: string | null): BaseStockUnit {
+  if (!unit) {
+    return 'each'
+  }
+  const norm = unit.trim().toLowerCase()
+  if (/^(mg|g|gram|grams|kg|kilogram|kilograms|oz|ounce|ounces|lb|lbs|pound|pounds)$/.test(norm)) {
+    return 'g'
+  }
+  if (/^(ml|cl|dl|l|liter|liters|litre|litres|tsp|tbsp|tbs|tbls|cup|cups|pt|pint|pints|qt|quart|quarts|gal|gallon|gallons|fl oz)$/.test(norm)) {
+    return 'ml'
+  }
+  return 'each'
+}
+
+/**
+ * Creates or updates the Prepared (`item_type = 'prepared'`) inventory item linked to a recipe
+ * via `source_recipe_id`. Automatically derives the count unit, 1× batch yield, and batch label
+ * directly from the recipe's `Servings / Yield` (e.g. `"4 bottles"` or `"3 ninth pans"`),
+ * and optionally registers a custom volume/weight conversion (e.g. `"1 bottle = 500 ml"`).
+ *
+ * @param input - Recipe & prepared item metadata
+ * @param actorUserId - Acting user ID
+ * @param db - Optional SQLite database
+ * @returns Created or updated InventoryItem
+ */
+export function syncPreparedItemForRecipe(
+  input: SyncPreparedItemInput,
+  actorUserId: number | null = null,
+  db: Database = getDatabase(),
+): InventoryItem {
+  // 1. Derive count unit and 1x batch count from the recipe's Servings / Yield
+  const parsedYields = parseYields(input.servingsText)
+  const primaryYield = parsedYields[0] ?? null
+  const yieldCount = primaryYield && primaryYield.factor > 0 ? primaryYield.factor : 1
+  const rawYieldUnit = (primaryYield?.unit ?? '').trim()
+  const countUnit = rawYieldUnit ? normalizeUnitName(rawYieldUnit) || rawYieldUnit.toLowerCase() : 'batch'
+
+  // 2. Resolve optional size-per-unit (e.g. "500 ml" per bottle, "1 qt" per ninth pan)
+  let baseUnit: BaseStockUnit = 'each'
+  let unitFactor = 1
+  let sizeDisplay = ''
+  const trimmedSize = (input.unitSizeExpression ?? '').trim()
+  if (trimmedSize) {
+    const parsedSize = parseQuantityExpression(trimmedSize)
+    if (!parsedSize || !parsedSize.unit) {
+      throw new InventoryServiceError(
+        400,
+        `Could not parse size per ${countUnit} "${trimmedSize}" (try e.g. "500 ml", "1 qt", or "450 g").`,
+      )
+    }
+    baseUnit = inferBaseUnitFromUnitName(parsedSize.unit)
+    if (baseUnit === 'each') {
+      throw new InventoryServiceError(
+        400,
+        `Size per ${countUnit} must use a weight or volume unit (e.g. ml, L, qt, g, oz, lb).`,
+      )
+    }
+    const conv = convertToBaseUnit(parsedSize.factor, parsedSize.unit, baseUnit)
+    if (!conv || conv.baseQty <= 0) {
+      throw new InventoryServiceError(400, `Could not convert "${trimmedSize}" to ${baseUnit}.`)
+    }
+    unitFactor = conv.baseQty
+    sizeDisplay = trimmedSize
+  }
+
+  const batchYieldBaseQty = Math.round(yieldCount * unitFactor * 1000) / 1000
+  const yieldDisplay = rawYieldUnit ? `${yieldCount} ${rawYieldUnit}` : `${yieldCount} ${countUnit}`
+  const batchLabel = sizeDisplay
+    ? `1 batch = ${yieldDisplay} (${sizeDisplay} each)`
+    : `1 batch = ${yieldDisplay}`
+
+  const parBaseQty =
+    input.parCount !== undefined &&
+    input.parCount !== null &&
+    Number.isFinite(input.parCount) &&
+    input.parCount >= 0
+      ? Math.round(input.parCount * unitFactor * 1000) / 1000
+      : undefined
+
+  // 3. Locate existing linked item (or matching slug)
+  const lookupIds = [input.recipeId, input.previousRecipeId].filter((v): v is string => Boolean(v))
+  let existingSlug: string | null = null
+  for (const rid of lookupIds) {
+    const found = db
+      .query<{ slug: string }, [string]>(
+        'SELECT slug FROM inventory_items WHERE source_recipe_id = ? LIMIT 1',
+      )
+      .get(rid)
+    if (found) {
+      existingSlug = found.slug
+      break
+    }
+  }
+  if (!existingSlug) {
+    const candidateSlug = slugify(input.recipeTitle)
+    if (candidateSlug) {
+      const bySlug = db
+        .query<{ slug: string }, [string]>('SELECT slug FROM inventory_items WHERE slug = ?')
+        .get(candidateSlug)
+      if (bySlug) {
+        existingSlug = bySlug.slug
+      }
+    }
+  }
+
+  const savedItem = existingSlug
+    ? updateInventoryItem(
+        existingSlug,
+        {
+          itemType: 'prepared',
+          baseUnit,
+          defaultCountUnit: countUnit,
+          sourceRecipeId: input.recipeId,
+          ...(parBaseQty !== undefined ? { parQty: parBaseQty } : {}),
+          batchYieldBaseQty,
+          batchLabel,
+          ...(input.locationId !== undefined ? { locationId: input.locationId } : {}),
+        },
+        db,
+      )
+    : (() => {
+        const created = createInventoryItem(
+          {
+            name: input.recipeTitle,
+            itemType: 'prepared',
+            baseUnit,
+            initialQty: 0,
+            parQty: parBaseQty ?? null,
+            sourceRecipeId: input.recipeId,
+            batchYieldBaseQty,
+            batchLabel,
+            locationId: input.locationId ?? null,
+          },
+          actorUserId,
+          db,
+        )
+        return updateInventoryItem(created.slug, { defaultCountUnit: countUnit }, db)
+      })()
+
+  // 4. Register custom unit conversion (`1 bottle = 500 ml`, or `1 ninth pan = 1 each`)
+  if (countUnit !== baseUnit) {
+    upsertUnitConversion(
+      savedItem.id,
+      countUnit,
+      sizeDisplay || unitFactor,
+      sizeDisplay ? `${countUnit}, ${sizeDisplay}` : `${countUnit}, 1`,
+      db,
+    )
+  }
+
+  return getInventoryItemBySlug(savedItem.slug, db)!.item
+}
+
+/**
+ * Builds the scale-aware 1-click "Made This" deduction preview for a recipe, including any
+ * linked prepared inventory item (`source_recipe_id`) that can be added to stock.
  *
  * @param recipeId - Target recipe identifier (`category/slug`)
  * @param scale - Active recipe multiplier (defaults to `1`)
  * @param db - Optional SQLite database
- * @returns Preview object with convertible deductions and unestimated notes
+ * @returns Preview object with convertible deductions, unestimated notes, and optional `producedItem`
  */
 export function previewRecipeProduction(
   recipeId: string,
@@ -1655,6 +2163,7 @@ export function previewRecipeProduction(
   recipeId: string
   scale: number
   lines: ProductionPreviewLine[]
+  producedItem: ProducedItemPreview | null
 } {
   const safeScale = Number.isFinite(scale) && scale > 0 && scale <= 100 ? scale : 1
   const rows = db
@@ -1760,7 +2269,8 @@ export function previewRecipeProduction(
     }
   })
 
-  return { recipeId, scale: safeScale, lines }
+  const producedItem = getProducedItemPreviewForRecipe(recipeId, safeScale, db)
+  return { recipeId, scale: safeScale, lines, producedItem }
 }
 
 /** Deduction selection submitted by the 1-click "Made This" dialog. */
@@ -1770,9 +2280,161 @@ export interface ProductionDeductionSelection {
   inputDisplay?: string
 }
 
+/** Optional finished-goods output to add to stock during `logRecipeProduction()`. */
+export interface ProductionOutputInput {
+  itemId: number
+  addBaseQty: number
+  inputDisplay?: string
+}
+
 /**
- * Atomically deducts all selected ingredients for a recipe production run and records
- * `recipe_run` ledger entries (returning their IDs so the user can Undo in 1 click).
+ * Logs in-house production (`tx_type = 'produce'`) on a prepared inventory item, increasing
+ * `current_qty` and writing an immutable ledger row.
+ *
+ * @param itemId - Target prepared inventory item ID
+ * @param addBaseQty - Positive quantity produced in `base_unit`
+ * @param opts - Optional reference metadata, display label, actor, and note
+ * @param db - Optional SQLite database
+ * @returns `{ item, transaction }`
+ */
+export function logProduction(
+  itemId: number,
+  addBaseQty: number,
+  opts: {
+    inputDisplay?: string
+    refType?: 'recipe' | 'work_item'
+    refId?: string
+    refScale?: number | null
+    actorUserId?: number | null
+    note?: string
+  } = {},
+  db: Database = getDatabase(),
+): { item: InventoryItem; transaction: InventoryTransaction } {
+  if (!Number.isFinite(addBaseQty) || addBaseQty <= 0) {
+    throw new InventoryServiceError(400, 'Produced quantity must be a positive number.')
+  }
+  const row = db
+    .query<{ id: number; slug: string; current_qty: number; base_unit: BaseStockUnit }, [number]>(
+      'SELECT id, slug, current_qty, base_unit FROM inventory_items WHERE id = ?',
+    )
+    .get(itemId)
+  if (!row) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
+  }
+
+  const delta = Math.round(addBaseQty * 1000) / 1000
+  const nextQty = Math.round((row.current_qty + delta) * 1000) / 1000
+  const now = formatMountainTimestamp()
+  const display = opts.inputDisplay?.trim() || `+${formatStockQuantity(delta, row.base_unit)}`
+
+  const txId = db.transaction(() => {
+    db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+      nextQty,
+      now,
+      row.id,
+    )
+    const res = db
+      .query(
+        `INSERT INTO inventory_transactions
+          (item_id, tx_type, delta_base_qty, resulting_qty, input_display, ref_type, ref_id, ref_scale, actor_user_id, note, created_at)
+         VALUES (?, 'produce', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        row.id,
+        delta,
+        nextQty,
+        display,
+        opts.refType ?? 'work_item',
+        opts.refId ?? null,
+        opts.refScale ?? null,
+        opts.actorUserId && opts.actorUserId > 0 ? opts.actorUserId : null,
+        (opts.note ?? 'Produced in house').trim(),
+        now,
+      )
+    return Number(res.lastInsertRowid)
+  })()
+
+  const item = getInventoryItemBySlug(row.slug, db)!.item
+  const transaction = db
+    .query<InventoryTransaction, [number]>('SELECT * FROM inventory_transactions WHERE id = ?')
+    .get(txId)!
+  return { item, transaction }
+}
+
+/**
+ * Logs a quick shelf / par-check count (`tx_type = 'spot_count'`), updating `current_qty`
+ * to `countedBaseQty` and recording an immutable ledger entry.
+ *
+ * @param itemId - Target inventory item ID
+ * @param countedBaseQty - Non-negative counted quantity in `base_unit`
+ * @param opts - Optional display label, work item reference, actor, and note
+ * @param db - Optional SQLite database
+ * @returns `{ item, transaction }`
+ */
+export function logSpotCount(
+  itemId: number,
+  countedBaseQty: number,
+  opts: {
+    inputDisplay?: string
+    workItemId?: number | null
+    actorUserId?: number | null
+    note?: string
+  } = {},
+  db: Database = getDatabase(),
+): { item: InventoryItem; transaction: InventoryTransaction } {
+  if (!Number.isFinite(countedBaseQty) || countedBaseQty < 0) {
+    throw new InventoryServiceError(400, 'Counted quantity must be zero or greater.')
+  }
+  const row = db
+    .query<{ id: number; slug: string; current_qty: number; base_unit: BaseStockUnit }, [number]>(
+      'SELECT id, slug, current_qty, base_unit FROM inventory_items WHERE id = ?',
+    )
+    .get(itemId)
+  if (!row) {
+    throw new InventoryServiceError(404, 'Inventory item not found.')
+  }
+
+  const nextQty = Math.round(countedBaseQty * 1000) / 1000
+  const delta = Math.round((nextQty - row.current_qty) * 1000) / 1000
+  const now = formatMountainTimestamp()
+  const display = opts.inputDisplay?.trim() || `= ${formatStockQuantity(nextQty, row.base_unit)}`
+
+  const txId = db.transaction(() => {
+    db.query('UPDATE inventory_items SET current_qty = ?, updated_at = ? WHERE id = ?').run(
+      nextQty,
+      now,
+      row.id,
+    )
+    const res = db
+      .query(
+        `INSERT INTO inventory_transactions
+          (item_id, tx_type, delta_base_qty, resulting_qty, input_display, ref_type, ref_id, actor_user_id, note, created_at)
+         VALUES (?, 'spot_count', ?, ?, ?, 'par_check', ?, ?, ?, ?)`,
+      )
+      .run(
+        row.id,
+        delta,
+        nextQty,
+        display,
+        opts.workItemId ? String(opts.workItemId) : null,
+        opts.actorUserId && opts.actorUserId > 0 ? opts.actorUserId : null,
+        (opts.note ?? 'Par check count').trim(),
+        now,
+      )
+    return Number(res.lastInsertRowid)
+  })()
+
+  const item = getInventoryItemBySlug(row.slug, db)!.item
+  const transaction = db
+    .query<InventoryTransaction, [number]>('SELECT * FROM inventory_transactions WHERE id = ?')
+    .get(txId)!
+  return { item, transaction }
+}
+
+/**
+ * Atomically deducts all selected ingredients for a recipe production run (`recipe_run`)
+ * and optionally adds the finished prepared item to stock (`produce`), returning all
+ * transaction IDs for 1-click Undo.
  *
  * @param recipeId - Recipe identifier (`category/slug`)
  * @param scale - Recipe scale multiplier
@@ -1780,7 +2442,8 @@ export interface ProductionDeductionSelection {
  * @param actorUserId - Acting user ID
  * @param note - Optional batch note
  * @param db - Optional SQLite database
- * @returns `{ transactionIds, deductedCount }`
+ * @param produceOutput - Optional finished prepared item to add to stock
+ * @returns `{ transactionIds, deductedCount, producedTxId }`
  */
 export function logRecipeProduction(
   recipeId: string,
@@ -1789,18 +2452,26 @@ export function logRecipeProduction(
   actorUserId: number | null = null,
   note = '',
   db: Database = getDatabase(),
-): { transactionIds: number[]; deductedCount: number } {
+  produceOutput?: ProductionOutputInput | null,
+): { transactionIds: number[]; deductedCount: number; producedTxId: number | null } {
   const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1
   const valid = selections.filter(
     (s) => Number.isInteger(s.itemId) && Number.isFinite(s.deductBaseQty) && s.deductBaseQty > 0,
   )
-  if (valid.length === 0) {
-    return { transactionIds: [], deductedCount: 0 }
+  const hasOutput =
+    Boolean(produceOutput) &&
+    Number.isInteger(produceOutput!.itemId) &&
+    Number.isFinite(produceOutput!.addBaseQty) &&
+    produceOutput!.addBaseQty > 0
+
+  if (valid.length === 0 && !hasOutput) {
+    return { transactionIds: [], deductedCount: 0, producedTxId: null }
   }
 
   const now = formatMountainTimestamp()
-  const transactionIds = db.transaction(() => {
+  return db.transaction(() => {
     const ids: number[] = []
+    let deductedCount = 0
     for (const sel of valid) {
       const row = db
         .query<{ id: number; current_qty: number; base_unit: BaseStockUnit }, [number]>(
@@ -1837,9 +2508,28 @@ export function logRecipeProduction(
           now,
         )
       ids.push(Number(res.lastInsertRowid))
+      deductedCount++
     }
-    return ids
-  })()
 
-  return { transactionIds, deductedCount: transactionIds.length }
+    let producedTxId: number | null = null
+    if (hasOutput && produceOutput) {
+      const produced = logProduction(
+        produceOutput.itemId,
+        produceOutput.addBaseQty,
+        {
+          inputDisplay: produceOutput.inputDisplay,
+          refType: 'recipe',
+          refId: recipeId,
+          refScale: safeScale,
+          actorUserId,
+          note: note.trim() || `Made ${recipeId} (${safeScale}x)`,
+        },
+        db,
+      )
+      producedTxId = produced.transaction.id
+      ids.push(producedTxId)
+    }
+
+    return { transactionIds: ids, deductedCount, producedTxId }
+  })()
 }

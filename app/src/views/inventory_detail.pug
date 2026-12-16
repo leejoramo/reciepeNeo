@@ -22,6 +22,9 @@ block content
           strong(data-detail-qty="true")= item.formattedQty
           if item.location_path
             = ` · ${item.location_path}`
+          if item.source_recipe_id
+            |  · 
+            a.tasks-link-chip(href=url(`/recipes/${item.source_recipe_id}`))= `🍳 Recipe: ${item.source_recipe_id} →`
       if canManage
         button.outline.is-danger(type="button", data-action="delete-item", data-slug=item.slug) Delete
 
@@ -130,14 +133,60 @@ block content
                   option(value=u.value, selected=(item.default_count_unit === u.value))= u.label
           .inventory-form-row
             div
-              label(for="edit-item-low")= `Low-Stock Threshold (${item.base_unit})`
-              input#edit-item-low(type="number", step="any", name="lowStockThreshold", value=(item.low_stock_threshold != null ? item.low_stock_threshold : ''))
+              label(for="edit-item-type") Item Type
+              select#edit-item-type(name="itemType")
+                option(value="ingredient", selected=(item.item_type === 'ingredient')) Ingredient
+                option(value="prepared", selected=(item.item_type === 'prepared')) Prepared (made in house)
+                option(value="consumable", selected=(item.item_type === 'consumable')) Consumable
+                option(value="tool", selected=(item.item_type === 'tool')) Tool
+            div
+              - const defaultParRow = (item.par_levels || []).find((p) => p.weekday === null)
+              - const defaultParVal = defaultParRow ? defaultParRow.par_qty : ''
+              label(for="edit-item-par")= `Default Par (${item.base_unit})`
+              input#edit-item-par(type="number", step="any", min="0", name="parQty", value=defaultParVal, placeholder="Optional target par")
             div
               label(for="edit-item-loc") Location
               select#edit-item-loc(name="locationId")
                 option(value="") — None —
                 each loc in locations
                   option(value=loc.id, selected=(item.location_id === loc.id))= loc.full_path
+          details.inventory-weekday-pars
+            summary Different par by day of week
+            p.inventory-help-text Leave blank to use the default par. Values are in #{item.base_unit}.
+            .inventory-weekday-grid
+              - const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+              each dayLabel, idx in dayLabels
+                - const dayRow = (item.par_levels || []).find((p) => p.weekday === idx)
+                label
+                  span= dayLabel
+                  input(type="number", step="any", min="0", name=`weekdayPar_${idx}`, value=(dayRow ? dayRow.par_qty : ''), placeholder=defaultParVal)
+          .inventory-form-row
+            div
+              label(for="edit-item-source-recipe") Source Recipe (for prepared items)
+              input#edit-item-source-recipe(
+                type="text",
+                name="sourceRecipeId",
+                value=(item.source_recipe_id || ''),
+                placeholder="e.g. syrups/vanilla-syrup"
+              )
+            div
+              label(for="edit-item-batch-yield")= `1x Batch Yield (${item.base_unit})`
+              input#edit-item-batch-yield(
+                type="number",
+                step="any",
+                min="0",
+                name="batchYieldBaseQty",
+                value=(item.batch_yield_base_qty != null ? item.batch_yield_base_qty : ''),
+                placeholder="e.g. 2000"
+              )
+            div
+              label(for="edit-item-batch-label") Batch Yield Label
+              input#edit-item-batch-label(
+                type="text",
+                name="batchLabel",
+                value=(item.batch_label || ''),
+                placeholder="e.g. 1 batch = 4 bottles"
+              )
           label(for="edit-item-notes") Notes
           input#edit-item-notes(type="text", name="notes", value=item.notes)
           button(type="submit") Save Settings
@@ -178,9 +227,12 @@ block content
         else
           ul.inventory-meta-list
             each tx in detail.recentTransactions
+              - const txBadge = tx.tx_type === 'produce' ? 'Produced' : tx.tx_type === 'spot_count' ? 'Par check' : tx.tx_type === 'recipe_run' ? 'Recipe' : tx.tx_type === 'receive' ? 'Received' : tx.tx_type === 'count' ? 'Count' : tx.tx_type === 'undo' ? 'Undo' : ''
               li
                 div
                   strong= tx.input_display || `${tx.delta_base_qty} ${item.base_unit}`
+                  if txBadge
+                    small= ` · ${txBadge}`
                   small= ` · ${tx.created_at}`
                   if tx.note
                     small= ` · ${tx.note}`

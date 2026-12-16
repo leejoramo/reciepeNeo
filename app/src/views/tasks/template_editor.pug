@@ -1,0 +1,120 @@
+extends /templates/layout
+
+block content
+  - if (typeof useScript === 'function') useScript('/static/js/task-templates.js')
+  - const isEdit = Boolean(template)
+  - const editorConfig = { template, linkOptions }
+  - const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  - const activeDays = template ? template.schedule_days : [1, 2, 3, 4, 5]
+  - const activeTypes = template && template.source_item_types.length > 0 ? template.source_item_types : ['prepared']
+
+  script#template-editor-config(type="application/json")!= JSON.stringify(editorConfig).replace(/</g, '\\u003c')
+
+  section.tasks-page(data-tasks-page="template-editor")
+    header.tasks-header
+      div
+        h1.tasks-title= isEdit ? `Edit: ${template.title}` : 'New Checklist Template'
+      nav.tasks-subnav(aria-label="Tasks sections")
+        a.tasks-subnav-pill(href=url('/tasks/templates')) ← Back to Templates
+
+    .tasks-sync-banner(data-tpl-status="true", role="status", aria-live="polite", hidden)
+
+    form.tasks-tpl-form(data-template-editor-form="true", data-template-id=(isEdit ? template.id : ''))
+      article.tasks-form-card
+        h2 Basics
+        label(for="tpl-title") Checklist Name
+        input#tpl-title(type="text", name="title", required, value=(isEdit ? template.title : ''), placeholder="e.g. Opening Shift, Morning Pastry Par Check")
+
+        label(for="tpl-desc") Description (optional)
+        input#tpl-desc(type="text", name="description", value=(isEdit ? template.description : ''), placeholder="Short note for staff")
+
+        .tasks-form-grid
+          div
+            label(for="tpl-category") Category
+            select#tpl-category(name="category")
+              option(value="shift", selected=(!isEdit || template.category === 'shift')) Shift
+              option(value="inventory", selected=(isEdit && template.category === 'inventory')) Inventory / Par Check
+              option(value="prep", selected=(isEdit && template.category === 'prep')) Prep
+              option(value="maintenance", selected=(isEdit && template.category === 'maintenance')) Maintenance
+              option(value="training", selected=(isEdit && template.category === 'training')) Training
+          div
+            label(for="tpl-window") Shift Window
+            select#tpl-window(name="shiftWindow")
+              option(value="opening", selected=(isEdit && template.shift_window === 'opening')) Opening
+              option(value="mid_shift", selected=(isEdit && template.shift_window === 'mid_shift')) Mid-Shift
+              option(value="closing", selected=(isEdit && template.shift_window === 'closing')) Closing
+              option(value="anytime", selected=(!isEdit || template.shift_window === 'anytime')) Anytime
+
+      article.tasks-form-card
+        h2 Schedule
+        .tasks-radio-row
+          label.tasks-chip-toggle
+            input(type="radio", name="scheduleType", value="daily", checked=(!isEdit || template.schedule_type === 'daily'))
+            span Daily
+          label.tasks-chip-toggle
+            input(type="radio", name="scheduleType", value="weekly", checked=(isEdit && template.schedule_type === 'weekly'))
+            span Days of Week
+          label.tasks-chip-toggle
+            input(type="radio", name="scheduleType", value="on_demand", checked=(isEdit && template.schedule_type === 'on_demand'))
+            span On-Demand
+
+        .tasks-days-picker(data-days-picker="true", hidden=(!isEdit || template.schedule_type !== 'weekly'))
+          each dLabel, dIdx in dayNames
+            label.tasks-day-pill
+              input(type="checkbox", name="scheduleDays", value=dIdx, checked=(activeDays.includes(dIdx)))
+              span= dLabel
+
+        .tasks-ondemand-opt(data-ondemand-opt="true", hidden=(!isEdit || template.schedule_type !== 'on_demand'))
+          label.tasks-checkbox-line
+            input(type="checkbox", name="staffCanStart", value="1", checked=(isEdit && template.staff_can_start))
+            span Staff (Writers) can start this checklist anytime from Today
+
+      article.tasks-form-card
+        h2 Checklist Items Source
+        .tasks-radio-row
+          label.tasks-chip-toggle
+            input(type="radio", name="sourceMode", value="manual", checked=(!isEdit || template.source_mode === 'manual'))
+            span Manual Steps
+          label.tasks-chip-toggle
+            input(type="radio", name="sourceMode", value="inventory_par", checked=(isEdit && template.source_mode === 'inventory_par'))
+            span Dynamic Inventory Par Check
+
+        //- Dynamic Inventory Par Check configuration
+        .tasks-dynamic-panel(data-dynamic-panel="true", hidden=(!isEdit || template.source_mode !== 'inventory_par'))
+          p.tasks-muted Automatically pulls every active matching item from Inventory when today's check starts — no double-maintenance when you add new syrups or pastries.
+          .tasks-form-grid
+            div
+              label Item Types
+              .tasks-radio-row
+                label.tasks-chip-toggle
+                  input(type="checkbox", name="sourceItemTypes", value="prepared", checked=(activeTypes.includes('prepared')))
+                  span Prepared
+                label.tasks-chip-toggle
+                  input(type="checkbox", name="sourceItemTypes", value="ingredient", checked=(activeTypes.includes('ingredient')))
+                  span Ingredients
+                label.tasks-chip-toggle
+                  input(type="checkbox", name="sourceItemTypes", value="consumable", checked=(activeTypes.includes('consumable')))
+                  span Consumables
+            div
+              label(for="tpl-source-loc") Storage Location (optional — includes shelves/bins)
+              select#tpl-source-loc(name="sourceLocationId")
+                option(value="") All locations
+                each loc in locations
+                  option(value=loc.id, selected=(isEdit && template.source_location_id === loc.id))= loc.full_path
+          .tasks-dynamic-preview(data-dynamic-preview="true")
+
+        //- Manual steps builder
+        .tasks-manual-panel(data-manual-panel="true", hidden=(isEdit && template.source_mode === 'inventory_par'))
+          .tasks-step-list(data-step-list="true")
+          .tasks-step-add-bar
+            label.sr-only(for="tpl-new-step") Add a step
+            input#tpl-new-step(type="text", data-new-step-input="true", placeholder="Type a step and press Enter...")
+            button.outline(type="button", data-action="add-step") + Add Step
+          details.tasks-bulk-paste
+            summary Bulk paste steps (1 per line)
+            textarea(rows="5", data-bulk-paste-text="true", placeholder="- Turn on ovens\n- Check walk-in temp\n- Prep coffee bar")
+            button.outline.tasks-btn-sm(type="button", data-action="import-bulk-steps") Import Lines
+
+      .tasks-form-actions
+        a.outline(href=url('/tasks/templates')) Cancel
+        button.tasks-btn-primary(type="submit")= isEdit ? 'Save Changes' : 'Create Checklist'

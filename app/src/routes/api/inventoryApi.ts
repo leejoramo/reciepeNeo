@@ -27,6 +27,7 @@ import {
   mergeInventoryItems,
   previewRecipeProduction,
   type ProductionDeductionSelection,
+  type ProductionOutputInput,
   removeInventoryAlias,
   removeUnitConversion,
   replaceUnitConversionsFromText,
@@ -104,6 +105,17 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
                   : 0,
             initialQtyExpression:
               typeof body.initialQtyExpression === 'string' ? body.initialQtyExpression : undefined,
+            parQty:
+              typeof body.parQty === 'number'
+                ? body.parQty
+                : body.parQty !== undefined &&
+                    body.parQty !== '' &&
+                    body.parQty !== null &&
+                    !Number.isNaN(Number(body.parQty))
+                  ? Number(body.parQty)
+                  : undefined,
+            parExpression:
+              typeof body.parExpression === 'string' ? body.parExpression : undefined,
             lowStockThreshold:
               typeof body.lowStockThreshold === 'number'
                 ? body.lowStockThreshold
@@ -115,6 +127,18 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
                   : null,
             lowStockExpression:
               typeof body.lowStockExpression === 'string' ? body.lowStockExpression : undefined,
+            sourceRecipeId:
+              typeof body.sourceRecipeId === 'string' ? body.sourceRecipeId : null,
+            batchYieldBaseQty:
+              typeof body.batchYieldBaseQty === 'number'
+                ? body.batchYieldBaseQty
+                : body.batchYieldBaseQty !== undefined &&
+                    body.batchYieldBaseQty !== '' &&
+                    body.batchYieldBaseQty !== null &&
+                    !Number.isNaN(Number(body.batchYieldBaseQty))
+                  ? Number(body.batchYieldBaseQty)
+                  : null,
+            batchLabel: typeof body.batchLabel === 'string' ? body.batchLabel : '',
             locationId:
               body.locationId !== undefined &&
               body.locationId !== '' &&
@@ -163,8 +187,27 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
       }
       const payload = (body ?? {}) as Record<string, unknown>
       try {
+        const rawWeekdayPars =
+          payload.weekdayPars && typeof payload.weekdayPars === 'object'
+            ? (payload.weekdayPars as Record<string, unknown>)
+            : undefined
+        let weekdayPars: Record<number, number | null> | undefined
+        if (rawWeekdayPars) {
+          weekdayPars = {}
+          for (const [k, v] of Object.entries(rawWeekdayPars)) {
+            const day = Number.parseInt(k, 10)
+            if (Number.isInteger(day) && day >= 0 && day <= 6) {
+              weekdayPars[day] =
+                v === null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null
+            }
+          }
+        }
         const item = updateInventoryItem(slug, {
           name: typeof payload.name === 'string' ? payload.name : undefined,
+          itemType:
+            typeof payload.itemType === 'string'
+              ? (payload.itemType as InventoryItemType)
+              : undefined,
           baseUnit:
             typeof payload.baseUnit === 'string' ? (payload.baseUnit as BaseStockUnit) : undefined,
           defaultReceiveQty:
@@ -187,12 +230,34 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
               : payload.defaultCountUnit === null || payload.defaultCountUnit === ''
                 ? null
                 : String(payload.defaultCountUnit),
+          parQty:
+            payload.parQty === undefined
+              ? undefined
+              : payload.parQty === null || payload.parQty === ''
+                ? null
+                : Number(payload.parQty),
+          parExpression:
+            typeof payload.parExpression === 'string' ? payload.parExpression : undefined,
+          weekdayPars,
           lowStockThreshold:
             payload.lowStockThreshold === undefined
               ? undefined
               : payload.lowStockThreshold === null || payload.lowStockThreshold === ''
                 ? null
                 : Number(payload.lowStockThreshold),
+          sourceRecipeId:
+            payload.sourceRecipeId === undefined
+              ? undefined
+              : payload.sourceRecipeId === null || payload.sourceRecipeId === ''
+                ? null
+                : String(payload.sourceRecipeId),
+          batchYieldBaseQty:
+            payload.batchYieldBaseQty === undefined
+              ? undefined
+              : payload.batchYieldBaseQty === null || payload.batchYieldBaseQty === ''
+                ? null
+                : Number(payload.batchYieldBaseQty),
+          batchLabel: typeof payload.batchLabel === 'string' ? payload.batchLabel : undefined,
           locationId:
             payload.locationId === undefined
               ? undefined
@@ -546,7 +611,28 @@ export const inventoryApi = new Elysia({ prefix: '/api/inventory' })
             }
           })
         : []
-      return logRecipeProduction(`${category}/${slug}`, scale, selections, user?.id ?? null, note)
+      let produceOutput: ProductionOutputInput | null = null
+      if (payload.produceOutput && typeof payload.produceOutput === 'object') {
+        const po = payload.produceOutput as Record<string, unknown>
+        const itemId = Number(po.itemId)
+        const addBaseQty = Number(po.addBaseQty)
+        if (Number.isInteger(itemId) && Number.isFinite(addBaseQty) && addBaseQty > 0) {
+          produceOutput = {
+            itemId,
+            addBaseQty,
+            inputDisplay: typeof po.inputDisplay === 'string' ? po.inputDisplay : undefined,
+          }
+        }
+      }
+      return logRecipeProduction(
+        `${category}/${slug}`,
+        scale,
+        selections,
+        user?.id ?? null,
+        note,
+        undefined,
+        produceOutput,
+      )
     },
     { beforeHandle: requirePermission('inventory:write', '/inventory') },
   )

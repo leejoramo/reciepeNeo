@@ -13,6 +13,7 @@ import { listSections } from '@/content/sectionRegistry'
 import { listSystemAreas } from '@/content/systemAreas'
 import { type AuthUser, type Permission, userHasPermissionForScope } from '@/guards/auth'
 import { getUnreadCounts } from '@/modules/notifications/notificationService'
+import { getTasksBadgeCount } from '@/modules/tasks/workItemService'
 import { consumeFlash } from '@/utils/flash'
 import { formatMountainDate, formatMountainDateTime, formatMountainTime } from '@/utils/timeZone'
 
@@ -147,16 +148,22 @@ export const pugPlugin = <T extends AnyElysia>(app: T) =>
             location: area.location,
             icon: area.icon,
           }))
+        const canReadTasks = userHasPermissionForScope(user, 'tasks:read', '/tasks')
+        const tasksBadgeCount =
+          canReadTasks && user && user.id > 0 ? getTasksBadgeCount(user) : 0
         return renderPug(view, {
           nonce,
           csrfToken,
           user,
+          currentUser: user,
           hasPermission,
           hasPermissionForScope: (perm: Permission, targetScope: string) =>
             userHasPermissionForScope(user, perm, targetScope),
           flash,
           currentPath,
           notificationCounts,
+          canReadTasks,
+          tasksBadgeCount,
           navSections,
           navAreas,
           ...data,

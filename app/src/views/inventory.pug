@@ -315,12 +315,18 @@ block content
                 placeholder="e.g. 2.5 kg, 5 lb, 500 g"
               )
             div
-              label(for="new-item-low") Low-Stock Alert (optional)
+              label(for="new-item-low") Par Level (optional)
               input#new-item-low(
                 type="text",
-                name="lowStockExpression",
+                name="parExpression",
                 placeholder="e.g. 500 g, 1 lb"
               )
+          label(for="new-item-type") Item Type
+          select#new-item-type(name="itemType")
+            option(value="ingredient") Ingredient
+            option(value="prepared") Prepared (made in house)
+            option(value="consumable") Consumable
+            option(value="tool") Tool
 
           label(for="new-item-notes") Notes (optional)
           input#new-item-notes(type="text", name="notes", placeholder="Brand, storage notes...")

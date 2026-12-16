@@ -53,6 +53,7 @@ import {
   getUpdatesLookbackDays,
   setUpdatesLookbackDays,
 } from '@/modules/notifications/contentViewsService'
+import { getSystemSetting, setSystemSetting } from '@/database/systemSettings'
 import { redirectWithFlash } from '@/utils/flash'
 import { resolveSafeContentPath, slugify } from '@/utils/pathSafety'
 
@@ -144,6 +145,8 @@ export const webAdminNavigationRoutes = new Elysia({ prefix: '/admin/navigation'
         ladderRoles,
         grantsByScope,
         updatesLookbackDays: getUpdatesLookbackDays(),
+        tasksRolloverHour: Number.parseInt(getSystemSetting('tasks_day_rollover_hour', '4'), 10) || 4,
+        tasksPollSeconds: Number.parseInt(getSystemSetting('tasks_poll_seconds', '30'), 10) || 30,
       })
     },
     { beforeHandle: requirePermission('content:manage', '/') },
@@ -489,4 +492,34 @@ export const webAdminNavigationRoutes = new Elysia({ prefix: '/admin/navigation'
       return redirectToCard(cardId, 'Revoked permission grant.', 'info')
     },
     { beforeHandle: requirePermission('admin:users', '/admin/users') },
+  )
+  .post(
+    '/settings/tasks',
+    (ctx) => {
+      const body = (ctx.body ?? {}) as Record<string, unknown>
+      const rollover = Number.parseInt(String(body.tasksRolloverHour ?? '4'), 10)
+      const poll = Number.parseInt(String(body.tasksPollSeconds ?? '30'), 10)
+      if (!Number.isInteger(rollover) || rollover < 0 || rollover > 23) {
+        return redirectWithFlash(
+          buildAppUrl('/admin/navigation#tasks-settings'),
+          'Business day rollover hour must be between 0 and 23.',
+          'error',
+        )
+      }
+      if (!Number.isInteger(poll) || poll < 10 || poll > 300) {
+        return redirectWithFlash(
+          buildAppUrl('/admin/navigation#tasks-settings'),
+          'Refresh poll interval must be between 10 and 300 seconds.',
+          'error',
+        )
+      }
+      setSystemSetting('tasks_day_rollover_hour', String(rollover))
+      setSystemSetting('tasks_poll_seconds', String(poll))
+      return redirectWithFlash(
+        buildAppUrl('/admin/navigation#tasks-settings'),
+        `Saved Tasks settings (${rollover}:00 MT rollover, ${poll}s refresh).`,
+        'success',
+      )
+    },
+    { beforeHandle: requirePermission('content:manage', '/') },
   )

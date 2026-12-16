@@ -15,6 +15,7 @@ import {
   syncAllPublishedRecipes,
 } from '@/modules/inventory/inventoryService'
 import { getUnitOptionsForItem, resolveDefaultUnit } from '@/modules/inventory/units'
+import { getDescendantLocationIds } from '@/modules/tasks/checklistService'
 
 function ensureInitialRecipeSync(): void {
   const db = getDatabase()
@@ -62,8 +63,19 @@ export const webInventoryRoutes = new Elysia()
         ),
       })
 
-      const allItems = listInventoryItems({ itemType: 'ingredient' })
-      const items = listInventoryItems({ itemType: 'ingredient', stockFilter, q }).map(enrichItem)
+      const locationParam =
+        typeof ctx.query.location === 'string' && ctx.query.location.trim()
+          ? Number.parseInt(ctx.query.location, 10)
+          : null
+      const locationFilterIds =
+        locationParam && Number.isInteger(locationParam) && locationParam > 0
+          ? new Set(getDescendantLocationIds(locationParam))
+          : null
+
+      const allItems = listInventoryItems({})
+      const items = listInventoryItems({ stockFilter, q })
+        .filter((it) => !locationFilterIds || (it.location_id !== null && locationFilterIds.has(it.location_id)))
+        .map(enrichItem)
       const lowCount = allItems.filter((i) => i.status === 'low' || i.status === 'out').length
       const unmatchedEntries = getUnmatchedInbox()
       const ignoredLines = listIgnoredLines()

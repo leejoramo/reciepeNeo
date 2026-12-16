@@ -1,0 +1,131 @@
+extends /templates/layout
+include /templates/components/userPill
+
+block content
+  - if (typeof useScript === 'function') useScript('/static/js/tasks.js')
+  - const initialConfig = { today, canWork, canAssign, canManage, currentUserId: currentUser ? currentUser.id : 0, currentUserGroups: currentUser ? currentUser.groups : [], assignableUsers, assignableGroups }
+
+  script#tasks-page-config(type="application/json")!= JSON.stringify(initialConfig).replace(/</g, '\\u003c')
+
+  section.tasks-page(data-tasks-page="today")
+    header.tasks-header
+      div
+        h1.tasks-title
+          | Today
+          span.tasks-date-label(data-tasks-date-label="true")= ` · ${today.businessDateLabel}`
+      nav.tasks-subnav(aria-label="Tasks sections")
+        a.tasks-subnav-pill.is-active(href=url('/tasks')) Today
+        a.tasks-subnav-pill(href=url('/tasks/history')) History
+        if canManage
+          a.tasks-subnav-pill(href=url('/tasks/templates')) Templates
+
+    .tasks-sync-banner(data-tasks-sync-banner="true", role="status", aria-live="polite", hidden)
+
+    //- Carryover prep banner (shown when prep items from an earlier business day are still open)
+    section.tasks-carryover-banner(data-carryover-banner="true", hidden=(today.carryoverPrep.length === 0))
+      div
+        strong(data-carryover-count="true")= `${today.carryoverPrep.length} prep item${today.carryoverPrep.length === 1 ? '' : 's'} from yesterday`
+        p.tasks-muted Still needed today?
+      button.outline.tasks-btn-sm(type="button", data-action="open-carryover") Review
+
+    //- Shift handoff note from previous business day's Closing runs
+    if today.handoff
+      details.tasks-handoff-card(data-handoff-card="true", open)
+        summary.tasks-handoff-summary
+          span= `Last night's Closing (${today.handoff.previousDateLabel}): ${today.handoff.doneSteps}/${today.handoff.totalSteps}`
+          if today.handoff.skippedItems.length > 0
+            span.tasks-pill.is-muted= `${today.handoff.skippedItems.length} skipped`
+          if today.handoff.missedItems.length > 0
+            span.tasks-pill.is-warn= `${today.handoff.missedItems.length} missed`
+        .tasks-handoff-body
+          if today.handoff.skippedItems.length > 0
+            ul.tasks-handoff-list
+              each sk in today.handoff.skippedItems
+                li
+                  strong= sk.title
+                  if sk.reasonLabel
+                    = ` — ${sk.reasonLabel}`
+                  if sk.reasonNote
+                    = ` (${sk.reasonNote})`
+          if today.handoff.missedItems.length > 0
+            ul.tasks-handoff-list
+              each mi in today.handoff.missedItems
+                li
+                  strong= mi.title
+                  |  — not completed
+          button.outline.tasks-btn-sm(type="button", data-action="dismiss-handoff") Got it
+
+    //- Section 1: Active Checklists
+    section.tasks-section(aria-labelledby="tasks-checklists-heading")
+      .tasks-section-header
+        h2#tasks-checklists-heading Checklists
+        if canWork && today.startableTemplates.length > 0
+          .tasks-start-wrap
+            button.outline.tasks-btn-sm(type="button", data-action="toggle-start-menu") + Start a checklist ▾
+            .tasks-start-menu(data-start-menu="true", hidden)
+              each tpl in today.startableTemplates
+                button.tasks-start-option(type="button", data-action="start-checklist", data-template-id=tpl.id)
+                  span= tpl.title
+                  small= tpl.category
+
+      .tasks-checklists-list(data-checklists-container="true")
+        if today.runs.length === 0
+          p.tasks-empty No checklists scheduled for today.
+            if canManage
+              |  
+              a(href=url('/tasks/templates/new')) Create a template →
+
+    //- Section 2: Tasks & Prep Queue
+    section.tasks-section(aria-labelledby="tasks-queue-heading")
+      .tasks-section-header
+        h2#tasks-queue-heading Tasks &amp; Prep
+        .tasks-filter-tabs(role="tablist", aria-label="Task filters", data-task-tabs="true")
+          button.tasks-tab-btn(type="button", role="tab", data-task-filter="mine", aria-selected="false") Mine
+          button.tasks-tab-btn(type="button", role="tab", data-task-filter="prep", aria-selected="false") Prep
+          button.tasks-tab-btn.is-active(type="button", role="tab", data-task-filter="all", aria-selected="true") All
+
+      .tasks-queue-list(data-tasks-container="true")
+
+      if canWork
+        form.tasks-quick-add(data-quick-add-form="true")
+          .tasks-quick-add-row
+            label.sr-only(for="tasks-quick-add-input") Add a task or prep item
+            input#tasks-quick-add-input(
+              type="text",
+              name="title",
+              placeholder="Add a task or prep item...",
+              autocomplete="off",
+              required
+            )
+            button.tasks-btn-primary(type="submit") + Add
+          .tasks-quick-add-chips
+            label.tasks-chip-toggle
+              input(type="checkbox", name="isPrep", value="1")
+              span Prep
+            label.tasks-chip-toggle
+              input(type="checkbox", name="isUrgent", value="1")
+              span Urgent
+            input.tasks-date-input(type="date", name="dueDate", aria-label="Due date")
+            if canAssign && assignableUsers.length > 0
+              select.tasks-assign-select(name="assigneeUserId", aria-label="Assign to person")
+                option(value="") Unassigned (Open)
+                each u in assignableUsers
+                  option(value=u.id)= u.displayName
+            if canAssign && assignableGroups.length > 0
+              select.tasks-assign-select(name="assigneeGroupId", aria-label="Assign to group")
+                option(value="") Any group
+                each g in assignableGroups
+                  option(value=g.id)= `Group: ${g.name}`
+
+    //- Bottom-anchored modal sheet (reused for Skip reasons, Override reasons, Prep batches, Add to stock, Carryover)
+    .tasks-sheet-backdrop(data-tasks-sheet-backdrop="true", hidden)
+      .tasks-sheet(role="dialog", aria-modal="true", aria-labelledby="tasks-sheet-title", data-tasks-sheet="true")
+        header.tasks-sheet-header
+          h3#tasks-sheet-title(data-sheet-title="true") Action
+          button.outline.tasks-btn-sm(type="button", data-action="close-sheet", aria-label="Close") ✕
+        .tasks-sheet-body(data-sheet-body="true")
+
+    //- 5-second Undo toast above mobile bottom bar
+    .tasks-toast(data-tasks-toast="true", role="status", aria-live="polite", hidden)
+      span(data-toast-message="true")
+      button.tasks-toast-undo(type="button", data-action="undo-toast", hidden) Undo

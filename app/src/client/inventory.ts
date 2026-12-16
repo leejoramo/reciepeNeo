@@ -321,7 +321,7 @@ function initInventoryUi(): void {
       return
     }
     const qtyInput = addForm.querySelector<HTMLInputElement>('input[name="initialQtyExpression"]')
-    const lowInput = addForm.querySelector<HTMLInputElement>('input[name="lowStockExpression"]')
+    const lowInput = addForm.querySelector<HTMLInputElement>('input[name="parExpression"]')
     if (unit === 'ml') {
       if (qtyInput) {
         qtyInput.placeholder = 'e.g. 1 gal, 2 L, 500 ml'
@@ -376,9 +376,10 @@ function initInventoryUi(): void {
       '/api/inventory/items',
       {
         name: String(fd.get('name') || ''),
+        itemType: String(fd.get('itemType') || 'ingredient'),
         baseUnit: String(fd.get('baseUnit') || 'g'),
         initialQtyExpression: String(fd.get('initialQtyExpression') || '').trim(),
-        lowStockExpression: String(fd.get('lowStockExpression') || '').trim(),
+        parExpression: String(fd.get('parExpression') || '').trim(),
         notes: String(fd.get('notes') || ''),
       },
     )
@@ -426,13 +427,25 @@ function initInventoryUi(): void {
     const slug = form.dataset.editItemForm || ''
     const fd = new FormData(form)
     const rawDefQty = String(fd.get('defaultReceiveQty') || '').trim()
+    const rawParQty = String(fd.get('parQty') || '').trim()
+    const rawBatchYield = String(fd.get('batchYieldBaseQty') || '').trim()
+    const weekdayPars: Record<number, number | null> = {}
+    for (let day = 0; day <= 6; day++) {
+      const rawDay = String(fd.get(`weekdayPar_${day}`) || '').trim()
+      weekdayPars[day] = rawDay ? Number(rawDay) : null
+    }
     const res = await apiClient.put(`/api/inventory/items/${encodeURIComponent(slug)}`, {
       name: String(fd.get('name') || ''),
+      itemType: String(fd.get('itemType') || 'ingredient'),
       defaultReceiveQty:
         !rawDefQty || rawDefQty.toLowerCase() === 'x' ? null : Number(rawDefQty),
       defaultReceiveUnit: String(fd.get('defaultReceiveUnit') || '') || null,
       defaultCountUnit: String(fd.get('defaultCountUnit') || '') || null,
-      lowStockThreshold: fd.get('lowStockThreshold') ? Number(fd.get('lowStockThreshold')) : null,
+      parQty: rawParQty ? Number(rawParQty) : null,
+      weekdayPars,
+      sourceRecipeId: String(fd.get('sourceRecipeId') || '').trim() || null,
+      batchYieldBaseQty: rawBatchYield ? Number(rawBatchYield) : null,
+      batchLabel: String(fd.get('batchLabel') || '').trim(),
       locationId: fd.get('locationId') ? Number(fd.get('locationId')) : null,
       notes: String(fd.get('notes') || ''),
     })

@@ -313,3 +313,34 @@ block content
               required
             )
           button(type="submit") Save Lookback
+
+    h2#tasks-settings.nav-admin-group-heading Tasks &amp; Checklists Settings
+    p.nav-admin-group-desc Controls when the kitchen business day rolls over (Mountain Time) so late closing shifts stay on the right day, and how often open phones refresh.
+
+    article.section-card
+      form.section-compact-form(
+        action=url('/admin/navigation/settings/tasks'),
+        method="POST"
+      )
+        .section-form-footer
+          label(for="tasks-rollover-hour")
+            | Business Day Start Hour (0–23 MT)
+            input#tasks-rollover-hour(
+              type="number",
+              name="tasksRolloverHour",
+              min="0",
+              max="23",
+              value=(tasksRolloverHour != null ? tasksRolloverHour : 4),
+              required
+            )
+          label(for="tasks-poll-seconds")
+            | Background Poll Interval (seconds)
+            input#tasks-poll-seconds(
+              type="number",
+              name="tasksPollSeconds",
+              min="10",
+              max="300",
+              value=(tasksPollSeconds != null ? tasksPollSeconds : 30),
+              required
+            )
+          button(type="submit") Save Tasks Settings

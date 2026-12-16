@@ -1,0 +1,61 @@
+extends /templates/layout
+
+block content
+  - if (typeof useScript === 'function') useScript('/static/js/task-templates.js')
+  - const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+  section.tasks-page(data-tasks-page="templates")
+    header.tasks-header
+      div
+        h1.tasks-title Checklist Templates
+        p.tasks-muted Drag to reorder. Active scheduled checklists spawn automatically each business day.
+      nav.tasks-subnav(aria-label="Tasks sections")
+        a.tasks-subnav-pill(href=url('/tasks')) Today
+        a.tasks-subnav-pill(href=url('/tasks/history')) History
+        a.tasks-subnav-pill.is-active(href=url('/tasks/templates')) Templates
+
+    .tasks-sync-banner(data-tpl-status="true", role="status", aria-live="polite", hidden)
+
+    .tasks-section-header
+      h2 Checklists
+      a.tasks-btn-primary(href=url('/tasks/templates/new')) + New Checklist
+
+    if templates.length === 0
+      p.tasks-empty No checklist templates yet. Click "+ New Checklist" to set up Opening, Closing, or a Par Check.
+    else
+      .tasks-template-list(data-sortable-templates="true")
+        each tpl in templates
+          - const schedLabel = tpl.schedule_type === 'daily' ? 'Daily' : tpl.schedule_type === 'on_demand' ? 'On-Demand' : (tpl.schedule_days || []).map((d) => dayNames[d] || d).join('/') || 'Weekly'
+          article.tasks-template-card(class=(!tpl.is_active ? 'is-inactive' : ''), data-template-id=tpl.id)
+            .tasks-template-card-head
+              span.tasks-drag-handle(data-drag-handle="true", title="Drag to reorder") ⋮⋮
+              .tasks-template-card-info
+                strong= tpl.title
+                .tasks-template-meta
+                  span.tasks-pill.is-muted= schedLabel
+                  span.tasks-pill.is-muted= tpl.shift_window.replace('_', '-')
+                  span.tasks-pill.is-muted= tpl.source_mode === 'inventory_par' ? `Dynamic Par (${tpl.itemCount || 0})` : `${tpl.itemCount || 0} steps`
+                  if tpl.schedule_type === 'on_demand' && tpl.staff_can_start
+                    span.tasks-pill.is-ok Staff can start
+                  if tpl.missingParCount > 0
+                    span.tasks-pill.is-warn= `${tpl.missingParCount} missing par`
+              .tasks-template-actions
+                button.outline.tasks-btn-sm(type="button", data-action="start-template", data-template-id=tpl.id) Start Now
+                a.outline.tasks-btn-sm(href=url(`/tasks/templates/${tpl.id}/edit`)) Edit
+                button.outline.tasks-btn-sm(type="button", data-action="toggle-template-active", data-template-id=tpl.id, data-active=(tpl.is_active ? '1' : '0'))= tpl.is_active ? 'Pause' : 'Enable'
+                button.outline.tasks-btn-sm.is-danger(type="button", data-action="delete-template", data-template-id=tpl.id, data-title=tpl.title) Delete
+
+    section.tasks-section
+      h2 Skip &amp; Override Reason Chips
+      p.tasks-muted One-tap reasons staff can pick when skipping a step or bypassing a below-par suggestion.
+      ul.tasks-reasons-list(data-reasons-list="true")
+        each r in reasons
+          li.tasks-reason-row(data-reason-code=r.code)
+            span
+              strong= r.label
+              small.tasks-muted= ` (${r.code})`
+            button.outline.tasks-btn-sm.is-danger(type="button", data-action="delete-reason", data-code=r.code) Remove
+      form.tasks-reason-add-form(data-add-reason-form="true")
+        label.sr-only(for="new-reason-label") New reason chip label
+        input#new-reason-label(type="text", name="label", required, placeholder="Add a reason chip (e.g. Delivery late)")
+        button.outline(type="submit") + Add Reason

@@ -16,6 +16,8 @@ import { csrfGuard } from '@/guards/csrf'
 import { createLogger, registerLogSink, relativePath } from '@/logger'
 import { applySecurityHeaders, handleServerErrors } from '@/middleware/securityHeaders'
 import { pugPlugin } from '@/rendering/pugEngine'
+import { tasksApiRoutes } from '@/modules/tasks/apiRoutes'
+import { tasksWebRoutes } from '@/modules/tasks/routes'
 import { commentsApi } from '@/routes/api/commentsApi'
 import { inventoryApi } from '@/routes/api/inventoryApi'
 import { notificationsApi } from '@/routes/api/notificationsApi'
@@ -144,6 +146,7 @@ export function createApp() {
     .use(recipesApi)
     .use(commentsApi)
     .use(inventoryApi)
+    .use(tasksApiRoutes)
     .use(notificationsApi)
     .use(searchApi)
     .use(apiDocsRoute)
@@ -159,6 +162,7 @@ export function createApp() {
     .use(webEditorRoutes)
     .use(webImageRoutes)
     .use(webInventoryRoutes)
+    .use(tasksWebRoutes)
     .use(webRecipeRoutes)
     .use(webAdminRoutes)
     .use(webContentRoutes)

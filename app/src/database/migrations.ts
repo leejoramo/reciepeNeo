@@ -11,13 +11,26 @@ import { getDatabase } from './sqlite'
 const log = createLogger(relativePath(import.meta.url))
 const MIGRATIONS_DIR = path.resolve(import.meta.dir, 'migrations')
 
+/** Options for `runMigrations()`. */
+export interface RunMigrationsOptions {
+  /**
+   * Stop after applying this migration filename (inclusive), e.g. `'013_user_content_views.sql'`.
+   * Used by migration tests to seed fixture data before applying a later schema rebuild.
+   */
+  upTo?: string
+}
+
 /**
  * Runs all pending numbered `.sql` migrations in `src/database/migrations/` inside transactions.
  *
  * @param db - Optional explicit Database instance (defaults to active `getDatabase()`)
+ * @param opts - Optional runner options (e.g. `upTo` for staged fixture tests)
  * @returns Array of newly applied migration filenames
  */
-export function runMigrations(db: Database = getDatabase()): string[] {
+export function runMigrations(
+  db: Database = getDatabase(),
+  opts: RunMigrationsOptions = {},
+): string[] {
   db.run(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       name TEXT PRIMARY KEY,
@@ -42,6 +55,10 @@ export function runMigrations(db: Database = getDatabase()): string[] {
   const newlyApplied: string[] = []
 
   for (const file of files) {
+    // Staged runs stop once the requested migration has been passed
+    if (opts.upTo && file > opts.upTo) {
+      break
+    }
     if (applied.has(file)) {
       continue
     }

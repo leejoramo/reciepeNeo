@@ -11,7 +11,7 @@ import { type AuthUser, requirePermission, userHasPermission } from '@/guards/au
 import { listRenderedComments, resolveParentContent } from '@/modules/comments/commentsService'
 import { getAuthorInitials, groupCommentThreads } from '@/modules/comments/parser'
 import { decorateIngredientsHtml } from '@/modules/inventory/highlight'
-import { getRecipeHighlights } from '@/modules/inventory/inventoryService'
+import { getProducedItemPreviewForRecipe, getRecipeHighlights } from '@/modules/inventory/inventoryService'
 import { recordUserContentView } from '@/modules/notifications/contentViewsService'
 import { isTargetMuted } from '@/modules/notifications/notificationService'
 import { formatPrepTimeClock, validateRecipeMarkdown } from '@/modules/recipes/parser'
@@ -273,6 +273,9 @@ export const webRecipeRoutes = new Elysia()
       const canViewInventoryPage = userHasPermissionForScope(user, 'inventory:read', '/inventory')
       const canWriteInventory =
         userHasPermissionForScope(user, 'inventory:write', '/inventory') && !isArchivedRecipe
+      const producedItem = canViewInventoryPage
+        ? getProducedItemPreviewForRecipe(stored.id, scale)
+        : null
 
       const renderPug = (ctx as unknown as { renderPug: RenderFn }).renderPug
       ctx.set.headers['Content-Type'] = 'text/html; charset=utf-8'
@@ -292,6 +295,7 @@ export const webRecipeRoutes = new Elysia()
         ingredientsHtml,
         instructionsHtml: renderScaledMarkdown(stored.recipe.instructions, scale),
         hasInventoryHighlights: inventoryHighlights.length > 0,
+        producedItem,
         canViewInventoryPage,
         canWriteInventory,
         canEditRecipe,

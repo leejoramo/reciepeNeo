@@ -52,7 +52,13 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                     href=url(area.route),
                     class=(isAreaActive ? 'is-active' : ''),
                     aria-current=(isAreaActive ? 'page' : undefined)
-                  )= area.title
+                  )
+                    = area.title
+                    if area.id === 'tasks'
+                      span.notif-badge(
+                        data-tasks-badge="true",
+                        hidden=(!tasksBadgeCount ? true : undefined)
+                      )= tasksBadgeCount > 0 ? tasksBadgeCount : ''
               if toolAreas.length > 0
                 li
                   details.nav-dropdown
@@ -152,6 +158,20 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
       )
         +icon('menu', 18)
         span Menu
+      if canReadTasks
+        - const isMobTasksActive = activePath === '/tasks' || activePath.startsWith('/tasks/')
+        a.mobile-bottom-btn(
+          href=url('/tasks'),
+          class=(isMobTasksActive ? 'is-active' : ''),
+          aria-current=(isMobTasksActive ? 'page' : undefined),
+          aria-label=`Tasks (${tasksBadgeCount || 0} assigned or claimed)`
+        )
+          +icon('check-square', 18)
+          span Tasks
+          span.mobile-bottom-badge(
+            data-tasks-badge="true",
+            hidden=(!tasksBadgeCount ? true : undefined)
+          )= tasksBadgeCount > 0 ? tasksBadgeCount : ''
       if user && user.id > 0
         - const isMobNotifActive = activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations'
         a.mobile-bottom-btn(

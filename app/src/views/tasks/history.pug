@@ -1,0 +1,87 @@
+extends /templates/layout
+include /templates/components/userPill
+
+block content
+  section.tasks-page(data-tasks-page="history")
+    header.tasks-header
+      div
+        h1.tasks-title Task History
+        p.tasks-muted= `Last ${days} business days`
+      nav.tasks-subnav(aria-label="Tasks sections")
+        a.tasks-subnav-pill(href=url('/tasks')) Today
+        a.tasks-subnav-pill.is-active(href=url('/tasks/history')) History
+        if canManage
+          a.tasks-subnav-pill(href=url('/tasks/templates')) Templates
+
+    if history.insights.length > 0
+      article.tasks-insights-card
+        h2 Top Skip &amp; Override Reasons
+        p.tasks-muted Recurring bottlenecks from the last #{days} days.
+        .tasks-insights-chips
+          each ins in history.insights
+            span.tasks-pill.is-muted
+              strong= ins.title
+              = `: ${ins.reasonLabel} ×${ins.count}`
+
+    each day in history.days
+      if day.runs.length > 0 || day.completedTasks.length > 0 || day.droppedTasks.length > 0
+        section.tasks-history-day
+          h2.tasks-history-date= `${day.dateLabel} (${day.businessDate})`
+
+          each run in day.runs
+            details.tasks-run-card(class=(run.status === 'completed' ? 'is-completed' : ''))
+              summary.tasks-run-header
+                .tasks-run-title-group
+                  strong= run.title
+                  span.tasks-pill.is-muted= run.shift_window.replace('_', '-')
+                .tasks-run-progress
+                  span= `${run.doneCount + run.skippedCount}/${run.totalCount}`
+                  if run.skippedCount > 0
+                    span.tasks-pill.is-muted= `${run.skippedCount} skipped`
+                  if run.openCount > 0
+                    span.tasks-pill.is-warn= `${run.openCount} missed`
+                  else
+                    span.tasks-pill.is-ok ✓
+              ul.tasks-history-items
+                each item in run.items
+                  li.tasks-history-row(class=`is-${item.state}`)
+                    span.tasks-history-state= item.state === 'done' || item.state === 'good' ? '✓' : item.state === 'prep_added' ? '+Prep' : item.state === 'skipped' ? 'Skip' : '○'
+                    .tasks-history-main
+                      span= item.title
+                      if item.reason_label
+                        small.tasks-muted= ` · ${item.reason_label}`
+                      if item.reason_note
+                        small.tasks-muted= ` (${item.reason_note})`
+                    if item.doneByUser
+                      .tasks-history-who
+                        +userPill(item.doneByUser)
+                        if item.done_at
+                          small.tasks-muted= item.done_at
+
+          if day.completedTasks.length > 0 || day.droppedTasks.length > 0
+            details.tasks-run-card
+              summary.tasks-run-header
+                strong= `Tasks & Prep (${day.completedTasks.length} done${day.droppedTasks.length > 0 ? `, ${day.droppedTasks.length} dropped` : ''})`
+              ul.tasks-history-items
+                each task in day.completedTasks
+                  li.tasks-history-row.is-done
+                    span.tasks-history-state ✓
+                    .tasks-history-main
+                      span= task.title
+                      if task.batches
+                        small.tasks-muted= ` · ${task.batches} batch`
+                    if task.doneByUser
+                      .tasks-history-who
+                        +userPill(task.doneByUser)
+                        if task.done_at
+                          small.tasks-muted= task.done_at
+                each task in day.droppedTasks
+                  li.tasks-history-row.is-dismissed
+                    span.tasks-history-state Drop
+                    .tasks-history-main
+                      span= task.title
+                      if task.reason_label
+                        small.tasks-muted= ` · ${task.reason_label}`
+                    if task.doneByUser
+                      .tasks-history-who
+                        +userPill(task.doneByUser)

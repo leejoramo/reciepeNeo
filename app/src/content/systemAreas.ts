@@ -53,6 +53,18 @@ export interface SystemAreaConfig extends SystemAreaDefinition {
  */
 export const SYSTEM_AREAS: readonly SystemAreaDefinition[] = [
   {
+    id: 'tasks',
+    title: 'Tasks',
+    route: '/tasks',
+    scopePath: '/tasks',
+    permission: 'tasks:read',
+    icon: 'check-square',
+    description: 'Daily shift checklists, par checks, prep queue, and claimable tasks.',
+    location: 'utility',
+    grantMode: 'ladder',
+    defaultShowInNav: true,
+  },
+  {
     id: 'inventory',
     title: 'Inventory',
     route: '/inventory',

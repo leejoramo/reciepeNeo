@@ -8,7 +8,7 @@ include /templates/components/stockAdjuster
 include /templates/components/icon
 
 block content
-  if hasInventoryHighlights
+  if hasInventoryHighlights || producedItem
     - if (typeof useScript === 'function') useScript('/static/js/recipe-inventory.js')
   article
     header
@@ -48,13 +48,23 @@ block content
         servingsDisplay,
       })
 
+      if canViewInventoryPage && producedItem
+        - const curFriendly = producedItem.friendlyUnitFactor > 0 ? Math.round((producedItem.currentQty / producedItem.friendlyUnitFactor) * 100) / 100 : producedItem.currentQty
+        .recipe-prepared-link.no-print
+          span
+            | 📦 Prepared Inventory: 
+            strong= `${curFriendly} ${producedItem.friendlyUnitName}`
+            if producedItem.parInFriendlyUnit != null
+              = ` (Par ${producedItem.parInFriendlyUnit} ${producedItem.friendlyUnitName})`
+          a.tasks-link-chip(href=url(`/inventory/${producedItem.itemSlug}`)) View in Inventory →
+
     .inventory-status-bar.no-print(data-recipe-inv-banner="true", role="status", aria-live="polite", hidden)
 
     .recipe-layout
       section(aria-labelledby="ingredients-heading")
         .recipe-section-header
           h2#ingredients-heading Ingredients
-          if hasInventoryHighlights && canWriteInventory
+          if (hasInventoryHighlights || producedItem) && canWriteInventory
             button.outline.recipe-made-this-btn.no-print(
               type="button",
               data-action="open-made-this",

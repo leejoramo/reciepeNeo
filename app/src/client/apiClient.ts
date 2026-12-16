@@ -57,6 +57,21 @@ export class ApiClient {
   }
 
   /**
+   * Performs a JSON PATCH request with automatic CSRF header injection.
+   *
+   * @param endpoint - Root-relative endpoint path
+   * @param body - JSON payload
+   * @returns Normalized ApiResponse
+   */
+  async patch<T = unknown>(endpoint: string, body: unknown): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  /**
    * Performs a DELETE request with automatic CSRF header injection.
    *
    * @param endpoint - Root-relative endpoint path

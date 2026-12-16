@@ -11,7 +11,7 @@ export type BaseStockUnit = 'g' | 'ml' | 'each'
 /** Hierarchical storage location granularity. */
 export type LocationType = 'room' | 'unit' | 'shelf' | 'bin'
 
-/** Stock health status computed from `current_qty` and `low_stock_threshold`. */
+/** Stock health status computed from `current_qty` and today's effective par level. */
 export type StockStatus = 'ok' | 'low' | 'out'
 
 /** Transaction ledger event types. */
@@ -19,10 +19,20 @@ export type InventoryTxType =
   | 'receive'
   | 'use'
   | 'recipe_run'
+  | 'produce'
   | 'adjust'
   | 'count'
+  | 'spot_count'
   | 'transfer'
   | 'undo'
+
+/** Par level row for an inventory item (`weekday === null` is the default; `0..6` are Sun..Sat overrides). */
+export interface InventoryParLevel {
+  id: number
+  item_id: number
+  weekday: number | null
+  par_qty: number
+}
 
 /** Status of a parsed ingredient line link in `recipe_ingredient_links`. */
 export type IngredientLinkStatus = 'matched' | 'unmatched' | 'ignored' | 'malformed'
@@ -58,10 +68,17 @@ export interface InventoryItem {
   default_receive_unit: string | null
   default_count_unit: string | null
   current_qty: number
-  low_stock_threshold: number | null
+  /** Effective par level (in `base_unit`) for the current business date, or null if unset. */
+  par_qty: number | null
+  /** All configured par rows (default + day-of-week overrides) when hydrated. */
+  par_levels?: InventoryParLevel[]
   location_id: number | null
   location_path?: string | null
   source_recipe_id: string | null
+  /** Base units produced by a single 1x batch of `source_recipe_id` (prepared items). */
+  batch_yield_base_qty: number | null
+  /** Human-friendly batch yield label (e.g. `"1 batch = 4 bottles"`). */
+  batch_label: string
   notes: string
   is_active: number
   created_at: string
