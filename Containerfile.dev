@@ -21,6 +21,10 @@ RUN cd /tmp && bun install && \
     chmod -R 755 /usr/local/share/playwright && \
     rm -rf /tmp/*
 
+# Install Google Gemini Antigravity agy
+RUN ln -sfn /workspace/.gemini /root/.gemini
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin
+
 WORKDIR /workspace
 
 ENV PATH="/workspace/app/node_modules/.bin:${PATH}"

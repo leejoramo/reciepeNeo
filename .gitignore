@@ -31,3 +31,7 @@ app/tests/reports/
 app/scratch/
 .DS_Store
 *~
+
+
+# agents
+.gemini/

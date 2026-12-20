@@ -8,6 +8,16 @@ A standalone, mobile-first **RecipeMD & Content CMS** built on **Bun + TypeScrip
 # 1. Build the local development container
 podman build -f Containerfile.dev -t recipeneo:dev .
 
+# 1.1 start or restart the container 
+./start-dev.sh
+
+# 1.2 check current version of `agy`
+podman exec recipeneo-dev agy --version
+
+# 1.3 get containers shell
+podman exec -it recipeneo-dev /bin/bash
+
+
 # 2. (Optional) Configure local environment (e.g. APP_PREFIX=/recipeNeo)
 cp app/.env.example app/.env
 
