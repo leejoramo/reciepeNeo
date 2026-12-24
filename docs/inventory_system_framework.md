@@ -1,7 +1,7 @@
 # Inventory System Framework & Architecture Plan
 
-> **Status:** Living Framework — **Phase 1 (Recipe Ingredients) Implemented** (`006`–`008` migrations, `+stockAdjuster`, multi-line Pack Conversions, Bulk Update Mode, Default Receive Amount + auto-learn, Bulk Merge, recipe highlights + out-of-stock circle-slash icon, and 1-click "Made This"); **Phases 2–4 Planned**
-> **Scope:** Unified inventory architecture starting with **Phase 1: Recipe Ingredients**, designed to expand cleanly into **Produced Recipes**, **Consumables**, and **Tools & Resources with Locations**.
+> **Status:** Living Framework — **Phases 1–2 + Storage Location Manager & `#tags` Implemented** (`006`–`008` + `014`–`016` migrations: Ingredients, Recipe ↔ Prepared linkage & "Made This" finished-goods production loop, unified `inventory_par_levels` with Sun–Sat overrides, Quick Update radio-mode `+stockAdjuster`, mode-specific Settings, `Needs Setup` filter, `#tags`, multi-line Pack Conversions, Bulk Update Mode, Bulk Merge, and Visual Tree + Markdown Outline Storage Location Manager with walk-order sorting); **Reorder/Vendor Workflows & Consumables/Tools UX Polish Planned**
+> **Scope:** Unified inventory architecture spanning **Ingredients**, **Prepared Recipes**, **Consumables**, and **Tools & Storage Locations**.
 
 ---
 
@@ -19,19 +19,19 @@ Kitchen and bakery inventory systems fail when they demand too much data entry o
 
 ## 2. Phased Expansion Roadmap
 
-| Phase | Domain (`item_type`) | Primary Capabilities |
-| :--- | :--- | :--- |
-| **Phase 1 (Start Here)** | `ingredient` | Extract & normalize ingredients from recipes, Unmatched Review Inbox (alias / fix recipe / create / ignore), flexible units & pack conversions, subtle recipe highlighting + hover/click stock popover, 1-click "Made This" estimated usage deduction, fast `/inventory` add/count/receive UI |
-| **Phase 2** | `prepared` | Track inventory of **produced recipes** (e.g., 12 Crème Brûlée ramekins, 2 batches of Butterscotch Sauce) — logging a recipe run both deducts ingredients *and* optionally increments prepared stock, with shelf-life / batch date notes |
-| **Phase 3** | `consumable` | Track non-recipe consumables (paper cups, parchment sheets, pastry boxes, labels) with pack sizes, low-stock par alerts via the existing Notification Hub, and quick-receive / reorder lists |
-| **Phase 4** | `tool` | Track tools, pans, appliances, and shared resources with **hierarchical location tracking** (`room` → `unit` [shelving unit / fridge] → `shelf` [shelf / drawer] → `bin`), check-out/transfer history, and maintenance notes |
+| Phase | Domain (`item_type`) | Status | Primary Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | `ingredient` | ✅ Shipped | Extract & normalize ingredients from recipes, Unmatched Review Inbox (alias / fix recipe / create / ignore), flexible units & pack conversions, subtle recipe highlighting + hover/click stock popover, 1-click "Made This" deduction, Quick Update radio-mode `+stockAdjuster`, Bulk Update & Bulk Merge |
+| **Phase 2** | `prepared` | ✅ Shipped | Track inventory of **produced recipes** (`source_recipe_id`, `batch_yield_base_qty`, `batch_label`) — logging "Made This" or completing a `/tasks` prep item deducts ingredients *and* optionally adds finished prepared stock (`tx_type = 'produce'`), integrated with unified `inventory_par_levels` (Sun–Sat overrides) |
+| **Phase 3** | `consumable` | 🟡 Core Shipped | Supported in core schema, `#tags`, unified Par levels, and `/tasks` Dynamic Par Checks; deferred enhancements include dedicated vendor ordering / reorder-point workflows & low-stock notifications |
+| **Phase 4** | `tool` & Locations | 🟡 Locations Shipped | Full `/inventory?tab=locations` Visual Tree + Markdown Outline Storage Location Manager (`room › unit › shelf › bin`) with explicit walk-order sorting (`sort_order`) and Tool item settings shipped; check-out/transfer history and maintenance notes remain optional future polish |
 
 
 ---
 
 ## 3. Unified Data Model (`bun:sqlite`)
 
-All inventory state lives in SQLite (`app/src/database/migrations/006_inventory_core.sql`) for fast indexed lookups, atomic stock transactions, and zero Git commit noise on everyday counts and deductions.
+All inventory state lives in SQLite (`app/src/database/migrations/006_inventory_core.sql` through `008`, plus `014_tasks_par_and_production.sql`, `015_inventory_tags_and_dynamic_filters.sql`, and `016_inventory_location_sort_order.sql`) for fast indexed lookups, atomic stock transactions, and zero Git commit noise on everyday counts and deductions.
 
 ```mermaid
 erDiagram
@@ -41,6 +41,7 @@ erDiagram
         text location_type "room | unit | shelf | bin"
         int parent_id FK
         text full_path "e.g. Kitchen > Fridge 1 > Shelf 2 > Bin A"
+        int sort_order "physical walk order"
         text notes
     }
 
@@ -51,12 +52,25 @@ erDiagram
         text item_type "ingredient | prepared | consumable | tool"
         text base_unit "g | ml | each"
         real current_qty
-        real low_stock_threshold
         int location_id FK
-        text source_recipe_id "optional, Phase 2 prepared"
+        text source_recipe_id "optional, linked prepared recipe"
+        real batch_yield_base_qty "1x batch yield for prepared items"
+        text batch_label
         text notes
         int is_active
         text updated_at
+    }
+
+    inventory_par_levels {
+        int id PK
+        int item_id FK
+        int weekday "NULL=default or 0..6 Sun-Sat"
+        real par_qty
+    }
+
+    inventory_item_tags {
+        int item_id FK
+        text tag
     }
 
     inventory_aliases {
@@ -77,7 +91,7 @@ erDiagram
     inventory_transactions {
         int id PK
         int item_id FK
-        text tx_type "receive | use | recipe_run | adjust | count | transfer"
+        text tx_type "receive | use | recipe_run | produce | adjust | count | spot_count | transfer | undo"
         real delta_base_qty
         real resulting_qty
         text input_display "e.g. +2 bags or -400g"
@@ -105,6 +119,8 @@ erDiagram
     }
 
     inventory_locations ||--o{ inventory_items : "stores"
+    inventory_items ||--o{ inventory_par_levels : "par targets"
+    inventory_items ||--o{ inventory_item_tags : "tagged"
     inventory_items ||--o{ inventory_aliases : "known as"
     inventory_items ||--o{ inventory_unit_conversions : "measured in"
     inventory_items ||--o{ inventory_transactions : "ledger"
@@ -113,7 +129,8 @@ erDiagram
 
 ### Key Schema Design Notes
 - **Cached Balance + Immutable Ledger:** `inventory_items.current_qty` gives O(1) reads for recipe highlighting and dashboards, while every change writes a row to `inventory_transactions` inside a SQLite transaction—enabling instant **Undo** on 1-click actions and a full audit trail.
-- **Zero-Cost Future Columns:** `item_type`, `location_id`, and `source_recipe_id` exist from Day 1 with sensible defaults (`item_type = 'ingredient'`, `location_id = NULL`), so Phases 2–4 plug in cleanly without destructive migrations.
+- **Unified Par Levels (`inventory_par_levels`, Migration `014`):** Replaced the single `low_stock_threshold` column with one unified Par model (`weekday IS NULL` default + optional `0..6` Sun–Sat overrides) shared by both `/inventory` low-stock indicators and `/tasks` Dynamic Par Checks.
+- **Tags & Physical Walk Order (Migrations `015`–`016`):** `inventory_item_tags` adds `#tags` for station/purpose grouping, and `inventory_locations.sort_order` orders both `/inventory?tab=locations` and `/tasks` Par Checklists along the kitchen's real physical walk path.
 - **Normalized Aliases:** `inventory_aliases` maps synonyms, regional names, and alternate spellings (e.g., `schmand` → `soured cream`, `all purpose flour` → `flour`) to a single canonical item.
 - **Hierarchical Locations:** `inventory_locations` models nested storage paths (`room` → `unit` [shelving unit/fridge] → `shelf` [shelf/drawer] → `bin`) via `parent_id` and caches `full_path` (e.g., `Main Kitchen › Walk-in Fridge › Shelf 1 › Dairy Bin`) for instant display without recursive queries on every view.
 
@@ -121,7 +138,7 @@ erDiagram
 
 ## 4. Ingredient Extraction, Normalization & Cleanup Pipeline
 
-Real recipes in `recipes/` show the exact edge cases the parser must handle gracefully:
+Real recipes in `content/recipes/` show the exact edge cases the parser must handle gracefully:
 
 | Real Recipe Line | What the Parser Extracts | How Inventory Handles It |
 | :--- | :--- | :--- |
@@ -191,7 +208,7 @@ To keep unit math effortless without ever forcing tedious setup:
 
 ### A. Subtle Highlighting on Recipe Pages
 - Known inventory ingredients inside `## Ingredients` render with a **subtle dotted underline** (`border-bottom: 1px dotted`)—no heavy pills or visual clutter when stock is healthy.
-- If an item is **low stock** (below `low_stock_threshold`) or **out of stock** (`<= 0`), a small subtle status dot/tint indicates attention is needed.
+- If an item is **low stock** (below today's effective par in `inventory_par_levels`) or **out of stock** (`<= 0`), a small subtle status indicator/circle-slash icon signals attention is needed.
 - **Hover / Focus:** Native accessible tooltip / popover shows `Butter · 1.2 kg on hand` (or `Out of stock`).
 - **Click:** Opens a lightweight inline popover with:
   - Current stock & location (when set)
@@ -248,32 +265,22 @@ Required SQLite indexes from Day 1:
 
 ---
 
-## 9. Proposed Implementation Breakdown (Future Phases)
+## 9. Implementation Status & Completed Milestones
 
-When we are ready to begin building **Phase 1 (Recipe Ingredients)**, the work breaks cleanly into four small, testable milestones:
-
-1. **Milestone 1A — Database, Units Engine & Ingredient Extractor**
-   - Migration `006_inventory_core.sql`
-   - Pure TypeScript unit conversion engine (`app/src/modules/inventory/units.ts`) + unit tests
-   - Ingredient line normalizer & recipe scanner (`app/src/modules/inventory/extractor.ts`) + unit tests covering real repo recipes
-2. **Milestone 1B — Inventory Service & REST API**
-   - Service layer (`app/src/modules/inventory/inventoryService.ts`) for CRUD, atomic stock ledger, undo, alias linking, and safe recipe spelling fix (with Git commit)
-   - REST API (`app/src/routes/api/inventoryApi.ts`) + `/api/docs` entry + integration tests
-3. **Milestone 1C — `/inventory` UI & Unmatched Review Inbox**
-   - `/inventory` dashboard, quick add/adjust controls, item detail/conversion editor, and Unmatched Ingredients review inbox
-   - Global `Ctrl+K` search integration
-4. **Milestone 1D — Recipe Highlighting & 1-Click "Made This" Flow**
-   - Subtle dotted underline + hover tooltip + click popover on recipe pages
-   - 1-click "Made This" scale-aware deduction dialog with Undo
-   - Playwright E2E + strict WCAG 2.1 AA (`axe-core`) tests across all themes
+- [x] **Milestone 1A — Database, Units Engine & Ingredient Extractor** (`006`–`008` migrations, `units.ts`, `extractor.ts`, unit tests)
+- [x] **Milestone 1B — Inventory Service & REST API** (`inventoryService.ts`, `inventoryApi.ts`, `/api/docs`, integration tests)
+- [x] **Milestone 1C — `/inventory` UI, Bulk Update/Merge & Unmatched Review Inbox** (radio-mode `+stockAdjuster`, `Needs Setup` filter, mode-specific Settings)
+- [x] **Milestone 1D — Recipe Highlighting & 1-Click "Made This" Production Loop** (ingredient deductions + optional linked `prepared` item output)
+- [x] **Milestone 2 — Unified Par Levels, `#tags` & Storage Location Manager** (`014`–`016` migrations, Sun–Sat par overrides, Visual Tree + Markdown Outline Location Manager at `/inventory?tab=locations` with walk-order sorting)
+- [ ] **Future Milestones — Reorder/Vendor Workflows, Consumables/Tools Polish & Editor Autocomplete** (tracked in [`TODO.md`](../TODO.md))
 
 ---
 
-## 10. Open Flex Points (To Revisit As We Go)
+## 10. Open Flex Points & Future Enhancements
 
 > [!NOTE]
-> These design knobs are intentionally left flexible so we can adjust them as real kitchen usage informs us:
-> 1. **Negative Stock Behavior:** Should deductions clamp at `0` or allow negative numbers (e.g. `-200 g`) to signal that stock counts are behind? *(Default leaning: allow negative with a gentle warning, or clamp at `0`—easy 1-line setting.)*
-> 2. **Low-Stock Notifications:** Should crossing below `low_stock_threshold` emit a notification into the existing Notification Hub (`/notifications` + Atom feed)? *(Great Phase 1.5 / Phase 3 enhancement.)*
-> 3. **Built-In Kitchen Density Presets:** Should we ship a small starter lookup table (~25 baking staples like flour, sugar, butter, milk, cream, cocoa) for optional 1-click cup↔gram setup?
-> 4. **Recipe Authoring Autocomplete:** Later, we can add ingredient autocomplete inside the recipe editor so new recipes naturally use standardized ingredient names from the start.
+> These design knobs and deferred enhancements remain open as real kitchen usage informs us:
+> 1. **Negative Stock Behavior:** Currently deductions can surface negative counts or clamp per preference—easy to make configurable in Settings if needed.
+> 2. **Low-Stock Notifications & Reorder Points:** Routing below-par crossings or dedicated vendor reorder points into `/notifications` + Atom feed.
+> 3. **Built-In Kitchen Density Presets:** Optional 1-click starter lookup table (~25 baking staples like flour, sugar, butter, milk, cream, cocoa) for `cup ↔ g` setup.
+> 4. **Recipe Authoring Autocomplete:** Ingredient autocomplete inside the recipe editor so new recipes naturally use standardized ingredient names from the start.

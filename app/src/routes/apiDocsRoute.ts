@@ -60,9 +60,16 @@ export const API_DOCS_REGISTRY: ApiDocEntry[] = [
   {
     id: 'inventory',
     title: 'Inventory & Production API',
-    method: 'GET / POST / PUT / DELETE',
+    method: 'GET / POST / PUT / PATCH / DELETE',
     routePath: '/api/inventory',
     filename: 'inventory.md',
+  },
+  {
+    id: 'tasks',
+    title: 'Tasks & Checklists API',
+    method: 'GET / POST / PUT / PATCH / DELETE',
+    routePath: '/api/tasks',
+    filename: 'tasks.md',
   },
 ]
 

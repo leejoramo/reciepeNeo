@@ -34,10 +34,10 @@ Running Bun natively on Apple Silicon gives instant startup, native `fs.watch()`
 
 > [!NOTE]
 > **Transferring Existing Local Dev Data from Fedora:**
-> If you want to bring your local users, sessions, notifications, inventory database, and recipes over from a Fedora workstation, copy:
+> If you want to bring your local users, sessions, notifications, inventory/tasks database, and content over from a Fedora workstation, copy:
 > - `app/.env`
 > - `app/data/recipeserver.sqlite` (stop the server first so WAL flushes cleanly)
-> - `recipes/` (the nested Git content repository)
+> - `content/` (the unified nested Git content repository: recipes, blog, policies, operating, maintenance, etc.)
 
 > [!TIP]
 > **macOS APFS Case-Insensitivity:**
@@ -90,12 +90,18 @@ bun run dev
 
 ## Verification Checklist
 
-Run the full verification suite from `recipeNeo/app`:
+Run the primary full verification suite from `recipeNeo/app` (client build → typecheck → JSDoc audit → unit → integration → Playwright E2E + strict `axe-core` WCAG 2.1 AA):
+
+```bash
+bun run test
+```
+
+Individual steps can also be run separately when iterating:
 
 ```bash
 bun run build:client          # Compile client ESM + CSS bundle
-bun run rs_tools check-jsdoc  # Verify 100% JSDoc coverage on exported symbols
 bun run typecheck             # TypeScript check (bun check)
+bun run rs_tools check-jsdoc  # Verify 100% JSDoc coverage on exported symbols
 bun run test:unit             # Fast unit tests
 bun run test:integration      # Full API & web route integration tests
 bun run test:e2e              # Playwright E2E + strict axe-core WCAG 2.1 AA

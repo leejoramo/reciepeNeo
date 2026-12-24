@@ -107,30 +107,22 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
     await page.goto('/recipes/new')
 
-    // Verify 3 independent Tiptap WYSIWYG instances mounted (description, ingredients, instructions)
-    const descEditor = page.locator('[data-field-id="field_description"] .ProseMirror')
+    // Verify description is a plain textarea and 2 Tiptap WYSIWYG instances mounted (ingredients, instructions)
+    const descField = page.locator('#field_description')
     const ingEditor = page.locator('[data-field-id="field_ingredients"] .ProseMirror')
     const instEditor = page.locator('[data-field-id="field_instructions"] .ProseMirror')
-    await expect(descEditor).toBeVisible()
+    await expect(descField).toBeVisible()
     await expect(ingEditor).toBeVisible()
     await expect(instEditor).toBeVisible()
     await expect(page.locator('#field_ingredients')).toBeHidden()
     await expect(page.locator('#field_instructions')).toBeHidden()
 
-    // Verify consistent canonical toolbar button order across all three editors
+    // Verify consistent canonical toolbar button order across both Tiptap editors
     const getToolbarLabels = async (fieldId: string) =>
       page
         .locator(`[data-field-id="${fieldId}"] .tiptap-toolbar button.tiptap-btn`)
         .evaluateAll((btns) => btns.map((b) => b.getAttribute('aria-label')))
 
-    expect(await getToolbarLabels('field_description')).toEqual([
-      'Bold',
-      'Italic',
-      '• List',
-      '1. List',
-      'Undo',
-      'Redo',
-    ])
     expect(await getToolbarLabels('field_ingredients')).toEqual([
       'Group',
       'Bold',
@@ -177,8 +169,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
     await tagInput.press('Enter')
     await expect(page.locator('#tag-chips-list')).toContainText('#comfort')
 
-    await descEditor.click()
-    await page.keyboard.type('Warm roasted tomato soup.')
+    await descField.fill('Warm roasted tomato soup.')
 
     // Use ingredients toolbar: Bullet List + Scalable Amount (*4*) + text
     const ingShell = page.locator('[data-field-id="field_ingredients"]')
@@ -280,6 +271,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
 
     await page.goto('/recipes/soups/e2e-tomato-soup/edit')
     await expect(page.locator('#field_title')).toHaveAttribute('readonly')
+    await expect(descField).toHaveAttribute('readonly')
     await expect(page.locator('[data-field-id="field_ingredients"] .ProseMirror')).toHaveAttribute(
       'contenteditable',
       'false',
@@ -346,7 +338,7 @@ test.describe('recipeNeo E2E & WCAG 2.1 AA Accessibility', () => {
       await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark')
       await mobileDialog.locator('[data-action="close-mobile-nav"]').click()
     } else {
-      const desktopThemeBtn = page.locator('.nav-links-desktop [data-action="cycle-theme"]')
+      const desktopThemeBtn = page.locator('.site-nav-utility [data-action="cycle-theme"]')
       await expect(desktopThemeBtn).toContainText('Neo')
       await desktopThemeBtn.click()
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'neo')

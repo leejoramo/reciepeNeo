@@ -89,28 +89,42 @@ A living checklist of remaining migration parity items, security/auth work, UI p
 ## 6. Phase B — Production Readiness & Deployment
 > Full deployment specification: [`docs/phase_b_production_deployment.md`](docs/phase_b_production_deployment.md) · On-prem 2-node runbook & scripts: [`docs/deployment/README.md`](docs/deployment/README.md)
 
+- [x] **B0. On-Prem 2-Node Runbook, Systemd/Quadlet, Caddy & Failover/Backup Scripts**
+  - Shipped in `docs/deployment/`: `Caddyfile` (DNS-01 HTTPS), `recipeneo.service`, `recipeneo.container` (rootless Podman Quadlet), `env.production.example`, `litestream.yml`, `recipeneo-sync.timer`, `recipeneo-backup.timer`, `sync-standby.sh`, `backup-offsite.sh` (`restic` + Healthchecks.io), and `promote-standby.sh`.
 - [ ] **B1. Production Container (`Containerfile.prod` & `start-prod.fish`)**
   - Multi-stage minimal Bun image (no Playwright/dev tools), non-root user, `TZ=America/Denver`, `/heartbeat` healthcheck, and fail-closed `APP_ENV=production` / `AUTH_ENABLED=true` / `SESSION_SECRET` / OIDC env injection.
-- [ ] **B2. Reverse Proxy (`nginx/recipeNeo.prod.conf` or `docs/deployment/configs/Caddyfile`)**
+- [ ] **B2. Optional Nginx Production Config (`nginx/recipeNeo.prod.conf`)**
   - On-prem Caddy config shipped in `docs/deployment/configs/Caddyfile`; Nginx production config (`nginx/recipeNeo.prod.conf`) still pending if deploying behind Nginx.
-- [ ] **B3. Online SQLite & Git Backups (`rs_tools backup-db`)**
-  - Implement `VACUUM INTO` online SQLite backup CLI with Mountain Time filenames, `PRAGMA integrity_check`, rolling retention, and scheduled `recipes/` Git backup push.
+- [ ] **B3. Online SQLite & Git Backup CLI (`rs_tools backup-db`)**
+  - Implement `VACUUM INTO` online SQLite backup CLI with Mountain Time filenames, `PRAGMA integrity_check`, rolling retention, and scheduled `content/` Git backup push (complements `docs/deployment/scripts/backup-offsite.sh`).
 - [ ] **B4. Ansible Deployment Playbooks (`app/ansible/`)**
   - Provision host directories, rootless Podman Quadlet (`systemd`), reverse proxy TLS config, daily backup timers, and post-deploy smoke test (optional alongside `docs/deployment/scripts/`).
 
 ---
 
-## 7. Phase C — Future CMS & Personal Hub Modules
+## 7. Phase C — CMS & Operations Hub Modules
 > Full module specifications: [`docs/phase_c_cms_modules.md`](docs/phase_c_cms_modules.md)
 
 - [x] **C1. Blog / Plain Content Pages & Procedures (`src/modules/{blog-entry,page,procedure}/`)**
-  - Built on unified `/content` Git repository (`BundleStorage`, `SectionRegistry`, `TypeRegistry`, `ViewRegistry`, Dublin Core `guid`/`type`/`created`, co-located attachments, and unified Zod v4 validation) with `/admin/navigation` & unified RBAC scopes.
+  - Built on unified `/content` Git repository (`BundleStorage`, `SectionRegistry`, `TypeRegistry`, `ViewRegistry`, Dublin Core `guid`/`type`/`created`, co-located attachments, and unified Zod v4 validation) with `/admin/navigation`, `CMS Manager` role, and unified RBAC scopes.
 - [x] **C2. Comments on Content & Multi-Type Notification Hub (`src/modules/comments/`, `src/modules/notifications/`)**
-  - Co-located Git-committed `comments.md` per content bundle (`## YYYY-MM-DD HH:MM:SS · @author · id:c_<hex>`), inline-only Tiptap `comment` preset + `@mention` autocomplete, strict Bun native `HTMLRewriter` sanitization, `Archived` read-only lock, and O(1) incremental `commentCount` cache updates.
-  - Extensible SQLite migration `004_notifications_and_mentions.sql` (`notification_events`, `user_notification_receipts`, `user_notification_watermarks`, `user_muted_targets`, `user_feed_tokens`), `/notifications` hub (Needs Action / All tabs, inline acknowledgment with `✓ Seen by` receipts, confirmation tracking, per-item thread mute with `@mention` break-through), private per-user revocable Atom 1.0 RSS feeds (`/feeds/notifications/:token.atom`), installable PWA (`manifest.webmanifest` + `sw.js`), and header Bell badge.
+  - Co-located Git-committed `comments.md` per content bundle (`## YYYY-MM-DD HH:MM:SS · @author · id:c_<hex>`), inline-only Tiptap `comment` preset + `@mention` autocomplete, strict Bun native `HTMLRewriter` sanitization, `Archived` read-only lock, Publish-with-Confirmation tracking, and O(1) incremental `commentCount` cache updates.
+  - Extensible SQLite migrations `004` + `010` + `013` (`notification_events`, `user_notification_receipts`, `user_notification_watermarks`, `user_muted_targets`, `user_feed_tokens`, `user_content_views`), `/notifications` hub (Needs Action / All tabs, inline acknowledgment with `✓ Seen by` receipts, confirmation tracking, per-item thread mute with `@mention` break-through), private per-user revocable Atom 1.0 RSS feeds (`/feeds/notifications/:token.atom`) with login-freshness checks, installable PWA (`manifest.webmanifest` + `sw.js`), and header Bell badge.
 - [x] **C3. Unified Inventory System & Storage Locations (`src/modules/inventory/`)**
-  - SQLite migrations `006`–`008` + `014`–`016` (`inventory_items`, `inventory_par_levels`, `inventory_transactions`, `inventory_locations`, `inventory_item_tags`), `/inventory` scope, Purchased/Prepared/Consumable/Tool item types, Recipe ↔ Prepared Inventory linkage & "Made This" production stock loop, Quick Update radio-button `+`/`−`/`=` adjuster, `#tags`, `Needs Setup` filter, and Visual Tree + Markdown Outline Storage Location Manager (`/inventory?tab=locations`).
+  - SQLite migrations `006`–`008` + `014`–`016` (`inventory_items`, `inventory_par_levels`, `inventory_transactions`, `inventory_locations`, `inventory_item_tags`), `/inventory` scope, Purchased/Prepared/Consumable/Tool item types, Recipe ↔ Prepared Inventory linkage & "Made This" production stock loop, Quick Update radio-button `+`/`−`/`=` adjuster, `#tags`, `Needs Setup` filter, and Visual Tree + Markdown Outline Storage Location Manager (`/inventory?tab=locations`) with physical walk-order sorting.
 - [x] **C4. Mobile-First Tasks & Checklists Tool (`src/modules/tasks/`)**
   - SQLite migrations `014`–`015` (`checklist_templates`, `checklist_template_items`, `checklist_runs`, `work_items`, `work_reasons`), `/tasks` RBAC (`tasks:read|work|assign|manage`), Opening/Mid-Shift/Closing & multi-axis Dynamic Par Checklists (Item Types + Location tree + `#tags` + Recipe Categories), cross-checklist overlap badges, unified Par Levels with Sun–Sat overrides, 1-tap `+ Prep`/`+ Restock` work items, and mobile bottom bar.
 - [ ] **C5. Calendar (`src/modules/calendar/`)**
   - SQLite migration `017_calendar.sql`, `/calendar` scope, Mountain Time monthly/agenda views, optional recipe meal-planning links, and authenticated `.ics` feed export.
+
+---
+
+## 8. Backlog — Deferred Enhancements & Expanded Test Coverage
+- [ ] **Inventory Enhancements**
+  - Separate Reorder Point & vendor ordering workflows, dedicated Consumables/Tools UX polish, Recipe editor ingredient autocomplete, and optional built-in kitchen density presets (`cup ↔ g` for common baking staples).
+- [ ] **Tasks & Checklists Enhancements**
+  - Shared kitchen tablet mode ("Who did this?" quick-pick), Maintenance & Training checklist presets/photo proof, interval ("every N days") schedules, and live sync/refresh for already-spawned Dynamic Par runs.
+- [ ] **Expanded CMS Compliance Audit**
+  - Extend `/validate-all` and `+complianceBanner` from Recipes to `blog-entry`, `page`, and `procedure`.
+- [ ] **Expanded Playwright E2E + WCAG AA Coverage**
+  - Add Playwright E2E & `axe-core` specs for **Inventory**, **Tasks & Checklists**, **Comments/Notifications**, and **Multi-Content CMS** (currently `tests/e2e/` covers Auth and Recipes while newer modules have unit & integration coverage).

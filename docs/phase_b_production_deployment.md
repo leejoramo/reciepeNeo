@@ -1,6 +1,9 @@
 # Phase B — Production Readiness & Deployment Plan
 
-This document specifies the target host, production container, reverse proxy, secret management, backup, and Ansible deployment architecture for **recipeNeo** (public internet, login required for all content, OIDC SSO + break-glass local admin).
+This document specifies the target host, production container, reverse proxy, secret management, backup, and Ansible deployment architecture for **recipeNeo** (login required for all content, OIDC SSO + break-glass local admin).
+
+> [!TIP]
+> **On-Prem 2-Node Deployment Runbook & Scripts Ready:** Ready-to-use configs (`Caddyfile`, `recipeneo.service`, `recipeneo.container`, `env.production.example`, `litestream.yml`, systemd timers) and failover/backup scripts (`sync-standby.sh`, `backup-offsite.sh`, `promote-standby.sh`) are already shipped in [`docs/deployment/README.md`](deployment/README.md).
 
 ---
 
@@ -66,8 +69,8 @@ This document specifies the target host, production container, reverse proxy, se
 - Writes timestamped Mountain Time snapshots (e.g. `recipeserver-2026-12-07_0200.sqlite`) into `--out-dir` with configurable `--keep 14` rolling retention.
 - Verifies backup integrity via `PRAGMA integrity_check` on the snapshot before reporting success.
 
-### `recipes/` Git Backup
-- Scheduled systemd timer running `git push --quiet` to a private bare Git remote (or encrypted rsync snapshot) after verifying `recipes/` is clean.
+### `content/` Git Backup
+- Scheduled systemd timer running `git push --quiet` to a private bare Git remote (or encrypted `restic` snapshot via `docs/deployment/scripts/backup-offsite.sh`) after verifying `content/` is clean.
 
 ---
 
@@ -82,8 +85,8 @@ This document specifies the target host, production container, reverse proxy, se
 
 - `inventory/hosts.yml` + SOPS/Vault-encrypted `group_vars/production/secrets.yml`.
 - Playbook tasks:
-  1. Provision `recipeneo` user, `/srv/recipeneo/{recipes,sqlite,backups}` directories, and SELinux/Podman volume labels (`:Z`).
+  1. Provision `recipeneo` user, `/srv/recipeneo/{content,sqlite,backups}` directories, and SELinux/Podman volume labels (`:Z`).
   2. Deploy rootless Podman Quadlet (`recipeneo.container`) managed by `systemd` (`Restart=always`).
   3. Deploy Caddy (`Caddyfile`) with automatic HTTPS for the production hostname.
-  4. Install daily systemd timers for `rs_tools backup-db` and `recipes/` Git remote push.
+  4. Install daily systemd timers for `rs_tools backup-db` and `content/` Git remote push (or `docs/deployment/scripts/backup-offsite.sh`).
   5. Run post-deploy smoke test (`GET /heartbeat` → `200`, `GET /recipes` unauthenticated → `302 /login`).

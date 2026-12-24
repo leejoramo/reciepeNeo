@@ -21,13 +21,15 @@ test.describe('Authentication & Admin RBAC E2E (AUTH_ENABLED=true)', () => {
     await page.getByRole('button', { name: 'Sign In' }).click()
     await expect(page.locator('.alert-error')).toContainText('Invalid username/email or password.')
 
-    // 3. Valid login redirects back to /recipes with flash banner and Sign Out button
+    // 3. Valid login redirects back to /recipes with flash banner and account menu
     await page.locator('#login-identifier').fill('e2e-admin')
     await page.locator('#login-password').fill('AdminPassword123!')
     await page.getByRole('button', { name: 'Sign In' }).click()
     await expect(page).toHaveURL(new RegExp(`^${AUTH_BASE_URL}/recipes$`))
     await expect(page.locator('.flash-banner')).toContainText('Signed in as E2E Admin.')
-    await expect(page.getByRole('button', { name: /Sign Out \(e2e-admin\)/i })).toBeVisible()
+    const accountMenuTrigger = page.locator('summary.nav-profile-trigger')
+    await expect(accountMenuTrigger).toBeVisible()
+    await expect(accountMenuTrigger).toHaveAttribute('aria-label', 'Account menu (E2E Admin)')
 
     // 4. Navigate to /admin/users and verify WCAG 2.1 AA
     await page.goto(`${AUTH_BASE_URL}/admin/users`)
@@ -63,8 +65,9 @@ test.describe('Authentication & Admin RBAC E2E (AUTH_ENABLED=true)', () => {
     await chefRow.getByRole('button', { name: 'Revoke' }).click()
     await expect(page.locator('.flash-banner')).toContainText('Revoked role grant.')
 
-    // 6. Sign out and confirm protected route bounces back to /login
-    await page.getByRole('button', { name: /Sign Out \(e2e-admin\)/i }).click()
+    // 6. Sign out via account menu and confirm protected route bounces back to /login
+    await page.locator('summary.nav-profile-trigger').click()
+    await page.getByRole('menuitem', { name: 'Logout' }).click()
     await expect(page).toHaveURL(/\/login$/)
 
     await page.goto(`${AUTH_BASE_URL}/admin/users`)

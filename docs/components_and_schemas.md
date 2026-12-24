@@ -21,6 +21,7 @@ All shared UI components are implemented as Pug mixins in `app/src/templates/com
 | `emptyState.pug` | `+emptyState(opts)` | Centered empty-state card with optional CTA link | — |
 | `modalDialog.pug` | `+modalDialog(opts)` | Accessible native `<dialog>` wrapper with close button | — |
 | `contentHeader.pug` | `+contentHeader(opts)` | Unified content header (title, action icon bar, tags, workflow badge, metadata) | — |
+| `entryHeader.pug` | `+entryHeader(opts)` | Shared 2-row journal & document entry header composing `+userPill` (title, status/date, author pill, tags, description, policy dates) | — |
 | `contentCard.pug` | `+contentCard(opts)` | Grid card with cropped cover thumbnail (respecting focal point), title, summary, and tags | — |
 | `statGrid.pug` | `+statGrid(stats)` | Responsive metric card grid for dashboards & status views | — |
 | `pagination.pug` | `+pagination(opts)` | Accessible previous/next + page-count navigation | — |
@@ -30,9 +31,12 @@ All shared UI components are implemented as Pug mixins in `app/src/templates/com
 | `scalingControl.pug` | `+scalingControl(opts)` | Collapsible segmented kitchen scaling bar (scale presets, custom multiplier, portion stepper) | `/static/js/scaling-control.js` (and `number-stepper.js` via `+numberStepper`) |
 | `workflow.pug` | `+workflowBadge(state)`, `+workflowActions(actions)` | Workflow state pill badge and role-scoped transition submit buttons | — |
 | `userAvatar.pug` | `+userAvatar(opts)` | Circular user avatar image or deterministic initials fallback (`sm` 28px or `lg` 96px), used across comments, `/profile`, and `/admin/users` | — |
+| `userPill.pug` | `+userPill(opts)` | Standard Avatar + Display Name pill (`<span>` or interactive `<button>`) with optional trailing status slot, used in entry headers, receipts, and recipient pickers | — |
+| `recipientPicker.pug` | `+recipientPicker(opts)` | Reusable user & group recipient picker with avatar pills, group chips, and "All Active Users" toggle (shared across Comments and Editors) | `/static/js/recipient-picker.js` |
+| `confirmationRequestPanel.pug` | `+confirmationTriggerButton(isPublished)`, `+confirmationDrawer(opts)` | "Publish / Save with Confirmation" trigger button & inline drawer composing `+recipientPicker` | `/static/js/recipient-picker.js` (via `+recipientPicker`) |
 | `commentCard.pug` | `+commentCard(comment, opts)` | 3-zone GitHub Discussions-style comment card (header + `Author` badge + `⋯` overflow menu, body + receipts, footer + 4-emoji reaction picker + `Resolve`/`Reopen`) | — |
 | `commentsSection.pug` | `+commentsSection(opts)` | 2-level Markdown comment section composing `+userAvatar`, `+commentCard`, and `+commentComposerTrigger` with progressive-disclosure Tiptap composer, `@mention` autocomplete, reply collapsing (>4 replies), and 7-day inline `Resolve`/`Reopen` | `/static/js/tiptap-editor.js`, `/static/js/comments.js` |
-| `stockAdjuster.pug` | `+stockAdjuster(opts)` | Reusable unit-smart inventory adjustment widget (`[ + \| − \| = ] [ qty ] [ unit ▾ ] [ ✓ ]`) that auto-switches between `defaultReceiveUnit` and `defaultCountUnit` across desktop and mobile | `/static/js/stock-adjuster.js` |
+| `stockAdjuster.pug` | `+stockAdjuster(opts)` | Reusable unit-smart inventory adjustment widget with Quick Update radio mode (`[ + \| − \| = ] [ qty ] [ unit ▾ ] [ ✓ ]`) that auto-switches between `defaultReceiveUnit` and `defaultCountUnit` across desktop and mobile | `/static/js/stock-adjuster.js` |
 
 > **Available for Future Use — Per-Item Thread Muting:** The Notification Hub already includes full backend, SQLite (`user_muted_targets`), REST API (`POST /api/notifications/mute`), and client handler (`data-action="toggle-mute-thread"` in `comments.ts`) support for muting general comment notifications on a specific content item while allowing direct `@mentions` to break through. The `Mute Thread` UI button is currently omitted from `+commentsSection` to keep the comments header uncluttered, and can be re-enabled in `commentsSection.pug` whenever desired.
 
@@ -103,11 +107,12 @@ Application styles are authored as modular files under `app/src/styles/` and con
 
 **Never edit `app/public/css/recipeserver.css` directly** — edit the source files in `app/src/styles/`:
 
-1. `themes.css` — Color tokens and theme overrides (`Light`, `Dark`, `Neo`, `Neo2`, `@media (prefers-color-scheme: dark)`)
+1. `themes.css` — Color tokens and theme overrides (`Light`, `Dark`, `Neo`, `Neo Dark`, `Neo2`, `Neo2 Dark`, `@media (prefers-color-scheme: dark)`)
 2. `layout.css` — Skip link, site header/nav, theme toggle, recipe card grid, recipe detail layout, stats/docs/gallery grids, `.sr-only`
-3. `components.css` — Chips, scaling highlights, collapsible scaling bar, number stepper, tabs, command palette, alerts, flash banners, form wrappers, workflow badges
+3. `components.css` — Chips, scaling highlights, collapsible scaling bar, number stepper, tabs, command palette, alerts, flash banners, form wrappers, workflow badges, inventory & location manager styles
 4. `editors.css` — Scale-presets builder, drag-and-drop uploader, Tiptap WYSIWYG editor, photo card gallery editor
 5. `print.css` — Clean `@media print` stylesheet
+6. Additional module stylesheets discovered automatically in alphabetical order (e.g. `tasks.css` — mobile-first Tasks & Checklists UI, Par check rows, bottom bar, template editor)
 
 > **Blades CSS cascade note:** `blades.min.css` is unlayered, so `recipeserver.css` intentionally remains unlayered and loads after `blades.min.css`.
 

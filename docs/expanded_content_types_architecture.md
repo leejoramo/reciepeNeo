@@ -132,10 +132,10 @@ To keep reusable views (`cards`, `list`, `tree`, `journal`, `journal_full`, `doc
 
 | Content Type | Key Fields (`schema.json`) | Default & Allowed Item Views |
 | --- | --- | --- |
-| **`recipe`** | `title`, `category`, `summary`, `yields`, `prepTime`, `cookTime`, `tags`, `ingredients`, `instructions`, `notes`, `images`, `view` | Default: `recipe` · Allowed: `recipe`, `slideshow` (keeps scaling renderer & Inventory hooks) |
-| **`blog-entry`** | `title`, `published_at` (`date`, required on Publish), `summary`, `tags`, `body` (`tiptap` rich), `images`, `view` | Default: `document` · Allowed: `document`, `slideshow` (auto-filed in `/blog/YYYY/MM/<slug>/`; moves if `published_at` changes while Draft) |
-| **`page`** | `title`, `folder` (nested path), `summary`, `effective_date` (optional), `review_date` (optional), `tags`, `body` (`tiptap` rich), `images`, `view` | Default: `document` · Allowed: `document`, `slideshow` (Policies & Guides; pairs with Confirmations) |
-| **`procedure`** | `title`, `folder` (nested path), `summary`, `equipment_or_area`, `frequency` (`As Needed`/`Daily`/`Weekly`/`Monthly`/`Quarterly`/`Annual`), `safety_notes` (`tiptap` callout), `tools_required`, `body` (labeled *"Steps & Instructions"*), `tags`, `images`, `view` | Default: `procedure` · Allowed: `procedure`, `document`, `slideshow` (Operating Instructions / SOPs & Maintenance) |
+| **`recipe`** | `title`, `category`, `servings`, `prepTime`, `defaultScales`, `tags`, `description`, `source`, `ingredients`, `instructions`, `images` | Default: `recipe` · Allowed: `recipe`, `slideshow` (keeps scaling renderer & Inventory hooks) |
+| **`blog-entry`** | `title`, `publishedAt` (`published_at`, required on Publish), `description`, `tags`, `body` (`tiptap` rich), `attachments` | Default: `document` · Allowed: `document`, `slideshow` (auto-filed in `/blog/YYYY/MM/<slug>/`; moves if `published_at` changes while Draft) |
+| **`page`** | `title`, `description`, `source`, `effectiveDate` (`effective_date`), `reviewDate` (`review_date`), `tags`, `body` (`tiptap` rich), `attachments` | Default: `document` · Allowed: `document`, `slideshow` (Policies & Guides; pairs with Confirmations) |
+| **`procedure`** | `title`, `description`, `equipmentOrArea` (`equipment_or_area`), `frequency` (`As Needed`/`Daily`/`Weekly`/`Monthly`/`Quarterly`/`Annual`), `toolsRequired` (`tools_required`), `safetyNotes` (`tiptap` callout), `body` (labeled *"Steps & Instructions"*), `tags`, `attachments` | Default: `procedure` · Allowed: `procedure`, `document`, `slideshow` (Operating Instructions / SOPs & Maintenance) |
 
 ### Reusable View Registry (`app/src/content/viewRegistry.ts`)
 - **Folder Views:** `cards`, `list`, `tree` (recursive outline showing all nested sub-content), `journal` (summary stream + Year/Month archive), `journal_full` (full inline bodies + Year/Month archive), `default_item` (renders `defaultPage`).
@@ -153,24 +153,23 @@ To keep reusable views (`cards`, `list`, `tree`, `journal`, `journal_full`, `doc
 
 ---
 
-## 6. Phased Implementation Roadmap
+## 6. Implementation Status (All 3 Phases Shipped)
 
-### Phase 1: Unified `/content` Git Repo & Generic Content Engine (Zero Regression)
-1. Add `CONTENT_DIR` (`../content`) in `app/src/config.ts` with backward-compatible `RECIPES_DIR` fallback.
-2. Migrate `/workspace/recipeNeo/recipes` → `/workspace/recipeNeo/content/recipes` using `git mv` inside a unified `/content` Git repo; add `/content/recipes/_folder.json`.
-3. Build generic core modules in `app/src/content/`: `types.ts`, `viewRegistry.ts`, `typeRegistry.ts`, `sectionRegistry.ts`, and `bundleStorage.ts`.
-4. Standardize `recipe` from `description` → `summary` (with legacy read fallback).
-5. Generalize `markdownCommentStore` & `commentsApi.ts` for arbitrary-depth paths (`/api/comments/item?section=&id=`, keeping 2-segment routes backward compatible) and auto-register all discovered sections with `registerCommentableResolver()`.
-6. Verify 100% of existing unit, integration, and Playwright E2E tests pass unchanged.
+### Phase 1: Unified `/content` Git Repo & Generic Content Engine — ✅ Completed
+1. Added `CONTENT_DIR` (`../content`) in `app/src/config.ts` with backward-compatible `RECIPES_DIR` fallback.
+2. Migrated recipes into the unified `/content` Git repo (`/content/recipes/_folder.json`).
+3. Built generic core modules in `app/src/content/`: `types.ts`, `viewRegistry.ts`, `typeRegistry.ts`, `sectionRegistry.ts`, and `bundleStorage.ts`.
+4. Standardized Dublin Core YAML frontmatter (`guid`, `type`, `created`, `description`, `source`) across all content types.
+5. Generalized `markdownCommentStore` & `commentsApi.ts` for arbitrary-depth paths and auto-registered all discovered sections.
 
-### Phase 2: New Content Types, Generic Routes, Barceloneta Shell & `content:manage` RBAC
-1. Add `app/src/modules/blog/`, `app/src/modules/page/`, and `app/src/modules/procedure/` (`schema.json`, `workflow.md`, views) and seed `/content/{blog,policies,operating,maintenance}/_folder.json`.
-2. Build generic web & API routers (`routes/web/contentRoutes.ts`, `routes/api/contentApi.ts`, `/images/:section/*`).
-3. Build reusable Barceloneta Pug components (`+breadcrumbs`, `+editorialBar`, `+directoryTree`) and shared views (`content_browse_tree.pug`, `content_browse_list.pug`, `content_browse_journal.pug`, `content_folder_contents.pug`, `content_view_slideshow.pug`, `content_editor.pug`).
-4. Update `layout.pug` (dynamic nav sections + `Tools ▾` dropdown) and evolve `index.pug` into the Workspace Hub.
-5. Add `009_content_manage_permission.sql`, `content:manage` guard enforcement, and dynamic scope suggestions in `/admin/users`.
+### Phase 2: New Content Types, Generic Routes, Barceloneta Shell & `content:manage` RBAC — ✅ Completed
+1. Added `app/src/modules/blog-entry/`, `app/src/modules/page/`, and `app/src/modules/procedure/` (`schema.json`, `workflow.md`) and seeded `/content/{blog,policies,operating,maintenance}/_folder.json`.
+2. Built generic web & API routers (`routes/web/contentRoutes.ts`, `/images/:section/*`, `/files/:section/*`).
+3. Built reusable Barceloneta Pug components (`+breadcrumbs`, `+editorialBar`, `+directoryTree`, `+entryHeader`, `+userPill`, `+confirmationRequestPanel`) and shared views (`content_browse_tree.pug`, `content_browse_list.pug`, `content_browse_journal.pug`, `content_browse_cards.pug`, `content_folder_contents.pug`, `content_view_document.pug`, `content_view_procedure.pug`, `content_view_slideshow.pug`, `content_editor.pug`).
+4. Updated `layout.pug` (two-row header, dynamic nav sections, mobile bottom bar & sheets) and evolved `index.pug` into the Workspace Hub with per-user content view tracking (`013_user_content_views.sql`).
+5. Added `009_content_manage_permission.sql` and `012_cms_manager_and_system_permissions.sql` (`CMS Manager` role + granular `system:*` powers).
 
-### Phase 3: Admin Section/Folder Manager UI, File Attachments & Unified Global Search
-1. Build `/admin/sections` (`adminSections.ts` + `admin_sections.pug`, guarded by `content:manage`) for creating/configuring sections & folders visually.
-2. Add co-located non-image file attachments (`attachmentService.ts`, strict allowlist `.pdf`, `.txt`, `.csv`, `.xlsx`, `.docx`, RBAC-checked `/files/:section/*` download route).
-3. Extend Global `Ctrl+K` Search (`searchApi.ts` + `global-search.ts`) to index and search across all readable sections with type badges.
+### Phase 3: Navigation & Permissions Manager UI, File Attachments & Unified Global Search — ✅ Completed
+1. Built `/admin/navigation` (`adminNavigation.ts` + `admin_navigation.pug`, evolved from `/admin/sections`) for managing sections, drag-and-drop navigation ordering, system areas (`/inventory`, `/tasks`, etc.), and inline RBAC permissions.
+2. Added co-located non-image file attachments (`attachmentService.ts`, strict allowlist `.pdf`, `.txt`, `.csv`, `.xlsx`, `.docx`, RBAC-checked `/files/:section/*` download route).
+3. Extended Global `Ctrl+K` Search (`searchApi.ts` + `global-search.ts`) to index and search across all readable sections and active inventory items.
