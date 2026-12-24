@@ -20,7 +20,7 @@ import {
 } from '@/auth/rbacService'
 import { buildAppUrl, getConfig } from '@/config'
 import { BINARY_TOOL_PERMISSIONS } from '@/content/systemAreas'
-import { extractApiToken, readCookieValue } from './csrf'
+import { extractApiToken, readCookieValue, safeCompare } from './csrf'
 
 /** HTTP-only session cookie name used when `AUTH_ENABLED=true`. */
 export const SESSION_COOKIE_NAME = 'rs_session'
@@ -222,8 +222,39 @@ async function resolveSqliteSessionUser(request: Request): Promise<AuthUser | nu
  * @param request - Incoming HTTP Request
  * @returns Resolved AuthUser or null
  */
+const DEV_BRIDGE_USER: AuthUser = {
+  id: -1,
+  username: 'dev-bridge',
+  email: 'dev-bridge@localhost',
+  displayName: 'Dev Editor Bridge',
+  groups: [],
+  roles: [],
+  permissions: new Set<Permission>(),
+}
+
+/**
+ * Resolves the authenticated principal for an incoming request.
+ * Returns the synthetic Super User when `AUTH_ENABLED=false`, or a scoped
+ * `dev-bridge` principal strictly when `APP_ENV=development` and `DEV_BRIDGE_TOKEN` matches.
+ *
+ * @param request - Incoming HTTP Request
+ * @returns Resolved AuthUser or null
+ */
 export async function resolveRequestUser(request: Request): Promise<AuthUser | null> {
   const config = getConfig()
+  // Strictly dev-only: allow DEV_BRIDGE_TOKEN on /api/dev/editor-bridge/* endpoints
+  if (config.appEnv === 'development' && config.devBridgeToken) {
+    const logicalPath = getLogicalRequestPath(request.url)
+    if (logicalPath.startsWith('/api/dev/editor-bridge/')) {
+      const apiToken = extractApiToken({
+        'x-api-key': request.headers.get('x-api-key') ?? undefined,
+        authorization: request.headers.get('authorization') ?? undefined,
+      })
+      if (apiToken && safeCompare(apiToken, config.devBridgeToken)) {
+        return DEV_BRIDGE_USER
+      }
+    }
+  }
   if (!config.authEnabled) {
     return DEV_PASSTHROUGH_USER
   }

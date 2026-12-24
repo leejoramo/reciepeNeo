@@ -1,0 +1,138 @@
+extends /templates/layout
+include /templates/components/statGrid
+include /templates/components/emptyState
+
+block content
+  - const c = reportData.counts
+  section.content-section
+    header.section-header-row
+      div
+        h1 Accessibility Audit (WCAG 2.1 AA)
+        if reportData.source !== 'none'
+          p.muted
+            = `Source: ${reportData.source === 'latest' ? 'latest scan (latest.json)' : 'git baseline (baseline.json)'}`
+            if reportData.generatedAt
+              = ` · Updated: ${formatMountainDateTime(reportData.generatedAt)}`
+            if reportData.themes && reportData.themes.length > 0
+              = ` · Themes: ${reportData.themes.join(', ')}`
+        else
+          p.muted
+            | No accessibility scan artifacts found yet. Run 
+            code bun run test:a11y:baseline
+            |  to create the first baseline.
+      div.inline-actions
+        span#a11y-dashboard-inspector-status.chip Off
+        button#a11y-dashboard-toggle-btn(type="button", aria-pressed="false") Enable Visual A11y Inspector
+
+    +statGrid([
+      { label: 'WCAG 2.1 AA Total', value: String(c.totalWcag) },
+      { label: 'Critical', value: String(c.critical) },
+      { label: 'Serious', value: String(c.serious) },
+      { label: 'Moderate / Minor', value: String(c.moderate + c.minor) },
+      { label: 'Best-Practice', value: String(c.bestPractice) },
+      { label: 'Targets Scanned', value: String(c.routesScanned) },
+    ])
+
+    if reportData.diff
+      p.muted
+        = `Baseline diff: +${reportData.diff.newCount} new · -${reportData.diff.resolvedCount} resolved · ${reportData.diff.unchangedCount} unchanged`
+
+  section.content-section
+    h2 Findings Grouped by Rule
+    if reportData.groupedRules.length === 0
+      +emptyState({
+        title: 'No Active WCAG 2.1 AA Violations',
+        message: reportData.source === 'none'
+          ? 'Run `bun run test:a11y:baseline` to scan routes and record a baseline.'
+          : 'All scanned routes and themes passed WCAG 2.1 AA checks!',
+      })
+    else
+      .table-scroll
+        table.admin-table
+          thead
+            tr
+              th Rule
+              th Impact
+              th Count
+              th Summary
+              th Inspect
+          tbody
+            each row in reportData.groupedRules
+              tr
+                td
+                  code= row.ruleId
+                td
+                  span.chip= row.impact.toUpperCase()
+                td= row.count
+                td
+                  div= row.help
+                  small
+                    a(href=row.helpUrl, target="_blank", rel="noopener noreferrer") Deque Docs
+                  details
+                    summary= `Affected targets (${row.routes.length})`
+                    ul
+                      each target in row.routes.slice(0, 25)
+                        li
+                          a(href=target.inspectHref)= target.route
+                          if target.adminOnly
+                            |  
+                            span.chip Admin
+                          |  · 
+                          code= target.selector
+                td
+                  a.outline(href=row.exampleHref, role="button") Inspect Example
+
+  section.content-section
+    h2 Remediation Progress History
+    if reportData.history.length === 0
+      p.muted No history recorded yet.
+    else
+      .table-scroll
+        table.admin-table
+          thead
+            tr
+              th Date (MT)
+              th Version
+              th Targets
+              th WCAG Total
+              th Critical
+              th Serious
+              th Best-Practice
+              th Excluded
+          tbody
+            each entry in reportData.history
+              tr
+                td= formatMountainDateTime(entry.timestamp)
+                td
+                  code= entry.appVersion
+                td= entry.routesScanned
+                td= entry.totalWcag
+                td= entry.critical
+                td= entry.serious
+                td= entry.bestPractice
+                td= entry.excluded
+
+  section.content-section
+    h2 Documented Exclusions
+    if reportData.exclusions.length === 0
+      p.muted No judgment-call exclusions recorded in <code>app/tests/a11y/exclusions.json</code>.
+    else
+      .table-scroll
+        table.admin-table
+          thead
+            tr
+              th Rule
+              th Route Pattern
+              th Selector
+              th Reason
+              th Reviewed
+          tbody
+            each ex in reportData.exclusions
+              tr
+                td
+                  code= ex.ruleId
+                td= ex.route || '*'
+                td
+                  code= ex.selector || '*'
+                td= ex.reason
+                td= `${ex.reviewedBy} (${ex.reviewedAt})`

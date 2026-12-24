@@ -14,6 +14,7 @@ import { buildClient } from '../build/build-client'
 const APP_ROOT = path.resolve(import.meta.dir, '../../..')
 const CLIENT_DIR = path.join(APP_ROOT, 'src/client')
 const STYLES_DIR = path.join(APP_ROOT, 'src/styles')
+const DEVTOOLS_CLIENT_DIR = path.join(APP_ROOT, 'src/devtools/core/client')
 
 async function main(): Promise<void> {
   await buildClient({ appRoot: APP_ROOT, verbose: true })
@@ -40,6 +41,15 @@ async function main(): Promise<void> {
   if (fs.existsSync(STYLES_DIR)) {
     fs.watch(STYLES_DIR, { recursive: true }, (_event, filename) => {
       if (!filename || !filename.endsWith('.css')) {
+        return
+      }
+      scheduleRebuild()
+    })
+  }
+
+  if (fs.existsSync(DEVTOOLS_CLIENT_DIR)) {
+    fs.watch(DEVTOOLS_CLIENT_DIR, { recursive: true }, (_event, filename) => {
+      if (!filename || (!filename.endsWith('.ts') && !filename.endsWith('.css'))) {
         return
       }
       scheduleRebuild()

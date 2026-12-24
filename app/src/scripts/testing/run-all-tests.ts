@@ -11,6 +11,8 @@ import path from 'node:path'
 
 const APP_ROOT = path.resolve(import.meta.dir, '../../..')
 
+const skipA11y = process.argv.includes('--skip-a11y')
+
 const steps: Array<{ label: string; cmd: string[] }> = [
   { label: 'Client Build', cmd: ['bun', 'run', 'build:client'] },
   { label: 'Typecheck', cmd: ['bun', 'run', 'typecheck'] },
@@ -18,6 +20,9 @@ const steps: Array<{ label: string; cmd: string[] }> = [
   { label: 'Unit Tests', cmd: ['bun', 'run', 'test:unit'] },
   { label: 'Integration Tests', cmd: ['bun', 'run', 'test:integration'] },
   { label: 'Playwright E2E & Accessibility', cmd: ['bun', 'run', 'test:e2e'] },
+  ...(skipA11y
+    ? []
+    : [{ label: 'Accessibility Audit (WCAG 2.1 AA — Advisory)', cmd: ['bun', 'run', 'test:a11y'] }]),
 ]
 
 async function main(): Promise<void> {

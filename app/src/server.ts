@@ -25,6 +25,7 @@ import { recipesApi } from '@/routes/api/recipesApi'
 import { searchApi } from '@/routes/api/searchApi'
 import { apiDocsRoute } from '@/routes/apiDocsRoute'
 import { webAdminRoutes } from '@/routes/web/admin'
+import { webAdminAccessibilityRoutes } from '@/routes/web/adminAccessibility'
 import { webAdminHealthRoutes } from '@/routes/web/adminHealth'
 import { webAdminLogRoutes } from '@/routes/web/adminLogs'
 import { webAdminRbacRoutes } from '@/routes/web/adminRbac'
@@ -45,6 +46,7 @@ import {
   recordRequestTelemetry,
 } from '@/services/healthMonitor'
 import { persistAppLog, pruneDatabaseLogs } from '@/services/logStore'
+import { createRecipeNeoEditorBridgeRoutes } from '@/devtools/recipeNeoAdapter'
 import { resolveSafeContentPath } from '@/utils/pathSafety'
 
 const log = createLogger(relativePath(import.meta.url))
@@ -151,6 +153,7 @@ export function createApp() {
     .use(searchApi)
     .use(apiDocsRoute)
     .use(webAuthRoutes)
+    .use(webAdminAccessibilityRoutes)
     .use(webAdminHealthRoutes)
     .use(webAdminLogRoutes)
     .use(webAdminRbacRoutes)
@@ -166,6 +169,10 @@ export function createApp() {
     .use(webRecipeRoutes)
     .use(webAdminRoutes)
     .use(webContentRoutes)
+
+  if (config.appEnv === 'development') {
+    prefixedApp.use(createRecipeNeoEditorBridgeRoutes())
+  }
 
   if (!config.prefix) {
     return prefixedApp

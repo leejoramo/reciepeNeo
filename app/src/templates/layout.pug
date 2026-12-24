@@ -24,7 +24,7 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
     link(rel="stylesheet", href=url(`/static/css/recipeserver.css?v=${assetVersion}`))
     block head_extra
 
-  body
+  body(class=bodyClasses || 'recipeNeo')
     a.skip-link(href="#main-content") Skip to main content
 
     - const activePath = typeof currentPath === 'string' ? currentPath : '/'
@@ -66,6 +66,13 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
                     .nav-dropdown-menu(role="menu")
                       each area in toolAreas
                         a(href=url(area.route), role="menuitem")= area.title
+                      if devtoolsClientConfig && devtoolsClientConfig.devEnabled
+                        hr.nav-dropdown-sep
+                        button.nav-dropdown-action(
+                          type="button",
+                          role="menuitem",
+                          data-action="toggle-dev-inspector"
+                        ) Dev Inspector (Alt+Shift+D)
               if user && user.id > 0
                 - const isNotifActive = activePath === '/notifications' || activePath.startsWith('/notifications/') || activePath === '/confirmations'
                 li
@@ -287,6 +294,8 @@ html(lang="en", data-palette="neo", data-scheme="light", data-theme="light")
           |  · 
           a(href=url(area.route))= area.id === 'api-docs' ? 'REST API' : area.title
 
+    if devtoolsClientConfigJson
+      script#devtools-runtime-config(type="application/json", nonce=nonce)!= devtoolsClientConfigJson
     script(type="module", src=url(`/static/js/core.js?v=${assetVersion}`), nonce=nonce)
     script(type="module", src=url(`/static/js/global-search.js?v=${assetVersion}`), nonce=nonce)
     if getPageScripts

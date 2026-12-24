@@ -6,6 +6,11 @@
 import path from 'node:path'
 import pug from 'pug'
 import { getConfig } from '@/config'
+import { injectWidgetMetadata } from '@/devtools/core/rendering/pugSourcePlugin'
+import {
+  createRecipeNeoPugPlugin,
+  getRecipeNeoPugPluginConfig,
+} from '@/devtools/recipeNeoAdapter'
 import { evaluateFieldAccess } from './fieldAccess'
 import type { ContentTypeDefinition, EvaluationContext, WidgetType } from './types'
 import { getWidgetManifest } from './widgetManifest'
@@ -50,15 +55,18 @@ function getWidgetTemplate(widget: WidgetType): pug.compileTemplate {
   const filename = getWidgetManifest(widget).template
   const fullPath = path.join(FIELDS_DIR, filename)
   const isDev = getConfig().appEnv === 'development'
+  const pluginCfg = getRecipeNeoPugPluginConfig()
+  const cacheKey = `${fullPath}::cls=${pluginCfg.includeComponentClasses ? 1 : 0}::src=${pluginCfg.includeDevDataSrc ? 1 : 0}`
 
-  let fn = isDev ? undefined : widgetCache.get(fullPath)
+  let fn = isDev ? undefined : widgetCache.get(cacheKey)
   if (!fn) {
     fn = pug.compileFile(fullPath, {
       basedir: FIELDS_DIR,
       cache: !isDev,
-    })
+      plugins: [createRecipeNeoPugPlugin()],
+    } as pug.Options)
     if (!isDev) {
-      widgetCache.set(fullPath, fn)
+      widgetCache.set(cacheKey, fn)
     }
   }
   return fn
@@ -88,6 +96,12 @@ export function renderSchemaFields(
   options: RenderSchemaFieldsOptions,
 ): Record<string, string> {
   const rendered: Record<string, string> = {}
+  const pluginCfg = getRecipeNeoPugPluginConfig()
+  const schemaModuleId = definition.metadata?.contentTypeId || definition.id
+  const schemaPath =
+    schemaModuleId === 'recipe' || definition.id === 'recipes'
+      ? 'app/src/modules/recipes/schema.json'
+      : `app/src/modules/${schemaModuleId}/schema.json`
 
   for (const [name, field] of Object.entries(definition.fields)) {
     const access = evaluateFieldAccess(field, options.context)
@@ -101,7 +115,7 @@ export function renderSchemaFields(
     const id = `field_${name}`
     const mergedOptions = options.dynamicOptions?.[name] ?? field.options ?? []
 
-    rendered[name] = templateFn({
+    const rawHtml = templateFn({
       id,
       name,
       label: field.label,
@@ -121,6 +135,15 @@ export function renderSchemaFields(
       readonly: access.readonly,
       errorText: options.fieldErrors?.[name] || '',
       ...(options.extraLocals?.[name] || {}),
+    })
+
+    rendered[name] = injectWidgetMetadata(rawHtml, {
+      name,
+      widgetType: field.widget,
+      classPrefix: pluginCfg.classPrefix,
+      schemaPath,
+      includeDevAttrs: pluginCfg.includeDevDataSrc,
+      includeWidgetClass: pluginCfg.includeComponentClasses,
     })
   }
 

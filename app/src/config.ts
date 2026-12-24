@@ -41,6 +41,10 @@ export interface AppConfig {
   searchMinLength: number
   /** Maximum days since last interactive login before RSS/Atom feeds return a re-auth notice (0 = disabled). */
   feedMaxInactiveDays: number
+  /** Optional dev-only shared token authenticating `scripts/editor-bridge.py`. */
+  devBridgeToken: string
+  /** Optional direct host editor binary (`'zed'`, `'code'`, `'cursor'`) for native non-container dev. */
+  devBridgeDirectEditor: string
   allowedImageExtensions: ReadonlySet<string>
   computerName: string
 }
@@ -71,6 +75,8 @@ const envSchema = z.object({
   RECIPES_PER_PAGE: z.coerce.number().int().positive().default(12),
   SEARCH_MIN_LENGTH: z.coerce.number().int().positive().default(2),
   FEED_MAX_INACTIVE_DAYS: z.coerce.number().int().min(0).default(30),
+  DEV_BRIDGE_TOKEN: z.string().default(''),
+  DEV_BRIDGE_DIRECT_EDITOR: z.string().default(''),
 })
 
 /**
@@ -126,6 +132,9 @@ const CONFIG_ENV_KEYS = [
   'MAX_UPLOAD_BYTES',
   'RECIPES_PER_PAGE',
   'SEARCH_MIN_LENGTH',
+  'FEED_MAX_INACTIVE_DAYS',
+  'DEV_BRIDGE_TOKEN',
+  'DEV_BRIDGE_DIRECT_EDITOR',
   'HOST_HOSTNAME',
 ] as const
 
@@ -227,6 +236,8 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     recipesPerPage: parsed.RECIPES_PER_PAGE,
     searchMinLength: parsed.SEARCH_MIN_LENGTH,
     feedMaxInactiveDays: parsed.FEED_MAX_INACTIVE_DAYS,
+    devBridgeToken: parsed.DEV_BRIDGE_TOKEN.trim(),
+    devBridgeDirectEditor: parsed.DEV_BRIDGE_DIRECT_EDITOR.trim(),
     allowedImageExtensions: new Set(['png', 'jpg', 'jpeg', 'webp']),
     computerName: env.HOST_HOSTNAME || os.hostname(),
   }

@@ -98,6 +98,22 @@ export async function buildClient(options: BuildClientOptions = {}): Promise<boo
     fs.copyFileSync(bladesSrc, path.join(vendorCssDir, 'blades.min.css'))
   }
 
+  // 1b. Sync same-origin axe-core for the Visual A11y Inspector
+  const axeSrc = path.join(appRoot, 'node_modules/axe-core/axe.min.js')
+  const vendorJsDir = path.join(appRoot, 'public/vendor/js')
+  if (fs.existsSync(axeSrc)) {
+    fs.mkdirSync(vendorJsDir, { recursive: true })
+    fs.copyFileSync(axeSrc, path.join(vendorJsDir, 'axe.min.js'))
+  }
+
+  // 1c. Copy lazy-loaded portable Devtools overlay CSS (kept out of main bundle)
+  const overlayCssSrc = path.join(appRoot, 'src/devtools/core/client/devtools-overlay.css')
+  const outCssDir = path.join(appRoot, 'public/css')
+  if (fs.existsSync(overlayCssSrc)) {
+    fs.mkdirSync(outCssDir, { recursive: true })
+    fs.copyFileSync(overlayCssSrc, path.join(outCssDir, 'devtools-overlay.css'))
+  }
+
   // 2. Bundle modular src/styles/*.css -> public/css/recipeserver.css
   buildStyles(appRoot, verbose)
 

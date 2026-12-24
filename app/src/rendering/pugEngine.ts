@@ -11,6 +11,12 @@ import pug from 'pug'
 import { buildAppUrl, getConfig } from '@/config'
 import { listSections } from '@/content/sectionRegistry'
 import { listSystemAreas } from '@/content/systemAreas'
+import {
+  computeRecipeNeoBodyClasses,
+  createRecipeNeoPugPlugin,
+  getRecipeNeoClientRuntimeConfig,
+  getRecipeNeoPugPluginConfig,
+} from '@/devtools/recipeNeoAdapter'
 import { type AuthUser, type Permission, userHasPermissionForScope } from '@/guards/auth'
 import { getUnreadCounts } from '@/modules/notifications/notificationService'
 import { getTasksBadgeCount } from '@/modules/tasks/workItemService'
@@ -22,6 +28,13 @@ const VIEWS_DIR = path.join(SRC_DIR, 'views')
 const ASSET_VERSION = String(Date.now())
 
 const compiledCache = new Map<string, pug.compileTemplate>()
+
+/**
+ * Clears the in-memory compiled Pug template cache (useful when tests toggle annotation flags).
+ */
+export function clearPugCompileCache(): void {
+  compiledCache.clear()
+}
 
 /**
  * Generates a cryptographically strong Base64 CSP nonce for a single HTTP request.
@@ -46,14 +59,17 @@ export function renderPug(templatePath: string, locals: Record<string, unknown> 
     ? templatePath
     : path.join(VIEWS_DIR, templatePath.endsWith('.pug') ? templatePath : `${templatePath}.pug`)
 
-  let templateFn = config.appEnv === 'development' ? undefined : compiledCache.get(resolved)
+  const pluginCfg = getRecipeNeoPugPluginConfig()
+  const cacheKey = `${resolved}::cls=${pluginCfg.includeComponentClasses ? 1 : 0}::src=${pluginCfg.includeDevDataSrc ? 1 : 0}`
+  let templateFn = config.appEnv === 'development' ? undefined : compiledCache.get(cacheKey)
   if (!templateFn) {
     templateFn = pug.compileFile(resolved, {
       basedir: SRC_DIR,
       cache: config.appEnv !== 'development',
-    })
+      plugins: [createRecipeNeoPugPlugin()],
+    } as pug.Options)
     if (config.appEnv !== 'development') {
-      compiledCache.set(resolved, templateFn)
+      compiledCache.set(cacheKey, templateFn)
     }
   }
 
@@ -68,6 +84,24 @@ export function renderPug(templatePath: string, locals: Record<string, unknown> 
   }
   const getPageScripts = (): string[] => Array.from(pageScripts)
 
+  const bodyClasses =
+    typeof locals.bodyClasses === 'string' && locals.bodyClasses.trim()
+      ? locals.bodyClasses
+      : computeRecipeNeoBodyClasses({
+          requestPath: typeof locals.currentPath === 'string' ? locals.currentPath : '/',
+          baseURL: basePath,
+          statusCode: locals.statusCode as number | string | undefined,
+          context: locals,
+        })
+
+  const devtoolsBundle =
+    locals.devtoolsClientConfig !== undefined
+      ? null
+      : getRecipeNeoClientRuntimeConfig(locals.user as AuthUser | null | undefined)
+  if (devtoolsBundle) {
+    useScript('/static/js/devtools-loader.js')
+  }
+
   const mergedLocals: Record<string, unknown> = {
     appName: 'recipeNeo',
     basePath,
@@ -78,6 +112,9 @@ export function renderPug(templatePath: string, locals: Record<string, unknown> 
     formatMountainDate,
     formatMountainDateTime,
     formatMountainTime,
+    bodyClasses,
+    devtoolsClientConfig: devtoolsBundle?.config ?? null,
+    devtoolsClientConfigJson: devtoolsBundle?.json ?? '',
     ...locals,
   }
 
