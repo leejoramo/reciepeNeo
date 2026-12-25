@@ -13,9 +13,10 @@ if ! command -v podman >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1. Stop and remove any previous dev container safely
+# 1. Stop and remove any previous dev container and scoped editor bridge safely
 podman stop recipeneo-dev >/dev/null 2>&1 || true
 podman rm -f recipeneo-dev >/dev/null 2>&1 || true
+pkill -f "${REPO_PATH}/scripts/editor-bridge.py" >/dev/null 2>&1 || true
 
 # 2. Build OS-specific Podman volume & user-namespace flags
 PODMAN_ARGS=(
@@ -60,3 +61,26 @@ PODMAN_ARGS+=(
 
 podman "${PODMAN_ARGS[@]}"
 echo "recipeNeo dev container started (${OS_NAME}) -> http://localhost:5003"
+
+# 5. Start Host Editor Bridge daemon in the background (connects browser Dev/A11y Inspector -> Zed/Fresh/VS Code)
+if [[ -x "${REPO_PATH}/scripts/editor-bridge.py" ]]; then
+  BRIDGE_EDITOR="${RECIPENEO_EDITOR:-zed}"
+  BRIDGE_PREFIX=""
+  if [[ -f "${REPO_PATH}/app/.env" ]]; then
+    RAW_PREFIX="$(grep -E '^APP_PREFIX=' "${REPO_PATH}/app/.env" | tail -n 1 | cut -d'=' -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^["'\'']//' -e 's/["'\'']$//' -e 's|/*$||' || true)"
+    if [[ -n "$RAW_PREFIX" && "$RAW_PREFIX" != "/" ]]; then
+      [[ "$RAW_PREFIX" == /* ]] || RAW_PREFIX="/${RAW_PREFIX}"
+      BRIDGE_PREFIX="$RAW_PREFIX"
+    fi
+  fi
+  BRIDGE_URL="http://127.0.0.1:5003${BRIDGE_PREFIX}"
+  BRIDGE_LOG="/tmp/recipeneo-editor-bridge.log"
+  nohup "${REPO_PATH}/scripts/editor-bridge.py" --from-env --url "$BRIDGE_URL" --editor "$BRIDGE_EDITOR" >"$BRIDGE_LOG" 2>&1 &
+  BRIDGE_PID=$!
+  disown "$BRIDGE_PID" 2>/dev/null || true
+  echo ""
+  echo "Host Editor Bridge running in background (PID: ${BRIDGE_PID}, editor: ${BRIDGE_EDITOR}, url: ${BRIDGE_URL})"
+  echo "  Logs : tail -f ${BRIDGE_LOG}"
+  echo "  Stop : pkill -f ${REPO_PATH}/scripts/editor-bridge.py"
+  echo "  Tip  : Set RECIPENEO_EDITOR=fresh ./start-dev.sh to use Fresh CLI"
+fi

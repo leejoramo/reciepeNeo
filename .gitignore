@@ -7,6 +7,9 @@ node_modules/
 .env.local
 .env.*.local
 app/.env
+.bash_history
+.cache/**
+.config/antigravity/credential-user-scope
 
 # Separate nested Git repo for content (/content/recipes, /content/blog, etc.)
 /content/
